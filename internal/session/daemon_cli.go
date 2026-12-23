@@ -1,6 +1,7 @@
 package session
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"runtime"
@@ -173,6 +174,19 @@ func cleanupOnApproval(approved bool, reviewPath string, cleanupEnabled bool) {
 		return
 	}
 	kept := pushableViewedReview(reviewPath)
+	if kept != nil && kept.TeamFinishGeneration != "" {
+		// Commit the compact manifest before removing transient review artifacts.
+		paths := ReviewPathsFor(reviewPath)
+		if err := WithReviewWriteLock(reviewPath, func() error {
+			if err := SaveCritJSON(reviewPath, *kept); err != nil {
+				return err
+			}
+			return errors.Join(os.RemoveAll(paths.Attachments), os.RemoveAll(paths.Snapshots))
+		}); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not clean up Team review: %v\n", err)
+		}
+		return
+	}
 	if !removeStaleReviewPath(reviewPath) || kept == nil {
 		return
 	}

@@ -67,6 +67,16 @@ func TestLegacyFinishRequiresTheSamePersistedRevision(t *testing.T) {
 	if _, ok := store.LegacyFinish(card, receipt.CompletedAt.Add(time.Second)); ok {
 		t.Fatal("reused a receipt from before this review was written")
 	}
+	differentBase := card
+	differentBase.Base = "cccccccccccccccccccccccccccccccccccccccc"
+	if _, ok := store.LegacyFinish(differentBase, written); ok {
+		t.Fatal("reused a receipt for a different base")
+	}
+	differentRound := card
+	differentRound.Round++
+	if _, ok := store.LegacyFinish(differentRound, written); ok {
+		t.Fatal("reused a receipt for a different round")
+	}
 	card.Head = "cccccccccccccccccccccccccccccccccccccccc"
 	if _, ok := store.LegacyFinish(card, written); ok {
 		t.Fatal("reused a receipt for a different head")

@@ -59,11 +59,11 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 		Protected: target.Protected}); err != nil {
 		return "", err
 	}
-	access, err := snapshotAccess(a.Home, cwd, target.Protected)
+	key := daemon.SessionKey(cwd, "", []string{"team", target.Head, name})
+	access, err := snapshotAccess(a.Home, cwd, key, target.Protected)
 	if err != nil {
 		return "", err
 	}
-	key := daemon.SessionKey(cwd, "", []string{"team", target.Head, name})
 	entry, err := daemon.StartDaemonInDir(key, []string{"--host", "127.0.0.1", "--no-open", "--session-key", key, "--", name}, cwd)
 	if err != nil {
 		return "", errors.New("could not start the document review")

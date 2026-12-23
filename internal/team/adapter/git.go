@@ -48,12 +48,12 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 		return "", err
 	}
 
-	access, err := snapshotAccess(a.Home, cwd, target.Protected)
+	key := daemon.SessionKey(cwd, "", []string{"team", base, target.Head})
+	access, err := snapshotAccess(a.Home, cwd, key, target.Protected)
 	if err != nil {
 		return "", err
 	}
 	args := []string{"--range", base + ".." + target.Head, "--host", "127.0.0.1", "--no-open", "--vcs", "git"}
-	key := daemon.SessionKey(cwd, "", []string{"team", base, target.Head})
 	entry, err := daemon.StartDaemonInDir(key, append(args, "--session-key", key), cwd)
 	if err != nil {
 		return "", errors.New("could not start the local review")
@@ -256,9 +256,26 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out.String()), nil
 }
 
-func snapshotAccess(home, path string, protected bool) (teamaccess.Key, error) {
+func snapshotAccess(home, path, sessionKey string, protected bool) (teamaccess.Key, error) {
 	if !protected {
 		return "", nil
+	}
+	access, err := teamaccess.Lookup(home, path)
+	if access != "" {
+		return access, nil
+	}
+	if err != nil && !errors.Is(err, teamaccess.ErrIncompleteKey) {
+		return "", err
+	}
+	// A live daemon may still hold the previous key in memory. Restart only
+	// this snapshot before replacing its invalid key on disk.
+	if entry, alive := daemon.FindAliveSession(sessionKey); alive {
+		if canonical(entry.CWD) != canonical(path) {
+			return "", errors.New("running review belongs to a different snapshot")
+		}
+		if err := daemon.StopDaemon(sessionKey); err != nil {
+			return "", err
+		}
 	}
 	return teamaccess.Ensure(home, path)
 }

@@ -61,6 +61,7 @@ var AgentScriptFiles = []string{
 type Server struct {
 	session             atomic.Pointer[Session]
 	teamFinishMu        sync.Mutex
+	teamCheckpoint      *teamFinishCheckpoint
 	teamResumedFinish   *team.Completion // assigned before readiness
 	teamGuideMu         sync.Mutex
 	teamAccess          teamaccess.Key

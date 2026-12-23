@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // ConfigureDaemon sets fields assigned by cmd/crit during daemon startup.
@@ -21,6 +24,13 @@ func (s *Server) ConfigureDaemon(cfg Config, projectDir, homeDir, reviewPath str
 	s.reviewPath = reviewPath
 	s.cliArgs = cliArgs
 	s.sessionStartedAt = startedAt
+	if userdirs.IsTeam() {
+		checkpoint, err := readTeamFinishCheckpoint(reviewPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Crit Team could not read the previous review:", err)
+		}
+		s.teamCheckpoint = checkpoint
+	}
 	return nil
 }
 

@@ -1,0 +1,55 @@
+package server
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
+)
+
+func TestRestoredTeamFinishDoesNotMarkADifferentRangeFinished(t *testing.T) {
+	const base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const previousHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const currentHead = "cccccccccccccccccccccccccccccccccccccccc"
+	s := &Server{homeDir: t.TempDir(), teamResumedFinish: &team.Completion{
+		Generation: "2026-01-01T10:00:00Z", Round: 2, Base: base, Head: previousHead,
+	}}
+	info := session.SessionInfo{SessionKey: "0123abcdef45", Mode: "git", ReviewRound: 2,
+		Focus: session.Focus{Kind: session.FocusRange, BaseSHA: base, HeadSHA: currentHead}}
+	card := s.teamCardFor(info)
+	if card.State != "open" || card.Generation == s.teamResumedFinish.Generation {
+		t.Fatal("a different range was marked finished")
+	}
+	if _, _, err := s.finishTeamReview(card, session.CritJSON{}, nil); !errors.Is(err, adapter.ErrFinishRange) {
+		t.Fatalf("want a conflict for a changed range before the next round starts, got %v", err)
+	}
+	info.Focus.HeadSHA = previousHead
+	card = s.teamCardFor(info)
+	if card.State != "finished" || card.Generation != s.teamResumedFinish.Generation {
+		t.Fatal("the saved range did not retain its completed generation")
+	}
+}
+
+func TestRestoreTeamFinishKeepsUnfinishedRoundOpen(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	s := &Server{homeDir: home, teamCheckpoint: &teamFinishCheckpoint{
+		Round: 2, Generation: "2026-01-01T10:00:00Z",
+	}}
+	sess := &session.Session{SessionKey: "0123abcdef45", Mode: "files", ReviewRound: 2}
+	sess.SetAwaitingFirstReview(true)
+	store := adapter.LocalStore{Home: home}
+	if _, err := store.Save(team.Completion{
+		Session: sess.SessionKey, Round: 1, Generation: s.teamCheckpoint.Generation,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreTeamFinish(sess); err != nil {
+		t.Fatal(err)
+	}
+	if !sess.IsAwaitingFirstReview() || sess.GetReviewRound() != 2 || s.teamResumedFinish != nil {
+		t.Fatal("restarting an unfinished round must keep it open")
+	}
+}

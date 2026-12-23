@@ -26,7 +26,8 @@ import (
 const cookieName = "crit_team_review"
 const SnapshotFilename = ".team-snapshot.json"
 
-var errIncompleteKey = errors.New("incomplete Team review access key")
+// ErrIncompleteKey identifies a missing or incomplete key in a protected snapshot.
+var ErrIncompleteKey = errors.New("incomplete Team review access key")
 
 type Key string
 
@@ -59,7 +60,7 @@ func readKey(path string) (Key, error) {
 		return "", errors.New("Team review access key is not a regular file")
 	}
 	if info.Size() != 43 {
-		return "", errIncompleteKey
+		return "", ErrIncompleteKey
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -67,7 +68,7 @@ func readKey(path string) (Key, error) {
 	}
 	decoded, err := base64.RawURLEncoding.Strict().DecodeString(string(raw))
 	if err != nil || len(decoded) != 32 {
-		return "", errIncompleteKey
+		return "", ErrIncompleteKey
 	}
 	return Key(raw), nil
 }
@@ -92,13 +93,16 @@ func Lookup(home, cwd string) (Key, error) {
 	}
 	defer manifest.Close()
 	var snapshot struct {
-		Protected bool `json:"protected"`
+		Protected bool   `json:"protected"`
+		Plugin    string `json:"plugin"`
+		SourceID  string `json:"source_id"`
 	}
 	if err := json.NewDecoder(manifest).Decode(&snapshot); err != nil {
 		return "", err
 	}
-	if snapshot.Protected {
-		return "", errIncompleteKey
+	// Older Inbox snapshots used the source identity to distinguish assignments.
+	if snapshot.Protected || (snapshot.Plugin != "" && snapshot.SourceID != "") {
+		return "", ErrIncompleteKey
 	}
 	return "", nil
 }
@@ -117,7 +121,7 @@ func ensureKey(path string) (Key, error) {
 	if err == nil {
 		return key, nil
 	}
-	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errIncompleteKey) {
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, ErrIncompleteKey) {
 		return "", err
 	}
 	var random [32]byte

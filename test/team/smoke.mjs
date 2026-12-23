@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -64,6 +64,12 @@ async function waitCard(kind) {
 
 function resultArgs(card) {
   return ['team', 'result', '--session', card.id, '--generation', card.generation, '--round', String(card.round)];
+}
+
+function continueArgs(receipt) {
+  const [bin, ...args] = receipt.result.next_command.split(' ');
+  assert.equal(bin, 'crit-team');
+  return [...args, '--no-open'];
 }
 
 async function finish(page, url, card, needsFeedback = false) {
@@ -162,6 +168,12 @@ try {
   assert.match(docReceipt.result.next_command, /^crit-team --session /);
   await readFile(env.CRIT_TEAM_TEST_OWN_HOOK);
   await assert.rejects(readFile(env.CRIT_TEAM_TEST_OLD_HOOK));
+  assert.equal((await processes.find(({proc}) => proc === document).result)[0], 0);
+  const afterApproval = start(continueArgs(docReceipt));
+  const approvedNextRound = await waitCard(card => card.id === doc.id && card.round === doc.round + 1);
+  assert.notEqual(approvedNextRound.generation, doc.generation);
+  await run(['stop', '--all']);
+  await processes.find(({proc}) => proc === afterApproval).result;
 
   await git('init', '-q', '--initial-branch=main');
   await git('config', 'user.name', 'Example Author');
@@ -268,17 +280,23 @@ try {
     if (!response.ok) throw Error(await response.text());
     return response.json();
   });
-  const nextCommand = managedFinish.next_command.split(' ');
-  assert.equal(nextCommand.shift(), 'crit-team');
+  assert.equal(managedFinish.feedback_source, 'chat');
   const firstManagedReceipt = await run(resultArgs(managed));
   await run(['stop', '--all']);
   await assert.rejects(fetch(direct));
-  const nextRound = start([...nextCommand, '--no-open']);
+  const reviewManifest = join(state, 'crit-team', 'reviews', managed.id, 'review.json');
+  // Load a pre-checkpoint manifest as stored by Team .2.
+  const legacyReview = JSON.parse(await readFile(reviewManifest, 'utf8'));
+  delete legacyReview.team_finish_generation;
+  await writeFile(reviewManifest, JSON.stringify(legacyReview));
+  const legacyMtime = new Date(Date.parse(JSON.parse(firstManagedReceipt).completed_at) - 1000);
+  await utimes(reviewManifest, legacyMtime, legacyMtime);
+  const nextCommand = continueArgs(JSON.parse(firstManagedReceipt));
+  const nextRound = start(nextCommand);
   const secondRound = await waitCard(card => card.id === managed.id && card.round === managed.round + 1);
   assert.notEqual(secondRound.generation, managed.generation);
   assert.equal(secondRound.head, head);
   assert.equal(await run(resultArgs(managed)), firstManagedReceipt);
-  const reviewManifest = join(state, 'crit-team', 'reviews', managed.id, 'review.json');
   await page.goto(secondRound.url);
   const secondFinish = await page.evaluate(async () => {
     const response = await fetch('/api/finish?feedback=chat', {method: 'POST'});
@@ -296,8 +314,14 @@ try {
   const registry = JSON.parse(await readFile(reviewManifest, 'utf8'));
   const keyFile = join(registry.cwd, '.team-access');
   assert.equal(resolve(registry.cwd, '..'), await realpath(snapshotRoot));
+  const snapshotManifest = join(registry.cwd, '.team-snapshot.json');
+  const legacySnapshot = JSON.parse(await readFile(snapshotManifest, 'utf8'));
+  delete legacySnapshot.protected;
+  await writeFile(snapshotManifest, JSON.stringify(legacySnapshot));
+  await rm(keyFile);
+  await assert.rejects(run(nextCommand), /Error preparing review access/);
   await writeFile(keyFile, 'truncated');
-  await assert.rejects(run([...nextCommand, '--no-open']), /Error preparing review access/);
+  await assert.rejects(run(nextCommand), /Error preparing review access/);
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'View full stack'}).waitFor();
   await assigned.getByRole('button', {name:'Open review'}).click();
@@ -313,6 +337,14 @@ try {
   const recoveredDirect = new URL('/api/team/card', page.url());
   recoveredDirect.hostname = '127.0.0.1';
   assert.equal((await fetch(recoveredDirect)).status, 401);
+  // Losing the key while its daemon is alive also replaces the old browser origin.
+  const authenticatedOrigin = new URL(page.url()).origin;
+  await writeFile(keyFile, 'truncated');
+  await page.goto(inboxURL);
+  await assigned.getByRole('button', {name:'Open review'}).click();
+  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  assert.notEqual(new URL(page.url()).origin, authenticatedOrigin);
+  assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).ok), true);
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');
   assert.equal((await readdir(home)).some(name => name === '.crit'), false);

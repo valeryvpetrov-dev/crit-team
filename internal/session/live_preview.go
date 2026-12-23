@@ -36,7 +36,7 @@ func NewLiveSession(liveOrigin, reviewPath string) (*Session, error) {
 					}
 				}
 			}
-			if hasComments && cj.ReviewRound > 0 {
+			if (hasComments || cj.TeamFinishGeneration != "") && cj.ReviewRound > 0 {
 				s.ReviewRound = cj.ReviewRound
 			}
 			for path, fe := range cj.Files {

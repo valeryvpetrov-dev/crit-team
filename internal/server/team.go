@@ -58,8 +58,9 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
 	}
-	if s.teamResumedFinish != nil && s.teamResumedFinish.Round == card.Round {
-		card.Generation = s.teamResumedFinish.Generation
+	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
+		prior.Base == card.Base && prior.Head == card.Head {
+		card.Generation = prior.Generation
 		card.State = "finished"
 	}
 	return card
@@ -101,6 +102,10 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, result map[string]any) (team.Card, bool, error) {
+	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
+		(prior.Base != card.Base || prior.Head != card.Head) {
+		return card, false, adapter.ErrFinishRange
+	}
 	store := adapter.LocalStore{Home: s.homeDir}
 	review, err := json.Marshal(snapshot)
 	if err != nil {
@@ -145,33 +150,51 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 	return card, created, err
 }
 
-// RestoreTeamFinish binds a restarted daemon to the last sealed round without
-// advancing a review that already reached its next round before shutdown.
-func (s *Server) RestoreTeamFinish(sess *Session) error {
-	file, err := os.Open(session.ReviewPathsFor(s.reviewPath).Review)
+type teamFinishCheckpoint struct {
+	Round      int    `json:"review_round"`
+	Generation string `json:"team_finish_generation"`
+	written    time.Time
+}
+
+// Capture the original mtime before applying the startup focus. SetFocus
+// rewrites the manifest, even when it opens the same pinned range.
+func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) {
+	file, err := os.Open(session.ReviewPathsFor(reviewPath).Review)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var review session.CritJSON
+	var review teamFinishCheckpoint
 	if err := json.NewDecoder(file).Decode(&review); err != nil {
-		return err
+		return nil, err
+	}
+	review.written = info.ModTime()
+	return &review, nil
+}
+
+// RestoreTeamFinish binds a restarted daemon to the last sealed round without
+// advancing a review that already reached its next round before shutdown.
+func (s *Server) RestoreTeamFinish(sess *Session) error {
+	review := s.teamCheckpoint
+	if review == nil {
+		return nil
 	}
 	card := s.teamCardFor(sess.GetSessionInfo())
-	if review.ReviewRound != card.Round {
+	if review.Round != card.Round {
 		return nil
 	}
 	store := adapter.LocalStore{Home: s.homeDir}
 	var receipt team.Completion
-	if review.TeamFinishGeneration != "" {
-		receipt, err = store.Read(card.ID, review.TeamFinishGeneration, card.Round)
+	if review.Generation != "" {
+		var err error
+		receipt, err = store.Read(card.ID, review.Generation, card.Round)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -180,7 +203,7 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		}
 	} else {
 		var found bool
-		receipt, found = store.LegacyFinish(card, info.ModTime())
+		receipt, found = store.LegacyFinish(card, review.written)
 		if !found {
 			return nil
 		}

@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // ViewedFile is the reviewer's viewed mark for one path. Viewed false records
@@ -172,10 +174,8 @@ func (s *Session) SetViewedFiles(updates []ViewedUpdate) error {
 	})
 }
 
-// pushableViewedReview returns a review holding only the marks `crit push
-// --viewed` could still send, or nil if there are none. Approval removes the
-// review, and finishing is the natural moment before that push, so these
-// marks outlive it. Comments and rounds do not.
+// pushableViewedReview keeps marks that `crit push --viewed` could still
+// send and, for Team, the checkpoint needed to open the next round.
 func pushableViewedReview(reviewPath string) *CritJSON {
 	data, err := ReadFileShared(ReviewPathsFor(reviewPath).Review)
 	if err != nil {
@@ -197,10 +197,11 @@ func pushableViewedReview(reviewPath string) *CritJSON {
 			changes[key][path] = mark
 		}
 	}
-	if len(changes) == 0 {
+	keepCheckpoint := userdirs.IsTeam() && cj.TeamFinishGeneration != ""
+	if len(changes) == 0 && !keepCheckpoint {
 		return nil
 	}
-	return &CritJSON{
+	kept := &CritJSON{
 		Branch:            cj.Branch,
 		BaseRef:           cj.BaseRef,
 		UpdatedAt:         cj.UpdatedAt,
@@ -211,4 +212,9 @@ func pushableViewedReview(reviewPath string) *CritJSON {
 		Files:             map[string]CritJSONFile{},
 		ChangeViewedFiles: changes,
 	}
+	if keepCheckpoint {
+		kept.ReviewRound = cj.ReviewRound
+		kept.TeamFinishGeneration = cj.TeamFinishGeneration
+	}
+	return kept
 }

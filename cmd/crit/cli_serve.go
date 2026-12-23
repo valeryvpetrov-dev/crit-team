@@ -400,11 +400,10 @@ func runServe(args []string) {
 		})
 	}
 	if userdirs.IsTeam() {
-		restoreErr := srv.RestoreTeamFinish(sess)
-		if restoreErr == nil {
-			restoreErr = srv.RestoreTeamThreads(sess)
+		if err := srv.RestoreTeamFinish(sess); err != nil {
+			log.Printf("Warning: could not restore the last Team Finish: %v", err)
 		}
-		if err := restoreErr; err != nil {
+		if err := srv.RestoreTeamThreads(sess); err != nil {
 			srv.SetInitErr(err)
 			_ = writeDaemonFailure(key, sessionGeneration, err)
 			stop()
