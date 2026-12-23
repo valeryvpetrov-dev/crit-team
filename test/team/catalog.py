@@ -155,12 +155,15 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         previous = self.settings()
         plugin = previous["plugins"]["gitlab"]
         del plugin["include_scope"]
-        plugin.update(environment=["DEMO_FLAG"], timeout_seconds=28)
+        del plugin["environment"], plugin["timeout_seconds"]
+        plugin.update(Environment=["DEMO_FLAG"], Timeout_Seconds=28)
         self.config.write_text(json.dumps(previous))
         self.manage("enable", "gitlab", "gitlab.example.org", "42", repo)
         upgraded = self.settings()["plugins"]["gitlab"]
         self.assertEqual(upgraded["environment"], ["DEMO_FLAG", "XDG_CONFIG_HOME"])
         self.assertEqual(upgraded["timeout_seconds"], 28)
+        self.assertNotIn("Environment", upgraded)
+        self.assertNotIn("Timeout_Seconds", upgraded)
         self.assertTrue(upgraded["include_scope"])
         first, second = self.call("gitlab", "reviews.list", {})
         if os.environ.get("CRIT_TEAM_BINARY"):

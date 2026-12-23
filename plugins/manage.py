@@ -122,6 +122,8 @@ def update(action, name, values):
             raise ValueError("Use a local catalog folder without symbolic links")
         old = plugins.get(name)
         if name in plugins:
+            # Go matches command fields case-insensitively. Keep plugin IDs case-sensitive.
+            old = unique([(key.lower(), value) for key, value in old.items()])
             args = old.get("args", [])
             if (len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
