@@ -192,6 +192,7 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 	}
 	store := adapter.LocalStore{Home: s.homeDir}
 	var receipt team.Completion
+	var checkpointErr error
 	if review.Generation != "" {
 		var err error
 		receipt, err = store.Read(card.ID, review.Generation, card.Round)
@@ -207,10 +208,13 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		if !found {
 			return nil
 		}
+		// The first restart has already changed the manifest's mtime. Store
+		// the migration before a second restart can lose the legacy receipt.
+		checkpointErr = sess.WriteTeamFinishGeneration(receipt.Generation, card.Round)
 	}
 	s.teamResumedFinish = &receipt
 	sess.SetAwaitingFirstReview(false)
-	return nil
+	return checkpointErr
 }
 
 func (s *Server) NotifyTeamReady() {

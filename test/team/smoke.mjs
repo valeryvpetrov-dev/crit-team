@@ -291,6 +291,14 @@ try {
   await writeFile(reviewManifest, JSON.stringify(legacyReview));
   const legacyMtime = new Date(Date.parse(JSON.parse(firstManagedReceipt).completed_at) - 1000);
   await utimes(reviewManifest, legacyMtime, legacyMtime);
+  // Open the old review once without an agent, then restart again to continue.
+  await page.goto(inboxURL);
+  await assigned.getByRole('button', {name:'Open review'}).click();
+  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  const legacyCard = await waitCard(card => card.id === managed.id && card.url && card.state === 'finished');
+  assert.equal(legacyCard.generation, managed.generation);
+  assert.equal(JSON.parse(await readFile(reviewManifest, 'utf8')).team_finish_generation, managed.generation);
+  await run(['stop', '--all']);
   const nextCommand = continueArgs(JSON.parse(firstManagedReceipt));
   const nextRound = start(nextCommand);
   const secondRound = await waitCard(card => card.id === managed.id && card.round === managed.round + 1);
