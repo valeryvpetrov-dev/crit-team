@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // scheduleWrite debounces writes to disk.
@@ -163,6 +165,10 @@ func buildCritJSON(snap writeFilesSnapshot) (cj CritJSON, unloaded bool) {
 		if cj.Files == nil {
 			cj.Files = make(map[string]CritJSONFile)
 		}
+	} else if os.IsNotExist(err) && userdirs.IsTeam() {
+		// New manifests must not inherit a receipt from an older review with
+		// the same session key. Leave existing Team .2 manifests recognizable.
+		cj.TeamManifest = true
 	}
 	cj.Branch = snap.branch
 	cj.BaseRef = snap.baseRef

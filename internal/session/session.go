@@ -654,6 +654,7 @@ type CritJSON struct {
 	CWD string `json:"cwd,omitempty"`
 
 	TeamFinishGeneration string `json:"team_finish_generation,omitempty"`
+	TeamManifest         bool   `json:"team_manifest,omitempty"`
 
 	// ActiveDiffScope is the most recent focus diff_scope from this session.
 	// Read by `crit push` to gate full-stack pushes; "" indicates working-tree mode.

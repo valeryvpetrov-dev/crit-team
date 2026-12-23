@@ -60,25 +60,26 @@ func TestLegacyFinishRequiresTheSamePersistedRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	card := team.Card{ID: receipt.Session, Round: receipt.Round, Base: receipt.Base, Head: receipt.Head}
-	written := receipt.CompletedAt.Add(-time.Second)
-	if found, ok := store.LegacyFinish(card, written); !ok || found.Generation != receipt.Generation {
+	if found, ok := store.LegacyFinish(card); !ok || found.Generation != receipt.Generation {
 		t.Fatal("could not restore the matching sealed round")
 	}
-	if _, ok := store.LegacyFinish(card, receipt.CompletedAt.Add(time.Second)); ok {
-		t.Fatal("reused a receipt from before this review was written")
+	differentSession := card
+	differentSession.ID = "5432abcdef10"
+	if _, ok := store.LegacyFinish(differentSession); ok {
+		t.Fatal("reused a receipt for a different session")
 	}
 	differentBase := card
 	differentBase.Base = "cccccccccccccccccccccccccccccccccccccccc"
-	if _, ok := store.LegacyFinish(differentBase, written); ok {
+	if _, ok := store.LegacyFinish(differentBase); ok {
 		t.Fatal("reused a receipt for a different base")
 	}
 	differentRound := card
 	differentRound.Round++
-	if _, ok := store.LegacyFinish(differentRound, written); ok {
+	if _, ok := store.LegacyFinish(differentRound); ok {
 		t.Fatal("reused a receipt for a different round")
 	}
 	card.Head = "cccccccccccccccccccccccccccccccccccccccc"
-	if _, ok := store.LegacyFinish(card, written); ok {
+	if _, ok := store.LegacyFinish(card); ok {
 		t.Fatal("reused a receipt for a different head")
 	}
 }

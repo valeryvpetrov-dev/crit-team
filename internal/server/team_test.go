@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -51,5 +52,26 @@ func TestRestoreTeamFinishKeepsUnfinishedRoundOpen(t *testing.T) {
 	}
 	if !sess.IsAwaitingFirstReview() || sess.GetReviewRound() != 2 || s.teamResumedFinish != nil {
 		t.Fatal("restarting an unfinished round must keep it open")
+	}
+}
+
+func TestRestoreTeamFinishDoesNotReuseLegacyReceiptForANewManifest(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	s := &Server{homeDir: home, teamCheckpoint: &teamFinishCheckpoint{Round: 1, Current: true}}
+	sess := &session.Session{SessionKey: "0123abcdef45", Mode: "files", ReviewRound: 1}
+	sess.SetAwaitingFirstReview(true)
+	store := adapter.LocalStore{Home: home}
+	if _, err := store.Save(team.Completion{
+		Session: sess.SessionKey, Round: 1, Generation: "2026-01-01T10:00:00Z",
+		CompletedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RestoreTeamFinish(sess); err != nil {
+		t.Fatal(err)
+	}
+	if !sess.IsAwaitingFirstReview() || s.teamResumedFinish != nil {
+		t.Fatal("a fresh manifest must not inherit the previous review's receipt")
 	}
 }

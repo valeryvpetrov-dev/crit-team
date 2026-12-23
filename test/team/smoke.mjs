@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readdir, readFile, realpath, rm, utimes, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -288,9 +288,8 @@ try {
   // Load a pre-checkpoint manifest as stored by Team .2.
   const legacyReview = JSON.parse(await readFile(reviewManifest, 'utf8'));
   delete legacyReview.team_finish_generation;
+  delete legacyReview.team_manifest;
   await writeFile(reviewManifest, JSON.stringify(legacyReview));
-  const legacyMtime = new Date(Date.parse(JSON.parse(firstManagedReceipt).completed_at) - 1000);
-  await utimes(reviewManifest, legacyMtime, legacyMtime);
   // Open the old review once without an agent, then restart again to continue.
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'Open review'}).click();

@@ -19,6 +19,7 @@ func (s *Session) WriteTeamFinishGeneration(generation string, round int) error 
 		err := s.writeReviewFile(identity, func(review *CritJSON) {
 			if review.ReviewRound == round {
 				review.TeamFinishGeneration = generation
+				review.TeamManifest = true
 				written = true
 			}
 		})

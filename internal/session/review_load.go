@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // readCritJSONFromDisk reads review.json for a review identity folder.
@@ -43,11 +45,17 @@ func saveCritJSONToDisk(critPath string, cj CritJSON) error {
 	if err := ensureReviewFolder(critPath); err != nil {
 		return fmt.Errorf("ensuring review folder: %w", err)
 	}
+	reviewFile := ReviewPathsFor(critPath).Review
+	if userdirs.IsTeam() && !cj.TeamManifest {
+		if _, err := os.Stat(reviewFile); os.IsNotExist(err) {
+			cj.TeamManifest = true
+		}
+	}
 	data, err := json.MarshalIndent(cj, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshaling review file: %w", err)
 	}
-	return AtomicWriteFile(ReviewPathsFor(critPath).Review, append(data, '\n'), 0o644)
+	return AtomicWriteFile(reviewFile, append(data, '\n'), 0o644)
 }
 
 // SnapshotsFile is the on-disk shape of snapshots.json.

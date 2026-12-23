@@ -153,11 +153,10 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 type teamFinishCheckpoint struct {
 	Round      int    `json:"review_round"`
 	Generation string `json:"team_finish_generation"`
-	written    time.Time
+	Current    bool   `json:"team_manifest"`
 }
 
-// Capture the original mtime before applying the startup focus. SetFocus
-// rewrites the manifest, even when it opens the same pinned range.
+// Read the saved format before applying startup focus, which may rewrite it.
 func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) {
 	file, err := os.Open(session.ReviewPathsFor(reviewPath).Review)
 	if errors.Is(err, os.ErrNotExist) {
@@ -167,15 +166,10 @@ func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) 
 		return nil, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
 	var review teamFinishCheckpoint
 	if err := json.NewDecoder(file).Decode(&review); err != nil {
 		return nil, err
 	}
-	review.written = info.ModTime()
 	return &review, nil
 }
 
@@ -203,13 +197,15 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 			return err
 		}
 	} else {
+		if review.Current {
+			return nil
+		}
 		var found bool
-		receipt, found = store.LegacyFinish(card, review.written)
+		receipt, found = store.LegacyFinish(card)
 		if !found {
 			return nil
 		}
-		// The first restart has already changed the manifest's mtime. Store
-		// the migration before a second restart can lose the legacy receipt.
+		// Future starts can follow the exact generation once it is recorded.
 		checkpointErr = sess.WriteTeamFinishGeneration(receipt.Generation, card.Round)
 	}
 	s.teamResumedFinish = &receipt

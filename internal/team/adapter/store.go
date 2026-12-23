@@ -116,9 +116,9 @@ func (s LocalStore) Read(key, generation string, round int) (team.Completion, er
 	return readCompletion(path)
 }
 
-// LegacyFinish locates a sealed result for a review written before its manifest
-// recorded the generation. The persisted review must predate the result.
-func (s LocalStore) LegacyFinish(card team.Card, written time.Time) (team.Completion, bool) {
+// LegacyFinish locates a sealed result for the exact saved Team .2 slot.
+// That version rewrote the manifest on shutdown, including after Finish.
+func (s LocalStore) LegacyFinish(card team.Card) (team.Completion, bool) {
 	if !daemon.ValidSessionKey(card.ID) {
 		return team.Completion{}, false
 	}
@@ -131,7 +131,7 @@ func (s LocalStore) LegacyFinish(card team.Card, written time.Time) (team.Comple
 		}
 		prior, err := readCompletion(filepath.Join(dir, entry.Name()))
 		if err == nil && prior.Session == card.ID && prior.Round == card.Round &&
-			prior.Base == card.Base && prior.Head == card.Head && !prior.CompletedAt.Before(written) &&
+			prior.Base == card.Base && prior.Head == card.Head &&
 			prior.CompletedAt.After(latest.CompletedAt) {
 			latest = prior
 		}
