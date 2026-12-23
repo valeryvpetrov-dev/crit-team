@@ -110,6 +110,18 @@ func TestLegacyFinishDoesNotCloseADifferentDiscussion(t *testing.T) {
 	if legacyDiscussionsMatch(approved, card.Head, legacyThreadKeys(session.CritJSON{}), false) {
 		t.Fatal("an empty legacy review was treated as the earlier approval")
 	}
+	approved.Result = json.RawMessage(`{"approved":false,"feedback_source":"chat"}`)
+	if legacyDiscussionsMatch(approved, card.Head, legacyThreadKeys(session.CritJSON{}), false) {
+		t.Fatal("an empty legacy review was treated as the earlier chat-only Finish")
+	}
+	imported := json.RawMessage(`{"review_comments":[{"id":"r_first","carried_forward":true}]}`)
+	var importedReview session.CritJSON
+	if err := json.Unmarshal(imported, &importedReview); err != nil {
+		t.Fatal(err)
+	}
+	if legacyDiscussionsMatch(team.Completion{Head: card.Head, Review: imported}, card.Head, legacyThreadKeys(importedReview), false) {
+		t.Fatal("a review that reimported old threads was treated as finished")
+	}
 	sealed := team.Completion{Head: card.Head, Review: json.RawMessage(`{"review_comments":[{"id":"r_first","created_at":"2026-01-01T10:01:00Z"}]}`)}
 	if legacyDiscussionsMatch(sealed, card.Head, legacyThreadKeys(newReview), false) {
 		t.Fatal("an unrelated discussion matched the sealed review")

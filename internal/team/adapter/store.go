@@ -146,11 +146,15 @@ type legacyThreadKey struct {
 func legacyThreadKeys(review session.CritJSON) map[legacyThreadKey]bool {
 	threads := map[legacyThreadKey]bool{}
 	for _, comment := range review.ReviewComments {
-		threads[legacyThreadKey{id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+		if !comment.CarriedForward && comment.ID != "" {
+			threads[legacyThreadKey{id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+		}
 	}
 	for path, file := range review.Files {
 		for _, comment := range file.Comments {
-			threads[legacyThreadKey{path: path, id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+			if !comment.CarriedForward && comment.ID != "" {
+				threads[legacyThreadKey{path: path, id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+			}
 		}
 	}
 	return threads
@@ -166,13 +170,9 @@ func legacyDiscussionsMatch(prior team.Completion, head string, current map[lega
 	}
 	saved := legacyThreadKeys(review)
 	if len(saved) == 0 {
-		// Old approvals could remove the manifest. An empty later manifest
-		// cannot establish it is the same review. Chat-only Finish retained it.
-		var result struct {
-			FeedbackSource string `json:"feedback_source"`
-		}
-		return len(current) == 0 && prior.Head == head && json.Unmarshal(prior.Result, &result) == nil &&
-			result.FeedbackSource == "chat"
+		// An empty set or a set imported from previous reviews can be
+		// recreated by a new Team .2 review of the same range.
+		return false
 	}
 	hasOldHead := false
 	for thread := range saved {

@@ -204,9 +204,17 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		// Future starts can follow the exact generation once it is recorded.
 		checkpointErr = sess.WriteTeamFinishGeneration(receipt.Generation, card.Round)
 	}
+	var focusErr error
+	if info.Focus.HeadRef != "" && receipt.Base == card.Base && receipt.Head != card.Head && team.ValidCommit(receipt.Head) {
+		// Reopen the reviewed head first so the normal next-round path can
+		// remap its discussions when it follows the branch to the new head.
+		focus := info.Focus
+		focus.HeadSHA = receipt.Head
+		focusErr = sess.SetFocus(focus)
+	}
 	s.teamResumedFinish = &receipt
 	sess.SetAwaitingFirstReview(false)
-	return checkpointErr
+	return errors.Join(checkpointErr, focusErr)
 }
 
 func (s *Server) NotifyTeamReady() {

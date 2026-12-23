@@ -275,6 +275,14 @@ try {
   const listing = JSON.parse(await run(['team', 'list']));
   assert.ok(listing.reviews.some(card => card.id === managed.id));
   assert.ok(listing.reviews.every(card => !card.url));
+  const managedComment = await page.evaluate(async () => {
+    const response = await fetch('/api/comments', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({body: 'Keep the earlier opening slot on holidays.'}),
+    });
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  });
   const managedFinish = await page.evaluate(async () => {
     const response = await fetch('/api/finish?feedback=chat', {method: 'POST'});
     if (!response.ok) throw Error(await response.text());
@@ -305,6 +313,8 @@ try {
   assert.equal(secondRound.head, head);
   assert.equal(await run(resultArgs(managed)), firstManagedReceipt);
   await page.goto(secondRound.url);
+  const secondSession = await page.evaluate(async () => (await fetch('/api/session')).json());
+  assert.ok(secondSession.review_comments.some(comment => comment.id === managedComment.id));
   const secondFinish = await page.evaluate(async () => {
     const response = await fetch('/api/finish?feedback=chat', {method: 'POST'});
     if (!response.ok) throw Error(await response.text());
