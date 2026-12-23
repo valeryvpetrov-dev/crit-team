@@ -150,14 +150,8 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 	return card, created, err
 }
 
-type teamFinishCheckpoint struct {
-	Round      int    `json:"review_round"`
-	Generation string `json:"team_finish_generation"`
-	Current    bool   `json:"team_manifest"`
-}
-
 // Read the saved format before applying startup focus, which may rewrite it.
-func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) {
+func readTeamFinishCheckpoint(reviewPath string) (*session.CritJSON, error) {
 	file, err := os.Open(session.ReviewPathsFor(reviewPath).Review)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -166,7 +160,7 @@ func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) 
 		return nil, err
 	}
 	defer file.Close()
-	var review teamFinishCheckpoint
+	var review session.CritJSON
 	if err := json.NewDecoder(file).Decode(&review); err != nil {
 		return nil, err
 	}
@@ -177,19 +171,21 @@ func readTeamFinishCheckpoint(reviewPath string) (*teamFinishCheckpoint, error) 
 // advancing a review that already reached its next round before shutdown.
 func (s *Server) RestoreTeamFinish(sess *Session) error {
 	review := s.teamCheckpoint
+	s.teamCheckpoint = nil
 	if review == nil {
 		return nil
 	}
-	card := s.teamCardFor(sess.GetSessionInfo())
-	if review.Round != card.Round {
+	info := sess.GetSessionInfo()
+	card := s.teamCardFor(info)
+	if review.ReviewRound != card.Round {
 		return nil
 	}
 	store := adapter.LocalStore{Home: s.homeDir}
 	var receipt team.Completion
 	var checkpointErr error
-	if review.Generation != "" {
+	if review.TeamFinishGeneration != "" {
 		var err error
-		receipt, err = store.Read(card.ID, review.Generation, card.Round)
+		receipt, err = store.Read(card.ID, review.TeamFinishGeneration, card.Round)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -197,11 +193,11 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 			return err
 		}
 	} else {
-		if review.Current {
+		if review.TeamManifest {
 			return nil
 		}
 		var found bool
-		receipt, found = store.LegacyFinish(card)
+		receipt, found = store.LegacyFinish(card, *review, info.Focus.HeadRef != "")
 		if !found {
 			return nil
 		}

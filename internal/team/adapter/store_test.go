@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
 )
 
@@ -56,31 +57,69 @@ func TestLegacyFinishRequiresTheSamePersistedRevision(t *testing.T) {
 		Head:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 		CompletedAt: time.Now().UTC(),
 	}
+	oldReview := session.CritJSON{ReviewComments: []session.Comment{
+		{ID: "r_example", CreatedAt: "2026-01-01T10:01:00Z", HeadSHA: receipt.Head},
+	}}
+	var err error
+	receipt.Review, err = json.Marshal(oldReview)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.Save(receipt); err != nil {
 		t.Fatal(err)
 	}
 	card := team.Card{ID: receipt.Session, Round: receipt.Round, Base: receipt.Base, Head: receipt.Head}
-	if found, ok := store.LegacyFinish(card); !ok || found.Generation != receipt.Generation {
+	if found, ok := store.LegacyFinish(card, oldReview, false); !ok || found.Generation != receipt.Generation {
 		t.Fatal("could not restore the matching sealed round")
 	}
 	differentSession := card
 	differentSession.ID = "5432abcdef10"
-	if _, ok := store.LegacyFinish(differentSession); ok {
+	if _, ok := store.LegacyFinish(differentSession, oldReview, false); ok {
 		t.Fatal("reused a receipt for a different session")
 	}
 	differentBase := card
 	differentBase.Base = "cccccccccccccccccccccccccccccccccccccccc"
-	if _, ok := store.LegacyFinish(differentBase); ok {
+	if _, ok := store.LegacyFinish(differentBase, oldReview, false); ok {
 		t.Fatal("reused a receipt for a different base")
 	}
 	differentRound := card
 	differentRound.Round++
-	if _, ok := store.LegacyFinish(differentRound); ok {
+	if _, ok := store.LegacyFinish(differentRound, oldReview, false); ok {
 		t.Fatal("reused a receipt for a different round")
 	}
 	card.Head = "cccccccccccccccccccccccccccccccccccccccc"
-	if _, ok := store.LegacyFinish(card); ok {
+	if _, ok := store.LegacyFinish(card, oldReview, false); ok {
 		t.Fatal("reused a receipt for a different head")
+	}
+	if _, ok := store.LegacyFinish(card, oldReview, true); !ok {
+		t.Fatal("lost the original receipt when a symbolic head moved")
+	}
+}
+
+func TestLegacyFinishDoesNotCloseADifferentDiscussion(t *testing.T) {
+	const oldHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	card := team.Card{Head: oldHead}
+	newReview := session.CritJSON{ReviewComments: []session.Comment{
+		{ID: "r_new", CreatedAt: "2026-01-01T10:02:00Z", HeadSHA: oldHead},
+	}}
+	approved := team.Completion{Head: card.Head, Result: json.RawMessage(`{"approved":true}`),
+		Review: json.RawMessage(`{"files":{}}`)}
+	if legacyDiscussionsMatch(approved, card.Head, legacyThreadKeys(newReview), false) {
+		t.Fatal("an earlier approval matched a newly written review")
+	}
+	if legacyDiscussionsMatch(approved, card.Head, legacyThreadKeys(session.CritJSON{}), false) {
+		t.Fatal("an empty legacy review was treated as the earlier approval")
+	}
+	sealed := team.Completion{Head: card.Head, Review: json.RawMessage(`{"review_comments":[{"id":"r_first","created_at":"2026-01-01T10:01:00Z"}]}`)}
+	if legacyDiscussionsMatch(sealed, card.Head, legacyThreadKeys(newReview), false) {
+		t.Fatal("an unrelated discussion matched the sealed review")
+	}
+	newReview.ReviewComments = append(newReview.ReviewComments, session.Comment{
+		ID: "r_first", CreatedAt: "2026-01-01T10:01:00Z",
+		Replies: []session.Reply{{ID: "rp_new", Body: "Included the new opening time."}},
+	})
+	if !legacyDiscussionsMatch(sealed, card.Head, legacyThreadKeys(newReview), false) {
+		t.Fatal("a reply added after Finish hid the earlier receipt")
 	}
 }
 

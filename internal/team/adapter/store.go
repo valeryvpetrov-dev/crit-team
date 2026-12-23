@@ -116,27 +116,72 @@ func (s LocalStore) Read(key, generation string, round int) (team.Completion, er
 	return readCompletion(path)
 }
 
-// LegacyFinish locates a sealed result for the exact saved Team .2 slot.
-// That version rewrote the manifest on shutdown, including after Finish.
-func (s LocalStore) LegacyFinish(card team.Card) (team.Completion, bool) {
+// LegacyFinish locates a sealed Team .2 result using the persisted discussions.
+// The old format could reuse a session ID and round after approval cleanup.
+func (s LocalStore) LegacyFinish(card team.Card, review session.CritJSON, followsHead bool) (team.Completion, bool) {
 	if !daemon.ValidSessionKey(card.ID) {
 		return team.Completion{}, false
 	}
 	dir := filepath.Join(userdirs.StateDir(s.Home), "team-finish", card.ID)
 	entries, _ := os.ReadDir(dir)
+	threads := legacyThreadKeys(review)
 	var latest team.Completion
 	for _, entry := range entries {
 		if entry.IsDir() || !receiptName.MatchString(entry.Name()) {
 			continue
 		}
 		prior, err := readCompletion(filepath.Join(dir, entry.Name()))
-		if err == nil && prior.Session == card.ID && prior.Round == card.Round &&
-			prior.Base == card.Base && prior.Head == card.Head &&
-			prior.CompletedAt.After(latest.CompletedAt) {
+		if err == nil && prior.Session == card.ID && prior.Round == card.Round && prior.Base == card.Base &&
+			prior.CompletedAt.After(latest.CompletedAt) && legacyDiscussionsMatch(prior, card.Head, threads, followsHead) {
 			latest = prior
 		}
 	}
 	return latest, !latest.CompletedAt.IsZero()
+}
+
+type legacyThreadKey struct {
+	path, id, createdAt, head string
+}
+
+func legacyThreadKeys(review session.CritJSON) map[legacyThreadKey]bool {
+	threads := map[legacyThreadKey]bool{}
+	for _, comment := range review.ReviewComments {
+		threads[legacyThreadKey{id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+	}
+	for path, file := range review.Files {
+		for _, comment := range file.Comments {
+			threads[legacyThreadKey{path: path, id: comment.ID, createdAt: comment.CreatedAt, head: comment.HeadSHA}] = true
+		}
+	}
+	return threads
+}
+
+func legacyDiscussionsMatch(prior team.Completion, head string, current map[legacyThreadKey]bool, followsHead bool) bool {
+	if prior.Head != head && !followsHead {
+		return false
+	}
+	var review session.CritJSON
+	if json.Unmarshal(prior.Review, &review) != nil {
+		return false
+	}
+	saved := legacyThreadKeys(review)
+	if len(saved) == 0 {
+		// Old approvals could remove the manifest. An empty later manifest
+		// cannot establish it is the same review. Chat-only Finish retained it.
+		var result struct {
+			FeedbackSource string `json:"feedback_source"`
+		}
+		return len(current) == 0 && prior.Head == head && json.Unmarshal(prior.Result, &result) == nil &&
+			result.FeedbackSource == "chat"
+	}
+	hasOldHead := false
+	for thread := range saved {
+		if !current[thread] {
+			return false
+		}
+		hasOldHead = hasOldHead || thread.head == prior.Head
+	}
+	return prior.Head == head || hasOldHead
 }
 
 func readCompletion(path string) (team.Completion, error) {

@@ -36,14 +36,14 @@ func TestRestoredTeamFinishDoesNotMarkADifferentRangeFinished(t *testing.T) {
 func TestRestoreTeamFinishKeepsUnfinishedRoundOpen(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", home)
-	s := &Server{homeDir: home, teamCheckpoint: &teamFinishCheckpoint{
-		Round: 2, Generation: "2026-01-01T10:00:00Z",
+	s := &Server{homeDir: home, teamCheckpoint: &session.CritJSON{
+		ReviewRound: 2, TeamFinishGeneration: "2026-01-01T10:00:00Z",
 	}}
 	sess := &session.Session{SessionKey: "0123abcdef45", Mode: "files", ReviewRound: 2}
 	sess.SetAwaitingFirstReview(true)
 	store := adapter.LocalStore{Home: home}
 	if _, err := store.Save(team.Completion{
-		Session: sess.SessionKey, Round: 1, Generation: s.teamCheckpoint.Generation,
+		Session: sess.SessionKey, Round: 1, Generation: s.teamCheckpoint.TeamFinishGeneration,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRestoreTeamFinishKeepsUnfinishedRoundOpen(t *testing.T) {
 func TestRestoreTeamFinishDoesNotReuseLegacyReceiptForANewManifest(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", home)
-	s := &Server{homeDir: home, teamCheckpoint: &teamFinishCheckpoint{Round: 1, Current: true}}
+	s := &Server{homeDir: home, teamCheckpoint: &session.CritJSON{ReviewRound: 1, TeamManifest: true}}
 	sess := &session.Session{SessionKey: "0123abcdef45", Mode: "files", ReviewRound: 1}
 	sess.SetAwaitingFirstReview(true)
 	store := adapter.LocalStore{Home: home}
