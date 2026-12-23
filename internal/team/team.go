@@ -1,0 +1,253 @@
+// Package team contains the review queue, completion and plugin contracts.
+package team
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+const ProtocolVersion = 1
+
+const (
+	ListReviews = "reviews.list"
+	OpenReview  = "reviews.open"
+	BuildStory  = "story.build"
+	Notify      = "events.notify"
+)
+
+var (
+	identifier = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	commit     = regexp.MustCompile(`^([a-f0-9]{40}|[a-f0-9]{64})$`)
+)
+
+func ValidID(value string) bool     { return identifier.MatchString(value) }
+func ValidCommit(value string) bool { return commit.MatchString(value) }
+
+func ValidOperation(operation string) bool {
+	return slices.Contains([]string{ListReviews, OpenReview, BuildStory, Notify}, operation)
+}
+
+type Request struct {
+	Version   int             `json:"version"`
+	ID        string          `json:"id"`
+	Operation string          `json:"operation"`
+	Data      json.RawMessage `json:"data"`
+}
+
+type Response struct {
+	Version int             `json:"version"`
+	ID      string          `json:"id"`
+	Data    json.RawMessage `json:"data,omitempty"`
+	Error   *PluginError    `json:"error,omitempty"`
+}
+
+type PluginError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type Plugin interface {
+	Call(context.Context, string, any, any) error
+}
+
+type Card struct {
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Kind       string    `json:"kind"`
+	Project    string    `json:"project,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Plugin     string    `json:"plugin,omitempty"`
+	Base       string    `json:"base,omitempty"`
+	Head       string    `json:"head,omitempty"`
+	Generation string    `json:"generation,omitempty"`
+	State      string    `json:"state"`
+	Priority   int       `json:"priority,omitempty"`
+	Started    time.Time `json:"started_at"`
+	Round      int       `json:"round,omitempty"`
+	HasStack   bool      `json:"has_stack,omitempty"`
+	HasDelta   bool      `json:"has_delta,omitempty"`
+	SourceID   string    `json:"source_id,omitempty"`
+}
+
+type Target struct {
+	Repository   string       `json:"repository"`
+	Base         string       `json:"base"`
+	Head         string       `json:"head"`
+	Previous     string       `json:"previous,omitempty"`
+	PreviousBase string       `json:"previous_base,omitempty"`
+	FullBase     string       `json:"full_base,omitempty"`
+	Document     string       `json:"document,omitempty"`
+	Track        string       `json:"-"`
+	Plugin       string       `json:"-"`
+	SourceID     string       `json:"-"`
+	Label        string       `json:"title,omitempty"`
+	Project      string       `json:"project,omitempty"`
+	Discussions  []Discussion `json:"discussions,omitempty"`
+}
+
+type Discussion struct {
+	Path     string    `json:"path,omitempty"`
+	Line     int       `json:"line,omitempty"`
+	Resolved bool      `json:"resolved,omitempty"`
+	URL      string    `json:"url,omitempty"`
+	Messages []Message `json:"messages"`
+}
+
+type Message struct {
+	Author string `json:"author,omitempty"`
+	Body   string `json:"body"`
+}
+
+type Completion struct {
+	Session     string          `json:"session"`
+	Generation  string          `json:"generation"`
+	Round       int             `json:"round"`
+	Base        string          `json:"base,omitempty"`
+	Head        string          `json:"head,omitempty"`
+	Title       string          `json:"title"`
+	Kind        string          `json:"kind"`
+	Result      json.RawMessage `json:"result"`
+	Review      json.RawMessage `json:"review"`
+	CompletedAt time.Time       `json:"completed_at"`
+	Track       string          `json:"track,omitempty"`
+	SourceBase  string          `json:"source_base,omitempty"`
+}
+
+type Event struct {
+	Kind    string `json:"kind"`
+	Verdict string `json:"verdict,omitempty"`
+	Card    Card   `json:"card"`
+}
+
+type Store interface {
+	Live(context.Context) ([]Card, error)
+	Recent(int) ([]Card, error)
+	Save(Completion) (bool, error)
+}
+
+type Reopening interface {
+	Open(context.Context, Target) (string, error)
+}
+
+type Source struct {
+	Name   string
+	Plugin Plugin
+}
+
+type Queue struct {
+	Store      Store
+	Sources    []Source
+	Reopen     Reopening
+	Priorities map[string]int
+}
+
+type Listing struct {
+	Reviews []Card   `json:"reviews"`
+	Errors  []string `json:"errors,omitempty"`
+}
+
+func (q Queue) Listing(ctx context.Context) Listing {
+	out := Listing{Reviews: []Card{}}
+	live, err := q.Store.Live(ctx)
+	if err != nil {
+		out.Errors = append(out.Errors, "Could not read live reviews.")
+	}
+	out.Reviews = append(out.Reviews, live...)
+	recent, err := q.Store.Recent(20)
+	if err != nil {
+		out.Errors = append(out.Errors, "Could not read completed reviews.")
+	}
+	for _, card := range recent {
+		alreadyListed := slices.ContainsFunc(live, func(active Card) bool {
+			return active.ID == card.ID && active.Generation == card.Generation && active.Round == card.Round
+		})
+		if !alreadyListed {
+			out.Reviews = append(out.Reviews, card)
+		}
+	}
+	for _, source := range q.Sources {
+		var cards []Card
+		if err := source.Plugin.Call(ctx, ListReviews, struct{}{}, &cards); err != nil {
+			out.Errors = append(out.Errors, source.Name+": "+err.Error())
+			continue
+		}
+		seen := map[string]bool{}
+		for _, card := range cards {
+			if seen[card.ID] || !ValidID(card.ID) || !ValidCommit(card.Head) || strings.TrimSpace(card.Title) == "" ||
+				slices.ContainsFunc(live, func(active Card) bool {
+					return active.Plugin == source.Name && active.SourceID == card.ID && active.Head == card.Head && active.State == "open"
+				}) {
+				continue
+			}
+			seen[card.ID] = true
+			card.URL = ""
+			card.Plugin = source.Name
+			card.State = "assigned"
+			out.Reviews = append(out.Reviews, card)
+		}
+	}
+	for i := range out.Reviews {
+		card := &out.Reviews[i]
+		key := card.ID
+		if card.Plugin != "" {
+			key = card.Plugin + ":" + key
+		}
+		if priority, ok := q.Priorities[key]; ok {
+			card.Priority = priority
+		}
+	}
+	slices.SortStableFunc(out.Reviews, func(a, b Card) int {
+		if (a.State == "finished") != (b.State == "finished") {
+			if a.State == "finished" {
+				return 1
+			}
+			return -1
+		}
+		if a.Priority != b.Priority {
+			return b.Priority - a.Priority
+		}
+		return b.Started.Compare(a.Started)
+	})
+	return out
+}
+
+func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string, error) {
+	if !ValidID(id) || !ValidCommit(head) || !slices.Contains([]string{"layer", "stack", "delta"}, scope) {
+		return "", errors.New("invalid review or revision")
+	}
+	for _, source := range q.Sources {
+		if source.Name != plugin {
+			continue
+		}
+		var target Target
+		if err := source.Plugin.Call(ctx, OpenReview, struct {
+			ID   string `json:"id"`
+			Head string `json:"head"`
+		}{id, head}, &target); err != nil {
+			return "", err
+		}
+		if target.Head != head || (target.Document == "" && !ValidCommit(target.Base)) ||
+			(target.Previous != "" && (!ValidCommit(target.Previous) || !ValidCommit(target.PreviousBase))) ||
+			(target.FullBase != "" && !ValidCommit(target.FullBase)) {
+			return "", errors.New("review revision changed; refresh Inbox")
+		}
+		target.Track, target.Plugin, target.SourceID = plugin+":"+id, plugin, id
+		switch scope {
+		case "stack":
+			if target.FullBase != "" {
+				target.Base = target.FullBase
+			}
+			target.Previous = ""
+		case "layer":
+			target.Previous = ""
+		}
+		return q.Reopen.Open(ctx, target)
+	}
+	return "", fmt.Errorf("unknown source %q", plugin)
+}

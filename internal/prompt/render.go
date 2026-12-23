@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"fmt"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -160,7 +161,7 @@ func ListProjectPromptSources(projectPrompts map[string]string, projectDir strin
 	}
 	seen := make(map[string]struct{})
 	var out []string
-	configPath := filepath.Join(projectDir, ".crit.config.json")
+	configPath := filepath.Join(projectDir, userdirs.ProjectConfigName())
 	if _, err := os.Stat(configPath); err == nil {
 		out = append(out, "project:.crit.config.json")
 		seen["project:.crit.config.json"] = struct{}{}

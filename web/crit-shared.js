@@ -553,7 +553,7 @@
         if (!consentOk) return null;
       }
       if (serverStopped) return null;
-      var resp = await fetch('/api/finish', { method: 'POST' });
+      var resp = await fetch(opts.endpoint || '/api/finish', { method: 'POST' });
       if (!resp.ok) {
         if (resp.status === 422) {
           var problem = await resp.json();

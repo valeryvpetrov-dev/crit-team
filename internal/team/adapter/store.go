@@ -1,0 +1,170 @@
+package adapter
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
+	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
+)
+
+type LocalStore struct {
+	Home string
+}
+
+func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	var cards []team.Card
+	for _, live := range daemon.LiveSessions(s.Home) {
+		entry := live.Entry
+		host := net.ParseIP(entry.Host)
+		if (host == nil || !host.IsLoopback()) && entry.Host != "" && entry.Host != "localhost" {
+			continue
+		}
+		ip := "127.0.0.1"
+		if host != nil {
+			ip = host.String()
+		}
+		base := "http://" + net.JoinHostPort(ip, strconv.Itoa(entry.Port))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/team/card", nil)
+		if err != nil {
+			continue
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		var card team.Card
+		err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&card)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK || card.ID != live.Key || card.Generation != entry.StartedAt {
+			continue
+		}
+		card.URL = base
+		receipt, err := s.Read(card.ID, card.Generation, card.Round)
+		if err == nil && receipt.Base == card.Base && receipt.Head == card.Head {
+			card.State = "finished"
+		}
+		cards = append(cards, card)
+	}
+	return cards, ctx.Err()
+}
+
+func (s LocalStore) completionPath(key, generation string, round int) (string, error) {
+	if !daemon.ValidSessionKey(key) || generation == "" || round <= 0 {
+		return "", errors.New("invalid session, generation or round")
+	}
+	if _, err := time.Parse(time.RFC3339Nano, generation); err != nil {
+		return "", errors.New("invalid session generation")
+	}
+	sum := sha256.Sum256([]byte(generation))
+	return filepath.Join(userdirs.StateDir(s.Home), "team-finish", key,
+		fmt.Sprintf("%s-%d.json", hex.EncodeToString(sum[:16]), round)), nil
+}
+
+func (s LocalStore) Save(receipt team.Completion) (bool, error) {
+	path, err := s.completionPath(receipt.Session, receipt.Generation, receipt.Round)
+	if err != nil {
+		return false, err
+	}
+	if prior, err := readCompletion(path); err == nil && prior.Base == receipt.Base && prior.Head == receipt.Head {
+		return false, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return false, err
+	}
+	payload, err := json.Marshal(receipt)
+	if err != nil {
+		return false, err
+	}
+	if err := session.AtomicWriteFile(path, payload, 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s LocalStore) Read(key, generation string, round int) (team.Completion, error) {
+	path, err := s.completionPath(key, generation, round)
+	if err != nil {
+		return team.Completion{}, err
+	}
+	return readCompletion(path)
+}
+
+func readCompletion(path string) (team.Completion, error) {
+	var receipt team.Completion
+	data, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(data, &receipt)
+	}
+	return receipt, err
+}
+
+func (s LocalStore) Recent(limit int) ([]team.Card, error) {
+	files, err := filepath.Glob(filepath.Join(userdirs.StateDir(s.Home), "team-finish", "*", "*.json"))
+	if err != nil {
+		return nil, err
+	}
+	type candidate struct {
+		path string
+		when time.Time
+	}
+	candidates := make([]candidate, 0, len(files))
+	for _, path := range files {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() {
+			candidates = append(candidates, candidate{path, info.ModTime()})
+		}
+	}
+	slices.SortFunc(candidates, func(a, b candidate) int { return b.when.Compare(a.when) })
+	var cards []team.Card
+	for _, item := range candidates {
+		if len(cards) >= limit {
+			break
+		}
+		receipt, err := readCompletion(item.path)
+		if err != nil {
+			continue
+		}
+		cards = append(cards, team.Card{
+			ID: receipt.Session, Round: receipt.Round, Generation: receipt.Generation, Base: receipt.Base, Head: receipt.Head,
+			Title: receipt.Title, Kind: receipt.Kind, Started: receipt.CompletedAt, State: "finished",
+		})
+	}
+	return cards, nil
+}
+
+// Previous returns the last saved round for this provider and exact reviewed
+// range. A matching commit in another project never supplies its discussions.
+func (s LocalStore) Previous(track, base, head string) (team.Completion, bool) {
+	if track == "" || !team.ValidCommit(base) || !team.ValidCommit(head) {
+		return team.Completion{}, false
+	}
+	paths, _ := filepath.Glob(filepath.Join(userdirs.StateDir(s.Home), "team-finish", "*", "*.json"))
+	var best team.Completion
+	for _, path := range paths {
+		entry, err := readCompletion(path)
+		if err == nil && entry.Track == track && entry.Head == head &&
+			(entry.SourceBase == base || (entry.SourceBase == "" && entry.Base == base)) &&
+			entry.CompletedAt.After(best.CompletedAt) {
+			best = entry
+		}
+	}
+	return best, !best.CompletedAt.IsZero()
+}

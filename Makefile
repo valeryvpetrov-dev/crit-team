@@ -101,3 +101,11 @@ test-preview: build
 	./crit preview test/preview-sample/index.html
 
 .PHONY: build build-all generate verify-generate update-deps test test-frontend verify-assets setup-hooks clean test-diff test-share-sync test-share-sync-selfhosted test-live-cdp e2e-share e2e-roundtrip e2e-gitlab-roundtrip test-daemon test-plan-daemon e2e e2e-failed e2e-report e2e-live-utils test-preview
+
+.PHONY: team
+team:
+	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.1 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
+
+.PHONY: team-dist
+team-dist: team
+	python3 scripts/package-team.py dist/crit-team

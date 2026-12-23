@@ -18,6 +18,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/reviewpath"
 	"github.com/tomasz-tomczyk/crit/internal/server"
 	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // liveSessionArgsTag is the leading element of sessionEntry.Args for a
@@ -55,7 +56,7 @@ func checkServeLiveCookies(sc *server.DaemonCLIConfig) error {
 }
 
 func checkStaleIntegrations(sc *server.DaemonCLIConfig, srv *Server, cwd string) {
-	if sc.NoIntegrationCheck || os.Getenv("CRIT_NO_INTEGRATION_CHECK") != "" {
+	if userdirs.IsTeam() || sc.NoIntegrationCheck || os.Getenv("CRIT_NO_INTEGRATION_CHECK") != "" {
 		return
 	}
 	home, err := os.UserHomeDir()
@@ -325,7 +326,9 @@ func runServe(args []string) {
 		go openBrowser(openURL, sc.OpenCmd)
 	}
 
-	srv.PrimePRListCache(ctx)
+	if !userdirs.IsTeam() || (sc.Focus != nil && sc.Focus.ChangeNumber > 0) {
+		srv.PrimePRListCache(ctx)
+	}
 
 	type sessionResult struct {
 		session *Session
@@ -368,7 +371,7 @@ func runServe(args []string) {
 
 	checkStaleIntegrations(sc, srv, cwd)
 
-	if !sc.NoUpdateCheck && os.Getenv("CRIT_NO_UPDATE_CHECK") == "" {
+	if !userdirs.IsTeam() && !sc.NoUpdateCheck && os.Getenv("CRIT_NO_UPDATE_CHECK") == "" {
 		go srv.CheckForUpdates()
 	}
 	if sc.LiveOrigin != "" && proxyLn != nil {
@@ -390,8 +393,11 @@ func runServe(args []string) {
 		})
 	}
 	srv.SetSession(sess)
+	if userdirs.IsTeam() {
+		srv.NotifyTeamReady()
+	}
 
-	if sess.Mode == "git" {
+	if sess.Mode == "git" && !userdirs.IsTeam() {
 		go func() {
 			if prInfo := detectPRInfo(); prInfo != nil {
 				srv.SetPRInfo(prInfo)

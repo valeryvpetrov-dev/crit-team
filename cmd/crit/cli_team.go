@@ -1,0 +1,201 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/browser"
+	"github.com/tomasz-tomczyk/crit/internal/clicmd"
+	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
+	"github.com/tomasz-tomczyk/crit/internal/team/inbox"
+)
+
+func runTeamInbox(args []string) { clicmd.Exit(teamInbox(args)) }
+
+func teamInbox(args []string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	cfg, err := adapter.Load(home)
+	if err != nil {
+		return err
+	}
+	flags := flag.NewFlagSet("inbox", flag.ContinueOnError)
+	port := flags.Int("port", cfg.Port, "loopback port (0 selects a free port)")
+	open := flags.Bool("open", false, "open the Inbox in your browser")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *port < 0 || *port > 65535 {
+		return errors.New("use crit-team inbox [--port PORT] [--open]")
+	}
+	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	actual := listener.Addr().(*net.TCPAddr).Port
+	queue := team.Queue{
+		Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(),
+		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities,
+	}
+	server := &http.Server{
+		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications),
+		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 2 * time.Minute,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	url := "http://" + listener.Addr().String() + "/"
+	fmt.Println(url)
+	if *open {
+		go browser.OpenBrowserWithCommand(url, "")
+	}
+	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func runTeam(args []string) { clicmd.Exit(teamCommand(args)) }
+
+func teamCommand(args []string) error {
+	if len(args) == 0 {
+		return errors.New("use crit-team team list, open, guide or result")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	switch args[0] {
+	case "list":
+		cfg, err := adapter.Load(home)
+		if err != nil {
+			return err
+		}
+		queue := team.Queue{Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
+		return json.NewEncoder(os.Stdout).Encode(queue.Listing(ctx))
+	case "open":
+		return teamOpen(ctx, home, args[1:])
+	case "result":
+		return teamResult(ctx, home, args[1:])
+	case "guide":
+		return teamGuide(ctx, home, args[1:])
+	default:
+		return errors.New("unknown team command")
+	}
+}
+
+func teamOpen(ctx context.Context, home string, args []string) error {
+	flags := flag.NewFlagSet("team open", flag.ContinueOnError)
+	var target team.Target
+	flags.StringVar(&target.Repository, "repo", ".", "repository")
+	flags.StringVar(&target.Base, "base", "", "base commit")
+	flags.StringVar(&target.Head, "head", "", "head commit")
+	flags.StringVar(&target.Previous, "previous", "", "previously reviewed head")
+	flags.StringVar(&target.PreviousBase, "previous-base", "", "previously reviewed base")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	absolute, err := filepath.Abs(target.Repository)
+	if err != nil {
+		return err
+	}
+	target.Repository = absolute
+	url, err := (adapter.GitReview{Home: home}).Open(ctx, target)
+	if err != nil {
+		return err
+	}
+	fmt.Println(url)
+	return nil
+}
+
+func teamResult(ctx context.Context, home string, args []string) error {
+	flags := flag.NewFlagSet("team result", flag.ContinueOnError)
+	key := flags.String("session", "", "session ID from team list")
+	generation := flags.String("generation", "", "session generation from team list")
+	round := flags.Int("round", 0, "round number")
+	wait := flags.Duration("wait", 0, "how long to wait for Finish")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	store := adapter.LocalStore{Home: home}
+	if *wait <= 0 {
+		receipt, err := store.Read(*key, *generation, *round)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(receipt)
+	}
+	ctx, cancel := context.WithTimeout(ctx, *wait)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		receipt, err := store.Read(*key, *generation, *round)
+		if err == nil {
+			return json.NewEncoder(os.Stdout).Encode(receipt)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("no saved Finish for this round: %w", ctx.Err())
+		case <-tick.C:
+		}
+	}
+}
+
+func teamGuide(ctx context.Context, home string, args []string) error {
+	flags := flag.NewFlagSet("team guide", flag.ContinueOnError)
+	key := flags.String("session", "", "session ID from team list")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	cards, err := (adapter.LocalStore{Home: home}).Live(ctx)
+	if err != nil {
+		return err
+	}
+	for _, card := range cards {
+		if card.ID != *key {
+			continue
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, card.URL+"/api/team/guide", nil)
+		if err != nil {
+			return err
+		}
+		client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		defer client.CloseIdleConnections()
+		resp, err := client.Do(req)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("could not create guide: %s", resp.Status)
+		}
+		fmt.Println(card.URL + "/#story")
+		return nil
+	}
+	return errors.New("session is unavailable")
+}

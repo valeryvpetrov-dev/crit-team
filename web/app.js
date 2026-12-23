@@ -1321,6 +1321,17 @@
     ]);
     let sessionRes = initialResponses[0];
     const configRes = initialResponses[1];
+    if (configRes.team_enabled && window.crit.team) {
+      window.addEventListener('crit-team-error', event => showMiniToast(event.detail));
+      await window.crit.team.init();
+      const chat = document.getElementById('teamChatButton');
+      chat.hidden = false;
+      chat.addEventListener('click', async () => {
+        if (uiState !== 'reviewing' || finishInFlight ||
+            !window.confirm('Finish this review with feedback in chat?')) return;
+        await doFinishReview('/api/finish?feedback=chat');
+      });
+    }
 
     sessionRes = await hydrateStoryIfMissing(sessionRes);
     sessionRes = await hydrateFullSessionForStoryIfNeeded(sessionRes);
@@ -6025,6 +6036,7 @@
     }, opts.deps || {});
     const parts = window.crit.commentCard.buildCommentCard(comment, filePath, merged);
     parts.actions.appendChild(createCommentLinkButton(comment.id));
+    window.crit.team?.reaction(parts.actions, comment, filePath);
     return parts;
   }
 
@@ -6120,6 +6132,7 @@
       replyDeleteBtn.addEventListener('click', function(e) { e.stopPropagation(); deleteReply(comment.id, reply.id, filePath); });
       replyActions.appendChild(replyEditBtn);
       replyActions.appendChild(replyDeleteBtn);
+      window.crit.team?.reaction(replyActions, comment, filePath, reply);
       replyHeader.appendChild(replyActions);
 
       replyEl.appendChild(replyHeader);
@@ -7719,8 +7732,9 @@
   // The DOM/clipboard/animation logic lives in crit.shared.runFinishReview;
   // this thin wrapper preserves the app.js-specific waitingNotApproved flag
   // and uiState transition (live-mode wires its own state machine).
-  async function doFinishReview() {
+  async function doFinishReview(endpoint) {
     return await window.crit.shared.runFinishReview({
+      endpoint,
       dedup: finishDedup,
       checkConsent: function () { return promptChecks.confirmTrust(); },
       onApproved: function () { waitingNotApproved = false; setUIState('waiting'); },
@@ -11334,6 +11348,9 @@
     (Array.isArray(story.chapters) ? story.chapters : []).forEach(function (ch, i) {
       const page = { kind: 'chapter', idx: i, id: ch.id || ('ch' + (i + 1)), title: ch.title || ('Chapter ' + (i + 1)), summary: ch.summary || '', diagram: ch.diagram || '', refsByFile: null };
       page.refsByFile = addRefsToPage(ch.hunk_refs || ch.hunkRefs, pages.length);
+      page.comparison = ch.comparison;
+      page.screenshots = ch.screenshots;
+      page.threadID = ch.thread_id;
       pages.push(page);
     });
 
@@ -11716,6 +11733,7 @@
       overview.innerHTML = commentMd.render(prologue.overview);
       prologueEl.appendChild(overview);
     }
+    window.crit.team?.renderVisuals(prologueEl, prologue.behavior);
     const bullets = renderStoryPrologueBullets(prologue);
     if (bullets) prologueEl.appendChild(bullets);
     if (prologue.diagram) {
@@ -11730,6 +11748,7 @@
       prologueEl.appendChild(dia);
     }
     view.appendChild(prologueEl);
+    window.crit.team?.renderDiscussions(view);
 
     const divider = document.createElement('div');
     divider.className = 'crit-story-divider';
@@ -11832,6 +11851,45 @@
       sum.className = 'crit-story-chapter__summary';
       sum.innerHTML = commentMd.render(page.summary);
       view.appendChild(sum);
+    }
+    if (!isSupport && window.crit.team) {
+      window.crit.team.renderVisuals(view, null, page.comparison, page.screenshots,
+        (label, side, trigger) => {
+          if (side.querySelector('form')) return;
+          const form = document.createElement('form');
+          form.className = 'crit-visual__comment-form';
+          const input = document.createElement('textarea');
+          input.setAttribute('aria-label', 'Screenshot comment');
+          input.required = true;
+          const submit = document.createElement('button');
+          submit.type = 'submit';
+          submit.className = 'btn';
+          submit.textContent = 'Add comment';
+          const cancel = document.createElement('button');
+          cancel.type = 'button';
+          cancel.className = 'btn';
+          cancel.textContent = 'Cancel';
+          cancel.addEventListener('click', () => { form.remove(); trigger.focus(); });
+          form.append(input, submit, cancel);
+          form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!input.value.trim() || submit.disabled) return;
+            submit.disabled = true;
+            const result = await addReviewComment(label + ' screenshot · ' + page.title + '\n\n' + input.value.trim());
+            submit.disabled = false;
+            if (result) { form.remove(); trigger.focus(); }
+          });
+          side.appendChild(form);
+          input.focus();
+        });
+      if (page.threadID) {
+        const original = reviewComments.find(comment => comment.id === page.threadID);
+        if (original) {
+          const heading = document.createElement('h3');
+          heading.textContent = 'Discussion';
+          view.append(heading, createPanelCommentCard(original, ''));
+        }
+      }
     }
     if (!isSupport && page.diagram) {
       const dia = document.createElement('div');

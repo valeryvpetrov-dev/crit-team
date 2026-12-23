@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import {execFile, spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {promisify} from 'node:util';
+import {chromium} from '../e2e/node_modules/playwright/index.mjs';
+
+const exec = promisify(execFile);
+const temp = await mkdtemp(join(tmpdir(), 'crit-team-smoke-'));
+const project = join(temp, 'project');
+const home = join(temp, 'home');
+const state = join(temp, 'state');
+const config = join(temp, 'config');
+const binary = resolve(process.env.CRIT_TEAM_BINARY || 'dist/crit-team');
+const env = {PATH: process.env.PATH, HOME: home, XDG_STATE_HOME: state, XDG_CONFIG_HOME: config, GIT_CONFIG_NOSYSTEM: '1'};
+const processes = [];
+let browser;
+let inboxURL;
+
+function start(args, cwd = project) {
+  const proc = spawn(binary, args, {cwd, env, stdio: ['ignore', 'pipe', 'pipe']});
+  const result = once(proc, 'exit');
+  result.catch(() => {});
+  processes.push({proc, result});
+  return proc;
+}
+
+async function run(args) {
+  return (await exec(binary, args, {cwd: project, env, timeout: 65_000})).stdout.trim();
+}
+
+async function git(...args) {
+  return (await exec('git', args, {cwd: project, env})).stdout.trim();
+}
+
+function waitOutput(stream, regex) {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const timeout = setTimeout(() => reject(Error('Timed out waiting for command output: ' + output)), 15_000);
+    stream.on('data', chunk => {
+      output += chunk;
+      const match = output.match(regex);
+      if (match) {
+        clearTimeout(timeout);
+        resolve(match[0]);
+      }
+    });
+    stream.once('end', () => { clearTimeout(timeout); reject(Error('Command closed: ' + output)); });
+  });
+}
+
+async function waitCard(kind) {
+  for (let i = 0; i < 80; i++) {
+    const data = await (await fetch(inboxURL + 'api/reviews')).json();
+    const card = data.reviews.find(kind);
+    if (card) return card;
+    await new Promise(done => setTimeout(done, 150));
+  }
+  throw Error('Review card did not appear');
+}
+
+async function finish(page, url, card, needsFeedback = false) {
+  await page.goto(url);
+  const receiptArgs = ['team', 'result', '--session', card.id, '--generation', card.generation, '--round', String(card.round)];
+  await assert.rejects(run(receiptArgs));
+  await page.locator('#teamInboxLink').waitFor();
+  const action = page.getByRole('button', {name: needsFeedback ? 'Finish Review' : 'Approve', exact: true});
+  await action.waitFor();
+  const finished = page.waitForResponse(response => response.url().endsWith('/api/finish'), {timeout: 15_000});
+  await action.click();
+  const confirmation = page.locator('#noChangesSendAnyway');
+  const secondStep = confirmation.waitFor({state: 'visible', timeout: 3500}).then(() => true, () => false);
+  if (await Promise.race([finished.then(() => false), secondStep])) await confirmation.click();
+  const response = await finished;
+  assert.equal(response.status(), 200, await response.text());
+  return JSON.parse(await run(receiptArgs));
+}
+
+try {
+  await mkdir(project);
+  await mkdir(home);
+  const bin = join(temp, 'bin');
+  await mkdir(bin);
+  env.PATH = bin + ':' + env.PATH;
+  const forgeCalls = join(temp, 'forge.log');
+  env.CRIT_TEAM_FORGE_LOG = forgeCalls;
+  for (const command of ['gh','glab']) {
+    await writeFile(join(bin, command), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CRIT_TEAM_FORGE_LOG"\nexit 1\n', {mode: 0o700});
+  }
+  await mkdir(join(config, 'crit'), {recursive: true});
+  await writeFile(join(config, 'crit', 'config.json'), '{"author":"Upstream Canary"}');
+  const resolvedConfig = JSON.parse(await run(['config']));
+  assert.notEqual(resolvedConfig.author, 'Upstream Canary');
+  await mkdir(join(project, '.crit', 'hooks'), {recursive: true});
+  await writeFile(join(project, '.crit', 'hooks', 'on_finish_approved.sh'), '#!/bin/sh\nexit 99\n');
+  await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Saturday.\n');
+  const inbox = start(['inbox', '--port', '0']);
+  inboxURL = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\//);
+  browser = await chromium.launch({executablePath: process.env.CRIT_TEAM_BROWSER || undefined});
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route(/https?:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
+  await page.goto(inboxURL);
+  await page.getByText('crit-team review --no-open plan.md', {exact: true}).waitFor();
+  const document = start(['review', '--no-open', 'plan.md']);
+  await waitOutput(document.stderr, /Started crit daemon/);
+  const doc = await waitCard(card => card.title === 'plan.md');
+  await page.reload();
+  await page.getByRole('link', {name: 'Open review'}).waitFor();
+  await page.keyboard.press('j');
+  assert.equal(await page.locator(':focus').innerText(), 'Open review');
+  const docReceipt = await finish(page, doc.url, doc);
+  assert.equal(docReceipt.result.approved, true);
+  assert.equal(docReceipt.round, doc.round);
+
+  await git('init', '-q', '--initial-branch=main');
+  await git('config', 'user.name', 'Example Author');
+  await git('config', 'user.email', 'author@example.invalid');
+  await git('add', 'plan.md');
+  await git('commit', '-qm', 'Add library hours');
+  const base = await git('rev-parse', 'HEAD');
+  await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Sunday.\n');
+  await git('commit', '-qam', 'Move opening to Sunday');
+  const head = await git('rev-parse', 'HEAD');
+  const url = await run(['team', 'open', '--repo', project, '--base', base, '--head', head]);
+  const first = await waitCard(card => card.head === head);
+  const before = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+  const story = await (await fetch(first.url + '/api/story')).json();
+  story.prologue.diagram = 'flowchart LR\n  A[Check] --> B[Open]';
+  story.chapters[0].comparison = {before: 'Saturday', after: 'Sunday'};
+  story.chapters[0].screenshots = {before, after: before, focus: [10, 10, 50, 50]};
+  const storyResponse = await fetch(first.url + '/api/story', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({story}),
+  });
+  assert.equal(storyResponse.status, 200, await storyResponse.text());
+  await page.goto(url);
+  await page.getByRole('button', {name: /Files in the repository root/}).first().waitFor();
+  await page.locator('.crit-story-prologue .crit-render svg').first().waitFor();
+  await page.keyboard.press('Shift+J');
+  await page.getByText('Saturday', {exact: true}).first().waitFor();
+  await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
+  await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
+  await page.getByRole('button', {name: 'Comment on after screenshot'}).click();
+  await page.getByRole('textbox', {name: 'Screenshot comment'}).fill('Confirm the Sunday time.');
+  const sent = page.waitForResponse(response => response.url().endsWith('/api/comments') && response.request().method() === 'POST');
+  await page.getByRole('button', {name: 'Add comment', exact: true}).last().click();
+  assert.ok((await sent).ok());
+  const comments = await (await fetch(first.url + '/api/comments')).json();
+  assert.equal(comments.length, 1);
+  const reaction = await fetch(first.url + '/api/team/reaction', {
+    method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({id: comments[0].id, reaction: '👍'}),
+  });
+  assert.equal(reaction.status, 200);
+  const reply = await fetch(first.url + '/api/review-comment/' + comments[0].id + '/replies', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({body: 'Added the time.', author: 'Example Author'}),
+  });
+  assert.ok(reply.ok, await reply.text());
+  const firstReceipt = await finish(page, first.url, first, true);
+  assert.equal(firstReceipt.result.approved, false);
+  assert.equal(firstReceipt.review.review_comments[0].reaction, '👍');
+  assert.equal(firstReceipt.review.review_comments[0].replies[0].body, 'Added the time.');
+
+  await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens Sunday at ten.\n');
+  await git('commit', '-qam', 'Specify the opening time');
+  const next = await git('rev-parse', 'HEAD');
+  await run(['team', 'open', '--repo', project, '--base', base, '--head', next, '--previous', head, '--previous-base', base]);
+  const delta = await waitCard(card => card.head === next);
+  assert.equal(delta.base, head);
+  const deltaInfo = await (await fetch(delta.url + '/api/session')).json();
+  assert.equal(deltaInfo.review_comments[0]?.replies[0]?.body, 'Added the time.');
+  assert.equal(deltaInfo.review_comments[0]?.reaction, '👍');
+  await page.goto(delta.url);
+  await page.getByRole('button', {name: 'Finish Review', exact: true}).waitFor();
+  await page.locator('#teamChatButton').waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  const discussed = page.waitForResponse(response => response.url().endsWith('/api/finish?feedback=chat'));
+  await page.locator('#teamChatButton').click();
+  assert.ok((await discussed).ok());
+  const result = JSON.parse(await run(['team', 'result', '--session', delta.id,
+    '--generation', delta.generation, '--round', String(delta.round)]));
+  assert.equal(result.result.feedback_source, 'chat');
+  assert.equal(result.result.approved, false);
+  assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
+  assert.equal((await readdir(state)).join(','), 'crit-team');
+  assert.equal((await readdir(home)).some(name => name === '.crit'), false);
+  assert.deepEqual(errors, []);
+  console.log('Inbox, keyboard navigation, document Finish, Story, screenshots, reactions and Git delta passed.');
+} finally {
+  if (browser) await browser.close();
+  await run(['stop', '--all']).catch(() => {});
+  for (const {proc, result} of processes) {
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGINT');
+    await result.catch(() => {});
+  }
+  await rm(temp, {recursive: true});
+}

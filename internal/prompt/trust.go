@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 const (
@@ -166,12 +167,12 @@ func EvaluateTrust(projectDir string, projectPrompts, projectHooks map[string]st
 
 	discoveredPrompts := ListDiscoveredProjectPromptFiles(projectDir)
 	for _, path := range discoveredPrompts {
-		label := "project:" + filepath.ToSlash(filepath.Join(promptsSubdir, filepath.Base(path)))
+		label := "project:" + filepath.ToSlash(filepath.Join(userdirs.ProjectSubdir("prompts"), filepath.Base(path)))
 		st.Sources = append(st.Sources, label)
 	}
 	discoveredHooks := listDiscoveredProjectHookFiles(projectDir)
 	for _, path := range discoveredHooks {
-		label := "project:" + filepath.ToSlash(filepath.Join(hooksSubdir, filepath.Base(path)))
+		label := "project:" + filepath.ToSlash(filepath.Join(userdirs.ProjectSubdir("hooks"), filepath.Base(path)))
 		st.Sources = append(st.Sources, label)
 	}
 
@@ -215,7 +216,7 @@ func EvaluateTrust(projectDir string, projectPrompts, projectHooks map[string]st
 // half of the trust gate. Defined here (not in internal/hooks) to avoid an
 // import cycle: internal/hooks already imports internal/prompt for resolution.
 func listDiscoveredProjectHookFiles(projectDir string) []string {
-	dir := filepath.Join(projectDir, hooksSubdir)
+	dir := filepath.Join(projectDir, userdirs.ProjectSubdir("hooks"))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
@@ -241,7 +242,7 @@ func listProjectHookSources(projectHooks map[string]string, projectDir string) [
 	}
 	seen := make(map[string]struct{})
 	var out []string
-	configPath := filepath.Join(projectDir, ".crit.config.json")
+	configPath := filepath.Join(projectDir, userdirs.ProjectConfigName())
 	if _, err := os.Stat(configPath); err == nil {
 		out = append(out, "project:.crit.config.json")
 		seen["project:.crit.config.json"] = struct{}{}

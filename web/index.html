@@ -136,6 +136,9 @@
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11" stroke-linecap="round"/></svg>
     </button>
     <button class="btn" id="shareBtn" style="display:none">Share</button>
+    <a class="btn" id="teamInboxLink" hidden>Inbox</a>
+    <button class="btn" id="teamGuideButton" type="button" hidden>Build guide</button>
+    <button class="btn" id="teamChatButton" type="button" hidden>Discussed in chat</button>
     <button class="btn btn-primary" id="finishBtn">Approve</button>
   </div>
 </div>
@@ -553,6 +556,7 @@
       var pd = document.createElement('script'); pd.src = 'crit-pierre-dom.js'; pd.async = false; document.body.appendChild(pd);
       // Comment button above a mouse selection (window.crit.selectionToolbar). Must load before app.js.
       var st = document.createElement('script'); st.src = 'crit-selection-toolbar.js'; st.async = false; document.body.appendChild(st);
+      var team = document.createElement('script'); team.src = 'crit-team.js'; team.async = false; document.body.appendChild(team);
       var a = document.createElement('script'); a.src = 'app.js'; a.async = false; document.body.appendChild(a);
     }
   })();

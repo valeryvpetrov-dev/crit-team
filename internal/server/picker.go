@@ -9,6 +9,7 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/forge"
 	"github.com/tomasz-tomczyk/crit/internal/github"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
@@ -249,6 +250,9 @@ func (s *Server) handlePicker(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) openChanges(ctx context.Context, focus Focus) ([]github.PRSummary, bool, error) {
+	if userdirs.IsTeam() && focus.ChangeNumber == 0 {
+		return nil, false, nil
+	}
 	kind := forge.Kind(focus.Forge)
 	if kind == "" && DetectForgeKindFn != nil {
 		kind = DetectForgeKindFn()

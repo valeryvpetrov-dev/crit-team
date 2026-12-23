@@ -30,6 +30,8 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/review"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/share"
+	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 	"rsc.io/qr"
 )
@@ -56,6 +58,8 @@ var AgentScriptFiles = []string{
 // Server handles HTTP requests for the crit review UI.
 type Server struct {
 	session             atomic.Pointer[Session]
+	teamFinishMu        sync.Mutex
+	teamGuideMu         sync.Mutex
 	mux                 *http.ServeMux
 	assets              fs.FS
 	shareURL            string
@@ -184,6 +188,13 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 	mux.HandleFunc("/api/config", s.withReady(s.handleConfig))
 	mux.HandleFunc("/api/code-fonts", s.withReady(s.handleCodeFonts))
 	mux.HandleFunc("/api/session", s.withReady(s.handleSession))
+	if userdirs.IsTeam() {
+		mux.HandleFunc("/api/team/card", s.withReady(s.handleTeamCard))
+		mux.HandleFunc("/api/team/discussions", s.withReady(s.handleTeamDiscussions))
+		mux.HandleFunc("/api/team/config", s.withReady(s.handleTeamConfig))
+		mux.HandleFunc("/api/team/guide", s.withReady(s.handleTeamGuide))
+		mux.HandleFunc("/api/team/reaction", s.withReady(s.handleTeamReaction))
+	}
 	mux.HandleFunc("/api/share", s.withReady(s.handleShare))
 	mux.HandleFunc("/api/share-consent", s.withReady(s.handleShareConsent))
 	mux.HandleFunc("/api/project-prompts/trust", s.withReady(s.handleProjectPromptTrust))
@@ -527,7 +538,8 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) { //nolint
 		"review_path": s.reviewPath,
 
 		// Config pass-throughs for frontend suppression
-		"no_integration_check": s.cfg.NoIntegrationCheck,
+		"no_integration_check": userdirs.IsTeam() || s.cfg.NoIntegrationCheck,
+		"team_enabled":         userdirs.IsTeam(),
 		"no_update_check":      s.cfg.NoUpdateCheck,
 
 		// Glob patterns the frontend auto-marks viewed (collapsed) once per launch
@@ -2618,6 +2630,12 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+		defer s.teamFinishMu.Unlock()
+	}
+	feedbackInChat := userdirs.IsTeam() && r.URL.Query().Get("feedback") == "chat"
+
 	sess := s.session.Load()
 	// Synchronous, serialized flush before building the agent-facing payload.
 	// Bare WriteFiles races with the debounce timer (both call session.AtomicWriteFile
@@ -2632,7 +2650,7 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	unresolvedComments := sess.UnresolvedCommentCount()
 	stats := s.buildSessionStats(sess)
 
-	approved := unresolvedComments == 0
+	approved := unresolvedComments == 0 && !feedbackInChat
 	comments := []comment.ListedComment{}
 	if unresolvedComments > 0 {
 		comments = listUnresolvedComments(sess)
@@ -2645,11 +2663,6 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	if !approved {
 		sess.SetWaitingForAgent(true)
 	}
-
-	// Run the configured command hook (if any) for this finish state. Hooks run
-	// synchronously after the review file is persisted so scripts can read
-	// $CRIT_REVIEW_PATH; failures/timeouts are logged and never block finish.
-	s.runFinishHooks(sess, approved, stats)
 
 	// Auto-close-after-approve delay travels with the finish payload so the
 	// browser does not need a second /api/config round-trip after approval.
@@ -2667,6 +2680,34 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	if ms, enabled := s.cfg.CloseOnApproveAfterMsEnabled(); enabled {
 		finishResp["close_on_approve_after_ms"] = ms
 	}
+	if feedbackInChat {
+		finish.Prompt = "Review feedback was discussed in chat. Read the conversation for this round."
+		finishResp["prompt"] = finish.Prompt
+		finishResp["feedback_source"] = "chat"
+	}
+	if userdirs.IsTeam() {
+		card, created, err := s.finishTeamReview(finishResp)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Crit Team could not save Finish:", err)
+			http.Error(w, "Could not save this review result", http.StatusInternalServerError)
+			return
+		}
+		if !created {
+			writeJSONComplete(w, finishResp)
+			return
+		}
+		verdict := "changes_requested"
+		if approved {
+			verdict = "approved"
+		} else if feedbackInChat {
+			verdict = "discussed"
+		}
+		s.notifyTeam(team.Event{Kind: "review.finished", Verdict: verdict, Card: card})
+	}
+	// Run the configured command hook (if any) for this finish state. Hooks run
+	// synchronously after the review file is persisted so scripts can read
+	// $CRIT_REVIEW_PATH; failures/timeouts are logged and never block finish.
+	s.runFinishHooks(sess, approved, stats)
 	// The finish event below lets a waiting client stop the daemon at once, so
 	// the browser's response must be complete on the wire before it is sent.
 	writeJSONComplete(w, finishResp)
@@ -2693,8 +2734,8 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 
 	if s.status != nil {
 		round := sess.GetReviewRound()
-		s.status.RoundFinished(round, newComments, unresolvedComments > 0)
-		if unresolvedComments > 0 {
+		s.status.RoundFinished(round, newComments, !approved)
+		if !approved {
 			s.status.WaitingForAgent()
 		}
 	}

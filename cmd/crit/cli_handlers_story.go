@@ -25,6 +25,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/server"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
@@ -351,7 +352,7 @@ func fillStoryPRContext(scope *session.StoryScope) {
 		if err == nil {
 			info = fetched
 		}
-	} else {
+	} else if !userdirs.IsTeam() {
 		info = github.DetectPRInfo()
 	}
 	if info == nil {

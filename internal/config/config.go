@@ -561,7 +561,7 @@ func LoadConfig(projectDir string) Config { //nolint:gocyclo // Config precedenc
 	// 2. Project config (skip a user-level config file, e.g. when CWD is home dir)
 	var project Config
 	var projectPresence ConfigPresence
-	projectConfigPath := filepath.Join(projectDir, ".crit.config.json")
+	projectConfigPath := filepath.Join(projectDir, userdirs.ProjectConfigName())
 	if !isUserConfigFile(projectConfigPath) {
 		project, projectPresence, err = LoadConfigFile(projectConfigPath)
 		if err != nil {
@@ -638,7 +638,7 @@ func LoadPromptMaps(projectDir string) (global, project map[string]string) {
 	}
 	global = globalCfg.Prompts
 
-	projectConfigPath := filepath.Join(projectDir, ".crit.config.json")
+	projectConfigPath := filepath.Join(projectDir, userdirs.ProjectConfigName())
 	if !isUserConfigFile(projectConfigPath) {
 		projectCfg, _, err := LoadConfigFile(projectConfigPath)
 		if err != nil {
@@ -659,7 +659,7 @@ func LoadHookMaps(projectDir string) (global, project map[string]string) {
 	}
 	global = globalCfg.Hooks
 
-	projectConfigPath := filepath.Join(projectDir, ".crit.config.json")
+	projectConfigPath := filepath.Join(projectDir, userdirs.ProjectConfigName())
 	if !isUserConfigFile(projectConfigPath) {
 		projectCfg, _, err := LoadConfigFile(projectConfigPath)
 		if err != nil {

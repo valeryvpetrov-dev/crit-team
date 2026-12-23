@@ -1,12 +1,14 @@
 # Compiled binary
 /crit
 /crit.exe
+/dist/
 *.test
 
 # Review session files (generated at runtime)
 *.comments.json
 *.review.md
 .crit/
+.crit-team/
 
 # Dependencies
 node_modules/

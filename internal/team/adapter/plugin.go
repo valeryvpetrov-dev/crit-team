@@ -1,0 +1,121 @@
+package adapter
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/team"
+)
+
+const maxMessage = 8 << 20
+
+type Command struct {
+	Program        string   `json:"program"`
+	Args           []string `json:"args,omitempty"`
+	Operations     []string `json:"operations"`
+	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
+	Environment    []string `json:"environment,omitempty"`
+}
+
+func (c Command) validate() error {
+	if !filepath.IsAbs(c.Program) || len(c.Operations) == 0 || c.TimeoutSeconds < 0 || c.TimeoutSeconds > 120 {
+		return errors.New("plugin requires an absolute program, operations, and a timeout of at most 120 seconds")
+	}
+	for _, op := range c.Operations {
+		if !team.ValidOperation(op) {
+			return fmt.Errorf("unknown plugin operation %q", op)
+		}
+	}
+	return nil
+}
+
+func (c Command) Call(ctx context.Context, operation string, input, output any) error {
+	if !slices.Contains(c.Operations, operation) {
+		return errors.New("plugin does not provide this operation")
+	}
+	timeout := c.TimeoutSeconds
+	if timeout == 0 {
+		timeout = 15
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
+	defer cancel()
+
+	data, err := json.Marshal(input)
+	if err != nil || len(data) > maxMessage {
+		return errors.New("could not encode plugin input")
+	}
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return err
+	}
+	request := team.Request{Version: team.ProtocolVersion, ID: hex.EncodeToString(id[:]), Operation: operation, Data: data}
+	wire, err := json.Marshal(request)
+	if err != nil {
+		return err
+	}
+
+	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
+	cmd.WaitDelay = time.Second
+	cmd.Env = []string{}
+	for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {
+		if value, ok := os.LookupEnv(key); ok {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	cmd.Stdin = bytes.NewReader(wire)
+	var stdout cappedBuffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = io.Discard
+	if err := cmd.Run(); err != nil {
+		switch {
+		case ctx.Err() != nil:
+			return fmt.Errorf("plugin interrupted: %w", ctx.Err())
+		case stdout.exceeded:
+			return errors.New("plugin response exceeded 8 MiB")
+		default:
+			return errors.New("plugin process failed")
+		}
+	}
+	var response team.Response
+	if err := json.Unmarshal(stdout.buffer.Bytes(), &response); err != nil {
+		return errors.New("plugin did not return valid JSON")
+	}
+	if response.Version != team.ProtocolVersion || response.ID != request.ID {
+		return errors.New("plugin response version or request ID does not match")
+	}
+	if response.Error != nil {
+		code := response.Error.Code
+		if !team.ValidID(code) {
+			code = "unknown"
+		}
+		return fmt.Errorf("plugin returned %s", code)
+	}
+	if len(response.Data) == 0 || json.Unmarshal(response.Data, output) != nil {
+		return errors.New("plugin response has an invalid data field")
+	}
+	return nil
+}
+
+type cappedBuffer struct {
+	buffer   bytes.Buffer
+	exceeded bool
+}
+
+func (w *cappedBuffer) Write(p []byte) (int, error) {
+	if len(p) > maxMessage-w.buffer.Len() {
+		w.exceeded = true
+		return 0, errors.New("plugin output limit")
+	}
+	return w.buffer.Write(p)
+}

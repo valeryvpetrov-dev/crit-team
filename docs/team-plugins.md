@@ -1,0 +1,69 @@
+# Crit Team plugins
+
+Crit Team separates review operations from the adapters that provide data and run tools. Inbox and the command line use the same local review state. A source can offer a document or a pinned Git range. A generator can produce a Story for the current range. A notification plugin can handle ready and Finish events.
+
+## Configure a plugin
+
+Edit `team.json` in the Crit Team user configuration directory. On macOS and Linux this is `$XDG_CONFIG_HOME/crit-team/team.json`, with `~/.config` as the default configuration root. On Windows without XDG, use `%USERPROFILE%\.crit-team\team.json`. Restart Inbox after changing its settings.
+
+The example below logs ready and Finish events. Replace both paths in `args` and set `program` to an absolute path to Python 3.
+
+```json
+{
+  "inbox_port": 47642,
+  "refresh_seconds": 30,
+  "browser_notifications": true,
+  "notifier": "local-log",
+  "plugins": {
+    "local-log": {
+      "program": "/usr/bin/python3",
+      "args": ["/path/to/crit/examples/team-plugin/notify.py", "/path/to/events.jsonl"],
+      "operations": ["events.notify"],
+      "timeout_seconds": 5
+    }
+  }
+}
+```
+
+Set `sources` to an array of plugin names to add their cards to Inbox. Set `story_generator` to one plugin name to use its guide. Set `priorities` to a map keyed by a local session ID or by `plugin:card-id`, with values from 0 to 3. Set `reactions` to a map from emoji to labels. The empty map hides new reaction choices and still lets a reviewer clear a saved reaction.
+
+## Protocol v1
+
+The host starts one process per request. It sends a UTF-8 JSON object to stdin and expects one JSON object on stdout. Logs belong on stderr. The process must echo the request ID and version. Crit Team enforces request and response size limits of 8 MiB and a configurable timeout. The default timeout is 15 seconds and the maximum is 120 seconds. Notification and guide calls have tighter limits imposed by their callers.
+
+```json
+{"version":1,"id":"example","operation":"reviews.list","data":{}}
+```
+
+```json
+{
+  "version": 1,
+  "id": "example",
+  "data": [
+    {
+      "id": "change-1",
+      "title": "Show Sunday hours",
+      "kind": "Assignment",
+      "head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "started_at": "2026-01-01T10:00:00Z",
+      "has_stack": false,
+      "has_delta": false
+    }
+  ]
+}
+```
+
+| Operation | Input | Successful `data` |
+| --- | --- | --- |
+| `reviews.list` | Empty object | Review cards with `id`, `title`, `head` and optional `project`, `kind`, `started_at`, `has_stack`, `has_delta` |
+| `reviews.open` | Card `id` and the selected `head` | `repository`, `base`, `head`, optional `full_base` or `previous` and `previous_base`. Document sources return `document` and its SHA-256 `head`. Both shapes accept `title` and `project`. A Git source can supply `discussions` with `path`, `line`, `resolved`, `url` and `messages` containing `author` and `body`. |
+| `story.build` | Title, base, head, scope fingerprint, hunk references and prepared diff text | [Story JSON](frontend-js.md) with a prologue, chapters and hunk references. Chapters may add `comparison` with `before` and `after`, and `screenshots` with two PNG or JPEG data URLs and an optional percentage rectangle `focus`. |
+| `events.notify` | `kind`, `card` and optional `verdict` | Empty object |
+
+Use full Git commit IDs. A document source can offer UTF-8 Markdown or text. The runner reads a private snapshot and checks the chosen revision before opening it. `review.ready` marks an available session. `review.finished` follows a saved Finish and includes `approved`, `changes_requested` or `discussed` in `verdict`. Use the session ID, generation and round together to identify that decision.
+
+For an error, return `{"version":1,"id":"example","error":{"code":"revision_changed","message":"Refresh the list."}}`. Inbox displays the error code. It displays the original diff if a guide cannot be generated. Notification delivery is best effort. Use `crit-team team result` when you need the saved decision.
+
+Plugins run with your user permissions. Install plugins you trust and pass credentials through the project's existing connector or explicitly selected environment variables. User configuration chooses the executable, arguments and additional environment variable names. Review contents cannot configure a plugin.
+
+Keep project-specific adapters and any state, credentials or fixtures containing real review data outside the repository you distribute.

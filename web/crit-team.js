@@ -1,0 +1,169 @@
+'use strict';
+
+window.crit = window.crit || {};
+window.crit.team = (() => {
+  let vocabulary = {};
+  let discussions = [];
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  async function init() {
+    try {
+      const response = await fetch('/api/team/config');
+      if (!response.ok) return;
+      const config = await response.json();
+      try {
+        const threads = await fetch('/api/team/discussions');
+        if (threads.ok) discussions = (await threads.json()) || [];
+      } catch {
+        // Loss of the linked discussion does not block the review.
+      }
+      vocabulary = config.reactions || {};
+      const inbox = document.getElementById('teamInboxLink');
+      inbox.href = config.inbox;
+      inbox.hidden = false;
+      const guide = document.getElementById('teamGuideButton');
+      guide.hidden = false;
+      guide.addEventListener('click', async () => {
+        guide.disabled = true;
+        try {
+          const resp = await fetch('/api/team/guide', {method: 'POST'});
+          if (resp.status === 204) throw new Error('No changed hunks to guide.');
+          if (!resp.ok) throw new Error((await resp.text()).trim());
+          if (location.hash === '#story') location.reload();
+          else location.hash = 'story';
+        } catch (error) {
+          window.dispatchEvent(new CustomEvent('crit-team-error', {detail: error.message}));
+        } finally {
+          guide.disabled = false;
+        }
+      });
+    } catch {
+      // The review UI still works without the team configuration.
+    }
+  }
+
+  function reaction(actions, comment, path, reply) {
+    const labels = Object.entries(vocabulary);
+    const target = reply || comment;
+    if (!labels.length && !target.reaction) return;
+    const select = make('select', 'crit-team-reaction');
+    select.setAttribute('aria-label', reply ? 'Reaction to reply' : 'Reaction to comment');
+    select.appendChild(new Option('React', ''));
+    for (const [symbol, label] of labels) select.appendChild(new Option(symbol + ' ' + label, symbol));
+    if (target.reaction && !Object.hasOwn(vocabulary, target.reaction)) {
+      select.appendChild(new Option(target.reaction, target.reaction));
+    }
+    select.value = target.reaction || '';
+    select.addEventListener('click', event => event.stopPropagation());
+    select.addEventListener('change', async () => {
+      select.disabled = true;
+      try {
+        const response = await fetch('/api/team/reaction', {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({path: path || '', id: comment.id, reply_id: reply?.id, reaction: select.value}),
+        });
+        if (!response.ok) throw new Error('Could not save reaction.');
+        target.reaction = (await response.json()).reaction;
+      } catch (error) {
+        select.value = target.reaction || '';
+        window.dispatchEvent(new CustomEvent('crit-team-error', {detail: error.message}));
+      } finally {
+        select.disabled = false;
+      }
+    });
+    actions.prepend(select);
+  }
+
+  function renderVisuals(parent, behavior, comparison, screenshots, onComment) {
+    const compares = !!comparison;
+    const rows = compares ? [comparison] : Array.isArray(behavior) ? behavior : [];
+    const panel = make('div', compares ? 'crit-visual crit-visual--compare' : 'crit-visual');
+    const text = value => typeof value === 'string' && value.trim();
+    const isImage = value => typeof value === 'string' &&
+      /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value);
+    const pair = compares && isImage(screenshots?.before) && isImage(screenshots?.after);
+    for (const item of rows) {
+      const left = compares ? item?.before : item?.condition;
+      const right = compares ? item?.after : item?.result;
+      if (!text(left) || !text(right)) continue;
+      const row = make('div', 'crit-visual__row');
+      for (const [i, value] of [left, right].entries()) {
+        if (i) {
+          const arrow = make('span', 'crit-visual__arrow', '→');
+          arrow.setAttribute('aria-hidden', 'true');
+          row.appendChild(arrow);
+        }
+        const side = make('div', 'crit-visual__side');
+        const label = i ? 'After' : 'Before';
+        if (compares) side.appendChild(make('strong', 'crit-visual__label', label));
+        side.appendChild(make('span', 'crit-visual__text', value));
+        if (pair) {
+          const frame = make('div', 'crit-visual__frame');
+          const image = make('img', 'crit-visual__image');
+          image.alt = label + ': ' + value;
+          image.src = i ? screenshots.after : screenshots.before;
+          frame.appendChild(image);
+          const box = screenshots.focus;
+          if (Array.isArray(box) && box.length === 4 && box.every(n => Number.isFinite(n) && n >= 0)
+              && box[2] && box[3] && box[0] + box[2] <= 100 && box[1] + box[3] <= 100) {
+            const focus = make('span', 'crit-visual__focus');
+            ['left', 'top', 'width', 'height'].forEach((key, j) => { focus.style[key] = box[j] + '%'; });
+            frame.appendChild(focus);
+          }
+          side.appendChild(frame);
+          if (onComment) {
+            const comment = make('button', 'btn crit-visual__comment', 'Comment on ' + label.toLowerCase() + ' screenshot');
+            comment.type = 'button';
+            comment.addEventListener('click', () => onComment(label, side, comment));
+            side.appendChild(comment);
+          }
+        }
+        row.appendChild(side);
+      }
+      panel.appendChild(row);
+    }
+    if (panel.childElementCount) parent.appendChild(panel);
+  }
+
+  function renderDiscussions(parent) {
+    if (!discussions.length) return;
+    const container = make('section', 'crit-team-discussions');
+    container.appendChild(make('h3', '', 'Source discussions'));
+    for (const discussion of discussions) {
+      const thread = make('details', 'crit-team-thread');
+      const location = discussion.path ?
+        discussion.path + (discussion.line ? ':' + discussion.line : '') : 'General discussion';
+      const status = discussion.resolved ? 'Resolved' : 'Open';
+      thread.appendChild(make('summary', '', location + ' · ' + status));
+      for (const message of discussion.messages || []) {
+        const line = make('div', 'crit-team-thread__message');
+        if (message.author) line.appendChild(make('strong', '', message.author));
+        line.appendChild(make('p', '', message.body));
+        thread.appendChild(line);
+      }
+      try {
+        const url = new URL(discussion.url);
+        if (url.protocol === 'https:' && !url.username && !url.password) {
+          const link = make('a', '', 'Open original discussion');
+          link.href = url.href;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          thread.appendChild(link);
+        }
+      } catch {
+        // The provider may leave a working discussion URL out.
+      }
+      container.appendChild(thread);
+    }
+    parent.appendChild(container);
+  }
+
+  return {init, reaction, renderVisuals, renderDiscussions};
+})();

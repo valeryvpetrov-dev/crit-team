@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
@@ -215,6 +216,15 @@ Options:
 Any other option is passed through to the review, so flags like --no-open work.
 Reviews stored elsewhere are not listed: reopen a plan with
 crit plan --name <slug>, and an --output review with crit --session <id>.`},
+	{name: "inbox", handler: runTeamInbox, help: `Usage: crit inbox [--port PORT] [--open]
+
+List and open local reviews and configured review assignments.`},
+	{name: "team", handler: runTeam, help: `Usage: crit team list
+       crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
+       crit team guide --session ID
+       crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
+
+List review cards, open a pinned Git range, generate its guide, or read a saved Finish result.`},
 	{name: "stats", handler: runStats, help: `Usage: crit stats [--json]
 
 Show lifetime review statistics.`},
@@ -322,7 +332,12 @@ func printCommandHelp(command commandDescriptor) {
 		command.helpFn()
 		return
 	}
-	fmt.Fprintln(os.Stderr, command.help)
+	help := command.help
+	if userdirs.IsTeam() {
+		help = strings.ReplaceAll(help, "Usage: crit ", "Usage: crit-team ")
+		help = strings.ReplaceAll(help, "\n       crit ", "\n       crit-team ")
+	}
+	fmt.Fprintln(os.Stderr, help)
 }
 
 func printHelp() {

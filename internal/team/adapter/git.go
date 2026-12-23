@@ -1,0 +1,245 @@
+package adapter
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
+	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
+)
+
+type GitReview struct {
+	Home string
+}
+
+func (a GitReview) Open(ctx context.Context, target team.Target) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
+	defer cancel()
+	if target.Document != "" {
+		return a.openDocument(ctx, target)
+	}
+	if !filepath.IsAbs(target.Repository) || !team.ValidCommit(target.Base) || !team.ValidCommit(target.Head) {
+		return "", errors.New("review needs a local repository and exact commit IDs")
+	}
+	cwd, base, err := a.snapshot(ctx, target)
+	if err != nil {
+		return "", err
+	}
+
+	args := []string{"--range", base + ".." + target.Head, "--host", "127.0.0.1", "--no-open", "--vcs", "git"}
+	key := daemon.SessionKey(cwd, "", []string{"team", base, target.Head})
+	entry, err := daemon.StartDaemonInDir(key, append(args, "--session-key", key), cwd)
+	if err != nil {
+		return "", errors.New("could not start the local review")
+	}
+	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	url := entry.ConnURL()
+	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/team/guide", strings.NewReader("{}"))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err == nil {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			return url + "/#story", nil
+		}
+	}
+	// The range and comments remain available if a story provider fails.
+	return url, nil
+}
+
+func waitReady(ctx context.Context, client *http.Client, url string) error {
+	tick := time.NewTicker(120 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		resp, err := client.Do(req)
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return nil
+			}
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				return errors.New("the local review did not become ready")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, string, error) {
+	// Only the object database is shared. Repository hooks, project config,
+	// worktree files and refs are outside the review snapshot.
+	objects, err := git(ctx, target.Repository, "rev-parse", "--path-format=absolute", "--git-path", "objects")
+	if err != nil || !filepath.IsAbs(objects) || strings.ContainsAny(objects, "\r\n") {
+		return "", "", errors.New("could not read the project's Git objects")
+	}
+	format, err := git(ctx, target.Repository, "rev-parse", "--show-object-format")
+	if err != nil || (format != "sha1" && format != "sha256") {
+		return "", "", errors.New("unsupported Git object format")
+	}
+	source := target.Track
+	if source == "" {
+		source = objects
+	}
+	track := sha256.Sum256([]byte(source))
+	sum := sha256.Sum256([]byte(strings.Join([]string{hex.EncodeToString(track[:]), target.Base, target.Head, target.PreviousBase, target.Previous}, "\x00")))
+	root := filepath.Join(userdirs.StateDir(a.Home), "team-snapshots")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", "", err
+	}
+	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
+	meta := Snapshot{Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID,
+		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions}
+	if meta.Project == "" {
+		meta.Project = filepath.Base(target.Repository)
+	}
+	if base, err := os.ReadFile(filepath.Join(dst, ".git", "crit-team-base")); err == nil && team.ValidCommit(string(base)) {
+		return dst, string(base), writeSnapshot(dst, meta)
+	}
+	tmp, err := os.MkdirTemp(root, ".prepare-")
+	if err != nil {
+		return "", "", err
+	}
+	defer os.RemoveAll(tmp)
+	if _, err := git(ctx, tmp, "init", "--quiet", "--template=", "--object-format="+format); err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".git", "objects", "info", "alternates"), []byte(objects+"\n"), 0o600); err != nil {
+		return "", "", err
+	}
+	for _, rev := range []string{target.Base, target.Head} {
+		if _, err := git(ctx, tmp, "cat-file", "-e", rev+"^{commit}"); err != nil {
+			return "", "", errors.New("review commits are unavailable locally")
+		}
+	}
+	if _, err := git(ctx, tmp, "update-ref", "--no-deref", "HEAD", target.Head); err != nil {
+		return "", "", err
+	}
+	base, err := reviewBase(ctx, tmp, target)
+	if err != nil {
+		return "", "", err
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".git", "crit-team-base"), []byte(base), 0o600); err != nil {
+		return "", "", err
+	}
+	if err := writeSnapshot(tmp, meta); err != nil {
+		return "", "", err
+	}
+	if err := os.Rename(tmp, dst); err != nil {
+		prior, readErr := os.ReadFile(filepath.Join(dst, ".git", "crit-team-base"))
+		if readErr != nil || string(prior) != base {
+			return "", "", err
+		}
+	}
+	return dst, base, nil
+}
+
+type Snapshot struct {
+	Track        string            `json:"track,omitempty"`
+	Plugin       string            `json:"plugin,omitempty"`
+	SourceID     string            `json:"source_id,omitempty"`
+	Previous     string            `json:"previous,omitempty"`
+	PreviousBase string            `json:"previous_base,omitempty"`
+	SourceBase   string            `json:"source_base,omitempty"`
+	Head         string            `json:"head,omitempty"`
+	Title        string            `json:"title,omitempty"`
+	Project      string            `json:"project,omitempty"`
+	Discussions  []team.Discussion `json:"discussions,omitempty"`
+}
+
+func writeSnapshot(path string, value Snapshot) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return session.AtomicWriteFile(filepath.Join(path, ".team-snapshot.json"), data, 0o600)
+}
+
+func ReadSnapshot(home, cwd string) Snapshot {
+	root := filepath.Join(userdirs.StateDir(home), "team-snapshots")
+	if resolved, err := filepath.EvalSymlinks(root); err == nil {
+		root = resolved
+	}
+	if filepath.Dir(cwd) != root {
+		return Snapshot{}
+	}
+	data, err := os.ReadFile(filepath.Join(cwd, ".team-snapshot.json"))
+	var meta Snapshot
+	if err != nil || json.Unmarshal(data, &meta) != nil {
+		return Snapshot{}
+	}
+	return meta
+}
+
+func reviewBase(ctx context.Context, dir string, target team.Target) (string, error) {
+	if target.Previous == "" {
+		return target.Base, nil
+	}
+	if !team.ValidCommit(target.Previous) || !team.ValidCommit(target.PreviousBase) {
+		return "", errors.New("invalid previous review range")
+	}
+	ancestor, err := git(ctx, dir, "merge-base", target.PreviousBase, target.Previous)
+	if err != nil || ancestor != target.PreviousBase {
+		return "", errors.New("the previous review range is unavailable")
+	}
+	if target.PreviousBase == target.Base {
+		return target.Previous, nil
+	}
+	// Replay the previously reviewed patch on the current base, so changes
+	// pulled in from the target branch don't count as review feedback.
+	tree, err := git(ctx, dir, "merge-tree", "--write-tree", "--merge-base="+target.PreviousBase, "-Xtheirs", target.Base, target.Previous)
+	if err != nil || !team.ValidCommit(tree) {
+		return "", errors.New("could not replay the previous patch; open the current change instead")
+	}
+	return git(ctx, dir, "commit-tree", tree, "-p", target.Base, "-m", "Previous review "+target.Previous)
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	for _, row := range os.Environ() {
+		if !strings.HasPrefix(row, "GIT_") {
+			cmd.Env = append(cmd.Env, row)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_NO_LAZY_FETCH=1",
+		"GIT_TERMINAL_PROMPT=0", "GIT_AUTHOR_NAME=Crit Team", "GIT_COMMITTER_NAME=Crit Team",
+		"GIT_AUTHOR_EMAIL=crit-team@example.invalid", "GIT_COMMITTER_EMAIL=crit-team@example.invalid",
+		"GIT_AUTHOR_DATE=2000-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2000-01-01T00:00:00Z")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s: %w", args[0], err)
+	}
+	return strings.TrimSpace(out.String()), nil
+}

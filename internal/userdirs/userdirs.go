@@ -26,14 +26,22 @@ import (
 	"runtime"
 )
 
-const appName = "crit"
+// The team build sets its own namespace at link time. Daemons start the
+// same executable, so all processes in one installation use the same paths.
+var appName = "crit"
+
+func IsTeam() bool { return appName == "crit-team" }
+
+func ProjectConfigName() string { return "." + appName + ".config.json" }
+
+func ProjectSubdir(name string) string { return filepath.Join("."+appName, name) }
 
 // goos is runtime.GOOS in production; tests replace it to cover Windows.
 var goos = runtime.GOOS
 
 // LegacyDir is the pre-XDG crit directory, ~/.crit.
 func LegacyDir(home string) string {
-	return filepath.Join(home, ".crit")
+	return filepath.Join(home, "."+appName)
 }
 
 // ConfigDir is the XDG config directory for crit, or "" when only the legacy
@@ -161,7 +169,7 @@ func LegacyConfigFile(home string) string {
 }
 
 func legacyConfigFile(home string) string {
-	return filepath.Join(home, ".crit.config.json")
+	return filepath.Join(home, ProjectConfigName())
 }
 
 // pick returns xdg when it exists, else legacy when it exists. When neither

@@ -83,7 +83,7 @@ func hookKeyToFilename(key string) string {
 // (~/.config/crit/hooks/ or the legacy ~/.crit/hooks/). Returns the resolved
 // command, its source label, and ok.
 func DiscoverFile(baseDir, hook, mode string, layer Layer) (cmd ExecutableCommand, ok bool) {
-	dir, labelDir := prompt.DiscoveryDir(baseDir, Subdir, userdirs.HooksDir(baseDir), layer)
+	dir, labelDir := prompt.DiscoveryDir(baseDir, userdirs.ProjectSubdir("hooks"), userdirs.HooksDir(baseDir), layer)
 	for _, name := range Filenames(hook, mode) {
 		path := filepath.Join(dir, name)
 		abs := path

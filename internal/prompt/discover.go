@@ -9,13 +9,6 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
-const promptsSubdir = ".crit/prompts"
-
-// hooksSubdir is the conventional on-disk directory for discovered hook
-// scripts, parallel to promptsSubdir. Kept in the prompt package (alongside
-// the trust gate) to avoid an import cycle with internal/hooks.
-const hooksSubdir = ".crit/hooks"
-
 // PromptFilenames returns conventional on-disk names for hook+mode (mode-specific first).
 func PromptFilenames(hook, mode string) []string {
 	specific, generic := ResolveHookKey(hook, mode)
@@ -52,7 +45,7 @@ func discoverPromptTemplate(baseDir, hook, mode string, layer Layer, finish bool
 	if specific != generic {
 		keys = append(keys, generic)
 	}
-	dir, labelDir := DiscoveryDir(baseDir, promptsSubdir, userdirs.PromptsDir(baseDir), layer)
+	dir, labelDir := DiscoveryDir(baseDir, userdirs.ProjectSubdir("prompts"), userdirs.PromptsDir(baseDir), layer)
 	for _, key := range keys {
 		name := hookKeyToFilename(key)
 		path := filepath.Join(dir, name)
@@ -84,7 +77,7 @@ var discoveredHookPrefixes = []string{"on_finish_", "on_story_"}
 // ListDiscoveredProjectPromptFiles returns on_finish_*.md / on_story_*.md
 // paths under project/.crit/prompts/.
 func ListDiscoveredProjectPromptFiles(projectDir string) []string {
-	dir := filepath.Join(projectDir, promptsSubdir)
+	dir := filepath.Join(projectDir, userdirs.ProjectSubdir("prompts"))
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil

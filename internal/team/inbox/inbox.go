@@ -1,0 +1,80 @@
+// Package inbox is the loopback HTTP adapter for the review queue.
+package inbox
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/tomasz-tomczyk/crit/internal/team"
+)
+
+//go:embed index.html inbox.css inbox.js
+var assets embed.FS
+
+func Handler(queue team.Queue, port, refresh int, notifications bool) http.Handler {
+	origin := "http://127.0.0.1:" + strconv.Itoa(port)
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServer(http.FS(assets)))
+	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
+		data := queue.Listing(r.Context())
+		writeJSON(w, map[string]any{
+			"reviews": data.Reviews, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
+		})
+	})
+	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+			http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
+			return
+		}
+		var req struct {
+			Plugin string `json:"plugin"`
+			ID     string `json:"id"`
+			Head   string `json:"head"`
+			Scope  string `json:"scope"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid review request", http.StatusBadRequest)
+			return
+		}
+		url, err := queue.Open(r.Context(), req.Plugin, req.ID, req.Head, req.Scope)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		writeJSON(w, map[string]string{"url": url})
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host, actual, err := net.SplitHostPort(r.Host)
+		if err != nil || host != "127.0.0.1" || actual != strconv.Itoa(port) {
+			http.Error(w, "Invalid Inbox host", http.StatusForbidden)
+			return
+		}
+		site := r.Header.Get("Sec-Fetch-Site")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if supplied := r.Header.Get("Origin"); (supplied != "" && supplied != origin) || (site != "" && site != "same-origin") {
+				http.Error(w, "Invalid Inbox origin", http.StatusForbidden)
+				return
+			}
+		} else if strings.HasPrefix(r.URL.Path, "/api/") && site != "" && site != "same-origin" && site != "none" {
+			http.Error(w, "Invalid Inbox origin", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err := json.NewEncoder(w).Encode(payload); err != nil {
+		fmt.Fprintln(w, "Could not render response")
+	}
+}

@@ -1,3 +1,37 @@
+# Crit Team
+
+Crit Team adds a local Inbox, Guided Review with chapter comparisons and screenshots, review deltas, reactions and saved Finish results to [Crit](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). Plugin adapters can supply project reviews, generate guides and deliver notifications.
+
+## Install and try
+
+Build with Go 1.26 and Git. The resulting binary includes its browser UI.
+
+```sh
+make team
+mkdir -p "$(go env GOPATH)/bin"
+install -m 755 dist/crit-team "$(go env GOPATH)/bin/crit-team"
+crit-team inbox
+```
+
+Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the Inbox URL printed by the command. From another terminal, try a document review.
+
+```sh
+printf '# Library hours\n\nOpen Sunday from 10:00 to 16:00.\n' > library-hours.md
+crit-team review --no-open library-hours.md
+```
+
+Open the card in Inbox. Add a comment and choose **Finish Review**, or choose **Approve** when there are no open comments. The waiting command receives the result. For a restartable agent workflow, use `crit-team team list` and read the recorded Finish with `crit-team team result --session ID --generation TIME --round NUMBER --wait 10m`. Closing the browser alone leaves the review open.
+
+For Git changes, use `crit-team team open --repo . --base BASE_SHA --head HEAD_SHA`. Use **Build guide** inside a review to group its changes into chapters. The built-in generator groups hunks by directory. Plug in an authored generator or use `crit-team story --story-file` for narrative and screenshot comparisons. To see only changes since the prior review, pass `--previous-base` and `--previous` as full commit IDs. Use `crit-team stats` for session statistics.
+
+## Scope
+
+Inbox listens on loopback. Team settings and review data use the `crit-team` namespace, separate from a standard Crit installation. Hosting and posting a forge review require explicit configuration or commands. Plugin configuration belongs to the user. Crit Team uses local Git objects for pinned reviews. A forge adapter can retrieve missing objects through its configured connection. Review results and captures stay on the machine unless you share them.
+
+See the [plugin guide](docs/team-plugins.md) for a working notification plugin, the JSON contract and examples of configuring sources and a Story generator. The fork retains upstream's [MIT license](LICENSE) and [asset provenance](ASSETS-PROVENANCE.txt).
+
+---
+
 # Crit
 
 [![CI](https://github.com/tomasz-tomczyk/crit/actions/workflows/test.yml/badge.svg)](https://github.com/tomasz-tomczyk/crit/actions/workflows/test.yml)

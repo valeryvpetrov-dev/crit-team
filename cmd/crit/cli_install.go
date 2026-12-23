@@ -103,7 +103,7 @@ func installPrompts(force bool) error {
 	if err != nil {
 		return err
 	}
-	dest := filepath.Join(cwd, ".crit", "prompts")
+	dest := filepath.Join(cwd, userdirs.ProjectSubdir("prompts"))
 	if isGlobalInstall(cwd, home) {
 		dest = userdirs.PromptsDir(home)
 	}
@@ -117,7 +117,7 @@ func installStoryPrompts(force bool) error {
 	if err != nil {
 		return err
 	}
-	dest := filepath.Join(cwd, ".crit", "prompts")
+	dest := filepath.Join(cwd, userdirs.ProjectSubdir("prompts"))
 	if isGlobalInstall(cwd, home) {
 		dest = userdirs.PromptsDir(home)
 	}
