@@ -106,9 +106,10 @@ def update(action, name, values):
         if path.is_symlink():
             raise ValueError("Edit the linked team.json manually")
         config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
+        if not isinstance(config, dict):
+            raise ValueError("Expected a team.json object")
         keys = {"sources", "plugins", "story_generator", "notifier"}
-        if not isinstance(config, dict) or any(k.lower() in keys and k.lower() != k for k in config):
-            raise ValueError("Use lowercase catalog keys in a team.json object")
+        config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
         if config.get("plugins") is None:
             config["plugins"] = {}
         plugins = config["plugins"]

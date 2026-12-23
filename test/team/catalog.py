@@ -67,6 +67,20 @@ class Catalog(unittest.TestCase):
         self.manage("disable", "documents", fail=True)
         self.assertEqual(self.config.read_bytes(), before)
 
+    def test_profile_preserves_plugin_names_and_rejects_ambiguous_keys(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text('{"Sources":null,"Plugins":{"Other":{"program":"/bin/false","operations":["events.notify"]}},"Notifier":"Other"}')
+        self.manage("enable", "documents", self.home)
+        config = self.settings()
+        self.assertEqual(config["sources"], ["documents"])
+        self.assertIn("Other", config["plugins"])
+        self.assertEqual(config["notifier"], "Other")
+        self.assertNotIn("Sources", config)
+        self.config.write_text('{"Sources":null,"sources":[]}')
+        before = self.config.read_bytes()
+        self.manage("enable", "documents", self.home, fail=True)
+        self.assertEqual(self.config.read_bytes(), before)
+
     def test_documents_and_profile(self):
         docs = self.home / "Reading list"
         docs.mkdir()
