@@ -247,9 +247,9 @@ Run the internal foreground review server.`, hidden: true},
 func init() {
 	if userdirs.IsTeam() {
 		commandRegistry = append(commandRegistry, []commandDescriptor{
-			{name: "inbox", handler: runTeamInbox, help: `Usage: crit inbox [--port PORT] [--open]
+			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
 
-List and open local reviews and configured review assignments.`},
+Print a private browser address for local reviews and configured assignments.`},
 			{name: "team", handler: runTeam, help: `Usage: crit team list
        crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
        crit team guide --session ID

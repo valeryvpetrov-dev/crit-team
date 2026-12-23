@@ -13,10 +13,10 @@ let audio;
 
 const key = new URLSearchParams(location.hash.slice(1)).get('key');
 if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
-  sessionStorage.setItem('crit-team-inbox-key', key);
+  localStorage.setItem('crit-team-inbox-key', key);
   history.replaceState(null, '', location.pathname + location.search);
 }
-const authorization = 'Bearer ' + (sessionStorage.getItem('crit-team-inbox-key') || '');
+const authorization = () => 'Bearer ' + (localStorage.getItem('crit-team-inbox-key') || '');
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -54,7 +54,7 @@ async function open(card, scope, trigger) {
   try {
     const response = await fetch('/api/open', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json', Authorization: authorization},
+      headers: {'Content-Type': 'application/json', Authorization: authorization()},
       body: JSON.stringify({plugin: card.plugin, id: card.id, head: card.head, scope}),
     });
     if (!response.ok) throw new Error((await response.text()).trim());
@@ -145,8 +145,12 @@ async function reload() {
   window.clearTimeout(timer);
   refresh.setAttribute('aria-disabled', 'true');
   try {
-    const response = await fetch('/api/reviews', {headers: {Authorization: authorization}});
-    if (response.status === 401) throw new Error('Open the private Inbox URL printed in your terminal.');
+    const sentAuthorization = authorization();
+    const response = await fetch('/api/reviews', {headers: {Authorization: sentAuthorization}});
+    if (response.status === 401) {
+      if (sentAuthorization === authorization()) localStorage.removeItem('crit-team-inbox-key');
+      throw new Error('Open the private Inbox URL printed in your terminal.');
+    }
     if (!response.ok) throw new Error('Could not load reviews.');
     const data = await response.json();
     interval = data.refresh * 1000;

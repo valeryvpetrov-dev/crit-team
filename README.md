@@ -13,7 +13,7 @@ install -m 755 dist/crit-team "$(go env GOPATH)/bin/crit-team"
 crit-team inbox
 ```
 
-Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the private Inbox URL printed by the command. The URL grants access to the queue for that launch. From another terminal, try a document review.
+Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the private Inbox URL printed by the command. The browser profile can then return to Inbox from a review in any tab. Keep the printed URL in your local terminal. From another terminal, try a document review.
 
 ```sh
 printf '# Library hours\n\nOpen Sunday from 10:00 to 16:00.\n' > library-hours.md

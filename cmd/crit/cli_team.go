@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/tomasz-tomczyk/crit/internal/browser"
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -37,12 +36,11 @@ func teamInbox(args []string) error {
 	}
 	flags := flag.NewFlagSet("inbox", flag.ContinueOnError)
 	port := flags.Int("port", cfg.Port, "loopback port (0 selects a free port)")
-	open := flags.Bool("open", false, "open the Inbox in your browser")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *port < 0 || *port > 65535 {
-		return errors.New("use crit-team inbox [--port PORT] [--open]")
+		return errors.New("use crit-team inbox [--port PORT]")
 	}
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
@@ -78,9 +76,6 @@ func teamInbox(args []string) error {
 	}()
 	url := "http://" + listener.Addr().String() + "/#key=" + token
 	fmt.Println(url)
-	if *open {
-		go browser.OpenBrowserWithCommand(url, "")
-	}
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -106,7 +101,12 @@ func teamCommand(args []string) error {
 			return err
 		}
 		queue := team.Queue{Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
-		return json.NewEncoder(os.Stdout).Encode(queue.Listing(ctx))
+		listing := queue.Listing(ctx)
+		for i := range listing.Reviews {
+			// Browser handoffs can contain credentials. The agent needs only the round identity.
+			listing.Reviews[i].URL = ""
+		}
+		return json.NewEncoder(os.Stdout).Encode(listing)
 	case "open":
 		return teamOpen(ctx, home, args[1:])
 	case "result":

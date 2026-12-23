@@ -555,6 +555,14 @@
       if (serverStopped) return null;
       var resp = await fetch(opts.endpoint || '/api/finish', { method: 'POST' });
       if (!resp.ok) {
+        if (resp.status === 409) {
+          var conflict = await resp.json().catch(function () { return null; });
+          if (conflict && typeof conflict.error === 'string') {
+            var message = new Error(conflict.error);
+            message.finishConflict = true;
+            throw message;
+          }
+        }
         if (resp.status === 422) {
           var problem = await resp.json();
           var errorDialog = document.getElementById('finishErrorDialog');

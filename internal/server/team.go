@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"time"
 
@@ -16,6 +18,8 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/team"
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 )
+
+var errFinishChanged = errors.New("This round already has a saved Finish. Start a new round to send your changes.")
 
 func (s *Server) teamCard() team.Card {
 	return s.teamCardFor(s.session.Load().GetSessionInfo())
@@ -93,22 +97,31 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, result map[string]any) (team.Card, bool, error) {
 	store := adapter.LocalStore{Home: s.homeDir}
+	review, err := json.Marshal(snapshot)
+	if err != nil {
+		return card, false, err
+	}
 	previous, err := store.Read(card.ID, card.Generation, card.Round)
 	if err == nil {
 		if previous.Base != card.Base || previous.Head != card.Head {
 			return card, false, adapter.ErrFinishRange
 		}
+		var saved map[string]any
+		if err := json.Unmarshal(previous.Result, &saved); err != nil {
+			return card, false, err
+		}
+		if !bytes.Equal(previous.Review, review) || saved["feedback_source"] != result["feedback_source"] {
+			return card, false, errFinishChanged
+		}
 		clear(result)
-		return card, false, json.Unmarshal(previous.Result, &result)
+		for key, value := range saved {
+			result[key] = value
+		}
+		return card, false, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return card, false, err
 	}
-	review, err := json.Marshal(snapshot)
-	if err != nil {
-		return card, false, err
-	}
-
 	payload, err := json.Marshal(result)
 	if err != nil {
 		return card, false, err
@@ -191,7 +204,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	input, indexed, _ := story.FromScope(scope)
 	fingerprint := story.Fingerprint(indexed)
 	previous := sess.GetStory()
-	if previous != nil && previous.BaseSHA == scope.BaseSHA && previous.HeadSHA == scope.HeadSHA &&
+	if scope.HeadSHA != "" && previous != nil && previous.BaseSHA == scope.BaseSHA && previous.HeadSHA == scope.HeadSHA &&
 		previous.ScopeFingerprint == fingerprint {
 		writeJSON(w, previous)
 		return
@@ -233,9 +246,9 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	// Recompute the scope after the plugin returns. This also covers a user
 	// switching ranges or an agent changing the working tree while it runs.
 	live := sess.StoryScope(sess.IgnorePatterns)
-	_, liveIndexed, liveIgnored := story.FromScope(live)
+	liveInput, liveIndexed, liveIgnored := story.FromScope(live)
 	liveFingerprint := story.Fingerprint(liveIndexed)
-	if live.BaseSHA != scope.BaseSHA || live.HeadSHA != scope.HeadSHA || liveFingerprint != request.ScopeFingerprint {
+	if !reflect.DeepEqual(liveInput, input) || liveFingerprint != request.ScopeFingerprint {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
 		return
 	}

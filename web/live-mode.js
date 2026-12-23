@@ -1060,7 +1060,7 @@
       onWaiting: function () { setUIState('waiting'); },
       onError: function (err) {
         console.error('[live-mode] finish review failed:', err);
-        showToast('Failed to finish review');
+        showToast(err.finishConflict ? err.message : 'Failed to finish review');
       },
     });
   }

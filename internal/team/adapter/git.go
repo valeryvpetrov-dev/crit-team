@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
@@ -34,6 +35,7 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 	if err != nil {
 		return "", err
 	}
+	unlock = sync.OnceFunc(unlock)
 	defer unlock()
 	if target.Document != "" {
 		return a.openDocument(ctx, target)
@@ -64,6 +66,7 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
 		return "", err
 	}
+	unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/team/guide", strings.NewReader("{}"))
 	if err != nil {
 		return "", err

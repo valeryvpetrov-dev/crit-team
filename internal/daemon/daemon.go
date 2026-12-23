@@ -119,13 +119,13 @@ func (e SessionEntry) BaseURL() string {
 	return AdvertisedURL(e.PublicURL, e.Host, e.Port, "")
 }
 
-// ReviewBrowserURL opens a managed Team review with its browser handoff.
+// ReviewBrowserURL reopens a managed Team review in its authenticated browser.
 func (e SessionEntry) ReviewBrowserURL(fragment string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return e.BaseURL() + fragment
 	}
-	return teamaccess.Find(home, e.CWD).BrowserURL(e.BaseURL(), fragment)
+	return teamaccess.Find(home, e.CWD).BrowserAddress(e.BaseURL(), fragment)
 }
 
 // AdvertisedURL builds the URL shown to users and opened in the browser.

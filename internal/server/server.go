@@ -2714,8 +2714,8 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	if userdirs.IsTeam() {
 		card, created, err := s.finishTeamReview(card, *savedSnapshot, finishResp)
 		if err != nil {
-			if errors.Is(err, adapter.ErrFinishRange) {
-				http.Error(w, err.Error(), http.StatusConflict)
+			if errors.Is(err, adapter.ErrFinishRange) || errors.Is(err, errFinishChanged) {
+				writeJSONStatus(w, http.StatusConflict, map[string]string{"error": errFinishChanged.Error()})
 				return
 			}
 			fmt.Fprintln(os.Stderr, "Crit Team could not save Finish:", err)
@@ -2726,6 +2726,8 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 			writeJSONComplete(w, finishResp)
 			return
 		}
+		// Inbox can finish a review before an agent connects to its cycle.
+		sess.SetAwaitingFirstReview(false)
 		verdict := "changes_requested"
 		if approved {
 			verdict = "approved"
@@ -2758,6 +2760,9 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if ms, enabled := s.cfg.CloseOnApproveAfterMsEnabled(); enabled {
 		eventDataMap["close_on_approve_after_ms"] = ms
+	}
+	if feedbackInChat {
+		eventDataMap["feedback_source"] = "chat"
 	}
 	eventData, _ := json.Marshal(eventDataMap)
 	sess.Notify(SSEEvent{
@@ -2903,15 +2908,15 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 		defer sess.SetPlanHook("")
 	}
 
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+	}
 	// Subscribe BEFORE round-complete to avoid missing the finish event
 	// if the user clicks "Finish Review" in the brief window between
 	// SignalRoundComplete and Subscribe.
 	ch := sess.Subscribe()
 	defer sess.Unsubscribe(ch)
 
-	if userdirs.IsTeam() {
-		s.teamFinishMu.Lock()
-	}
 	if !sess.IsAwaitingFirstReview() {
 		// A --range review whose head is HEAD (or a branch) shows the commit
 		// the agent is at now, not the one it was at when the daemon started.
@@ -2932,7 +2937,9 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 		select {
 		case event := <-ch:
 			if event.Type == "finish" {
-				sess.SetAwaitingFirstReview(false)
+				if !userdirs.IsTeam() {
+					sess.SetAwaitingFirstReview(false)
+				}
 				// Parse the structured finish event data
 				var finishData struct {
 					Prompt                string                  `json:"prompt"`
@@ -2942,6 +2949,7 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 					PromptMeta            *prompt.Meta            `json:"prompt_meta"`
 					NextCommand           string                  `json:"next_command"`
 					CloseOnApproveAfterMs *int                    `json:"close_on_approve_after_ms"`
+					FeedbackSource        string                  `json:"feedback_source"`
 				}
 				json.Unmarshal([]byte(event.Content), &finishData)
 				nextCommand := finishData.NextCommand
@@ -2959,6 +2967,9 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 				}
 				if finishData.CloseOnApproveAfterMs != nil {
 					cycleResp["close_on_approve_after_ms"] = *finishData.CloseOnApproveAfterMs
+				}
+				if finishData.FeedbackSource != "" {
+					cycleResp["feedback_source"] = finishData.FeedbackSource
 				}
 				writeJSON(w, cycleResp)
 				return

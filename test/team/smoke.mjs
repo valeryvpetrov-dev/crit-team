@@ -129,10 +129,11 @@ try {
   inboxURL = inboxLocation.href;
   assert.equal((await fetch(inboxURL + 'api/reviews')).status, 401);
   browser = await chromium.launch({executablePath: process.env.CRIT_TEAM_BROWSER || undefined});
-  const page = await browser.newPage();
+  const context = await browser.newContext();
+  const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(/^https?:\/\//, route => {
+  await context.route(/^https?:\/\//, route => {
     const host = new URL(route.request().url()).hostname;
     return ['127.0.0.1', 'localhost'].includes(host) || /^review-[a-f0-9]{24}\.localhost$/.test(host)
       ? route.continue() : route.abort();
@@ -146,6 +147,11 @@ try {
   await page.getByRole('link', {name: 'Open review'}).waitFor();
   await page.keyboard.press('j');
   assert.equal(await page.locator(':focus').innerText(), 'Open review');
+  const secondTab = await context.newPage();
+  await secondTab.goto(doc.url);
+  await secondTab.locator('#teamInboxLink').click();
+  await secondTab.getByRole('link', {name: 'Open review'}).waitFor();
+  await secondTab.close();
   const docReceipt = await finish(page, doc.url, doc);
   assert.equal(docReceipt.result.approved, true);
   assert.equal(docReceipt.round, doc.round);
@@ -201,6 +207,17 @@ try {
   assert.equal(firstReceipt.result.approved, false);
   assert.equal(firstReceipt.review.review_comments[0].reaction, '👍');
   assert.equal(firstReceipt.review.review_comments[0].replies[0].body, 'Added the time.');
+  const duplicate = await fetch(first.url + '/api/finish', {method: 'POST'});
+  assert.equal(duplicate.status, 200);
+  assert.deepEqual(await duplicate.json(), firstReceipt.result);
+  const lateComment = await fetch(first.url + '/api/comments', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({body: 'These notes belong to the next round.'}),
+  });
+  assert.equal(lateComment.status, 201);
+  const conflict = await fetch(first.url + '/api/finish', {method: 'POST'});
+  assert.equal(conflict.status, 409);
+  assert.match((await conflict.json()).error, /Start a new round/);
 
   await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens Sunday at ten.\n');
   await git('commit', '-qam', 'Specify the opening time');
@@ -239,6 +256,38 @@ try {
   direct.hash = '';
   direct.pathname = '/api/team/card';
   assert.equal((await fetch(direct)).status, 401);
+  const listing = JSON.parse(await run(['team', 'list']));
+  assert.ok(listing.reviews.some(card => card.id === managed.id));
+  assert.ok(listing.reviews.every(card => !card.url));
+  const managedFinish = await page.evaluate(async () => {
+    const response = await fetch('/api/finish?feedback=chat', {method: 'POST'});
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  });
+  const nextCommand = managedFinish.next_command.split(' ');
+  assert.equal(nextCommand.shift(), 'crit-team');
+  const nextRound = start([...nextCommand, '--no-open']);
+  const secondRound = await page.evaluate(async () => {
+    for (let i = 0; i < 80; i++) {
+      const response = await fetch('/api/team/card');
+      if (response.ok && (await response.json()).round === 2) return true;
+      await new Promise(done => setTimeout(done, 150));
+    }
+    return false;
+  });
+  assert.equal(managed.round, 1);
+  assert.equal(secondRound, true);
+  const secondFinish = await page.evaluate(async () => {
+    const before = await (await fetch('/api/team/card')).json();
+    const response = await fetch('/api/finish', {method: 'POST'});
+    if (!response.ok) {
+      const after = await (await fetch('/api/team/card')).json();
+      throw Error(`Round ${before.round} → ${after.round}: ${await response.text()}`);
+    }
+    return response.json();
+  });
+  assert.equal(secondFinish.status, 'finished');
+  assert.equal((await processes.find(({proc}) => proc === nextRound).result)[0], 0);
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'View full stack'}).waitFor();
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');

@@ -77,6 +77,19 @@ func (key Key) Host() string {
 }
 
 func (key Key) BrowserURL(base, view string) string {
+	address, err := url.Parse(key.BrowserAddress(base, view))
+	if err != nil || key == "" {
+		return base + view
+	}
+	address.Fragment = ""
+	address.Path = "/team-access"
+	address.RawQuery = url.Values{"key": {string(key)}, "view": {strings.TrimPrefix(view, "/#")}}.Encode()
+	return address.String()
+}
+
+// BrowserAddress relies on the existing browser cookie and contains no key.
+// It can be passed to a launcher or printed in an agent log.
+func (key Key) BrowserAddress(base, view string) string {
 	if key == "" {
 		return base + view
 	}
@@ -85,9 +98,7 @@ func (key Key) BrowserURL(base, view string) string {
 		return base + view
 	}
 	address.Host = net.JoinHostPort(key.Host(), address.Port())
-	address.Path = "/team-access"
-	address.RawQuery = url.Values{"key": {string(key)}, "view": {strings.TrimPrefix(view, "/#")}}.Encode()
-	return address.String()
+	return strings.TrimSuffix(address.String(), "/") + view
 }
 
 // Allow guards every non-health route of a managed review. The browser

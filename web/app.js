@@ -7754,7 +7754,7 @@
       onWaiting: function () { waitingNotApproved = true; setUIState('waiting'); },
       onError: function (err) {
         console.error('Error finishing review:', err);
-        showMiniToast('Failed to finish review');
+        showMiniToast(err.finishConflict ? err.message : 'Failed to finish review');
       },
     });
   }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"io"
 	"net/http"
 	"net/url"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/prompt"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 )
 
 type daemonInitializationError struct {
