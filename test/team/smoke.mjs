@@ -18,6 +18,7 @@ const env = {PATH: process.env.PATH, HOME: home, XDG_STATE_HOME: state, XDG_CONF
 const processes = [];
 let browser;
 let inboxURL;
+let inboxAuthorization;
 
 function start(args, cwd = project) {
   const proc = spawn(binary, args, {cwd, env, stdio: ['ignore', 'pipe', 'pipe']});
@@ -53,7 +54,7 @@ function waitOutput(stream, regex) {
 
 async function waitCard(kind) {
   for (let i = 0; i < 80; i++) {
-    const data = await (await fetch(inboxURL + 'api/reviews')).json();
+    const data = await (await fetch(inboxURL + 'api/reviews', {headers: {Authorization: inboxAuthorization}})).json();
     const card = data.reviews.find(kind);
     if (card) return card;
     await new Promise(done => setTimeout(done, 150));
@@ -65,7 +66,9 @@ async function finish(page, url, card, needsFeedback = false) {
   await page.goto(url);
   const receiptArgs = ['team', 'result', '--session', card.id, '--generation', card.generation, '--round', String(card.round)];
   await assert.rejects(run(receiptArgs));
-  await page.locator('#teamInboxLink').waitFor();
+  const inboxLink = page.locator('#teamInboxLink');
+  await inboxLink.waitFor();
+  assert.equal(await inboxLink.getAttribute('href'), inboxURL);
   const action = page.getByRole('button', {name: needsFeedback ? 'Finish Review' : 'Approve', exact: true});
   await action.waitFor();
   const finished = page.waitForResponse(response => response.url().endsWith('/api/finish'), {timeout: 15_000});
@@ -94,16 +97,47 @@ try {
   const resolvedConfig = JSON.parse(await run(['config']));
   assert.notEqual(resolvedConfig.author, 'Upstream Canary');
   await mkdir(join(project, '.crit', 'hooks'), {recursive: true});
-  await writeFile(join(project, '.crit', 'hooks', 'on_finish_approved.sh'), '#!/bin/sh\nexit 99\n');
+  env.CRIT_TEAM_TEST_OLD_HOOK = join(temp, 'old-hook-ran');
+  env.CRIT_TEAM_TEST_OWN_HOOK = join(temp, 'team-hook-ran');
+  await writeFile(join(project, '.crit', 'hooks', 'on_finish_approved.sh'),
+    '#!/bin/sh\ntouch "$CRIT_TEAM_TEST_OLD_HOOK"\n', {mode: 0o700});
+  await mkdir(join(config, 'crit-team', 'hooks'), {recursive: true});
+  await writeFile(join(config, 'crit-team', 'hooks', 'on_finish_approved.sh'),
+    '#!/bin/sh\ntouch "$CRIT_TEAM_TEST_OWN_HOOK"\n', {mode: 0o700});
+  const provider = join(temp, 'source.cjs');
+  const sourceCard = join(temp, 'source.json');
+  await writeFile(sourceCard, '{}');
+  await writeFile(provider, `
+    const fs = require('node:fs');
+    const req = JSON.parse(fs.readFileSync(0,'utf8'));
+    const target = JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
+    const card = {id:'sample-review', title:'Library schedule review', head:target.head, has_stack:true};
+    const data = req.operation === 'reviews.list' ? (target.head ? [card] : []) : target;
+    process.stdout.write(JSON.stringify({version:1,id:req.id,data}));
+  `);
+  await mkdir(join(config, 'crit-team'), {recursive: true});
+  await writeFile(join(config, 'crit-team', 'team.json'), JSON.stringify({
+    sources:['sample'],
+    plugins:{sample:{program:process.execPath, args:[provider, sourceCard], operations:['reviews.list','reviews.open']}},
+  }));
   await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Saturday.\n');
   const inbox = start(['inbox', '--port', '0']);
-  inboxURL = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\//);
+  const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
+  const inboxLocation = new URL(inboxLink);
+  inboxAuthorization = 'Bearer ' + inboxLocation.hash.slice('#key='.length);
+  inboxLocation.hash = '';
+  inboxURL = inboxLocation.href;
+  assert.equal((await fetch(inboxURL + 'api/reviews')).status, 401);
   browser = await chromium.launch({executablePath: process.env.CRIT_TEAM_BROWSER || undefined});
   const page = await browser.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route(/https?:\/\/(?!127\.0\.0\.1|localhost)/, route => route.abort());
-  await page.goto(inboxURL);
+  await page.route(/^https?:\/\//, route => {
+    const host = new URL(route.request().url()).hostname;
+    return ['127.0.0.1', 'localhost'].includes(host) || /^review-[a-f0-9]{24}\.localhost$/.test(host)
+      ? route.continue() : route.abort();
+  });
+  await page.goto(inboxLink);
   await page.getByText('crit-team review --no-open plan.md', {exact: true}).waitFor();
   const document = start(['review', '--no-open', 'plan.md']);
   await waitOutput(document.stderr, /Started crit daemon/);
@@ -115,6 +149,9 @@ try {
   const docReceipt = await finish(page, doc.url, doc);
   assert.equal(docReceipt.result.approved, true);
   assert.equal(docReceipt.round, doc.round);
+  assert.match(docReceipt.result.next_command, /^crit-team --session /);
+  await readFile(env.CRIT_TEAM_TEST_OWN_HOOK);
+  await assert.rejects(readFile(env.CRIT_TEAM_TEST_OLD_HOOK));
 
   await git('init', '-q', '--initial-branch=main');
   await git('config', 'user.name', 'Example Author');
@@ -185,6 +222,25 @@ try {
     '--generation', delta.generation, '--round', String(delta.round)]));
   assert.equal(result.result.feedback_source, 'chat');
   assert.equal(result.result.approved, false);
+  // An Inbox-launched review uses its own authenticated browser origin.
+  await writeFile(sourceCard, JSON.stringify({repository:project, base, head, full_base:base}));
+  await page.goto(inboxURL);
+  const assigned = page.locator('li').filter({hasText:'Library schedule review'});
+  await assigned.getByRole('button', {name:'Open review'}).click();
+  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  const managed = await page.evaluate(async () => {
+    const response = await fetch('/api/team/card');
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  });
+  assert.equal(managed.head, head);
+  const direct = new URL(page.url());
+  direct.hostname = '127.0.0.1';
+  direct.hash = '';
+  direct.pathname = '/api/team/card';
+  assert.equal((await fetch(direct)).status, 401);
+  await page.goto(inboxURL);
+  await assigned.getByRole('button', {name:'View full stack'}).waitFor();
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');
   assert.equal((await readdir(home)).some(name => name === '.crit'), false);

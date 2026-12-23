@@ -19,6 +19,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
@@ -29,6 +30,11 @@ type GitReview struct {
 func (a GitReview) Open(ctx context.Context, target team.Target) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
+	unlock, err := (LocalStore{Home: a.Home}).lockReviewStorage()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	if target.Document != "" {
 		return a.openDocument(ctx, target)
 	}
@@ -40,6 +46,10 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 		return "", err
 	}
 
+	access, err := snapshotAccess(a.Home, cwd, target.Protected)
+	if err != nil {
+		return "", err
+	}
 	args := []string{"--range", base + ".." + target.Head, "--host", "127.0.0.1", "--no-open", "--vcs", "git"}
 	key := daemon.SessionKey(cwd, "", []string{"team", base, target.Head})
 	entry, err := daemon.StartDaemonInDir(key, append(args, "--session-key", key), cwd)
@@ -49,6 +59,7 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
+	client = teamaccess.Client(client, cwd, entry.Port)
 	url := entry.ConnURL()
 	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
 		return "", err
@@ -63,11 +74,11 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {
-			return url + "/#story", nil
+			return access.BrowserURL(url, "/#story"), nil
 		}
 	}
 	// The range and comments remain available if a story provider fails.
-	return url, nil
+	return access.BrowserURL(url, ""), nil
 }
 
 func waitReady(ctx context.Context, client *http.Client, url string) error {
@@ -107,12 +118,8 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 	if err != nil || (format != "sha1" && format != "sha256") {
 		return "", "", errors.New("unsupported Git object format")
 	}
-	source := target.Track
-	if source == "" {
-		source = objects
-	}
-	track := sha256.Sum256([]byte(source))
-	sum := sha256.Sum256([]byte(strings.Join([]string{hex.EncodeToString(track[:]), target.Base, target.Head, target.PreviousBase, target.Previous}, "\x00")))
+	track := sha256.Sum256([]byte(objects + "\x00" + target.Track))
+	sum := sha256.Sum256([]byte(strings.Join([]string{hex.EncodeToString(track[:]), target.Base, target.Head, target.PreviousBase, target.Previous, fmt.Sprint(target.Protected)}, "\x00")))
 	root := filepath.Join(userdirs.StateDir(a.Home), "team-snapshots")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", "", err
@@ -242,4 +249,11 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 		return "", fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+func snapshotAccess(home, path string, protected bool) (teamaccess.Key, error) {
+	if !protected {
+		return "", nil
+	}
+	return teamaccess.Ensure(home, path)
 }

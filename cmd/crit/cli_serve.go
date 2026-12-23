@@ -386,12 +386,27 @@ func runServe(args []string) {
 	}
 	// Desktop notify is independent of Quiet: the daemon always sets Quiet so
 	// status goes through the client pipe, but AFK notifications should still fire.
-	if sc.NotifyOnRoundReady {
+	if sc.NotifyOnRoundReady || userdirs.IsTeam() {
 		reviewURL := advertisedURL(sc.PublicURL, sc.Host, addr.Port, "")
 		sess.SetOnRoundReady(func(round int) {
-			go notifyRoundReady(round, reviewURL)
+			if sc.NotifyOnRoundReady {
+				go notifyRoundReady(round, reviewURL)
+			}
+			if userdirs.IsTeam() {
+				go srv.NotifyTeamReady()
+			}
 		})
 	}
+	if userdirs.IsTeam() {
+		if err := srv.RestoreTeamThreads(sess); err != nil {
+			srv.SetInitErr(err)
+			_ = writeDaemonFailure(key, sessionGeneration, err)
+			stop()
+			_ = httpServer.Close()
+			return
+		}
+	}
+
 	srv.SetSession(sess)
 	if userdirs.IsTeam() {
 		srv.NotifyTeamReady()

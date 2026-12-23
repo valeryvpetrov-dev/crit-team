@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -86,6 +87,7 @@ type Target struct {
 	Track        string       `json:"-"`
 	Plugin       string       `json:"-"`
 	SourceID     string       `json:"-"`
+	Protected    bool         `json:"-"`
 	Label        string       `json:"title,omitempty"`
 	Project      string       `json:"project,omitempty"`
 	Discussions  []Discussion `json:"discussions,omitempty"`
@@ -171,18 +173,42 @@ func (q Queue) Listing(ctx context.Context) Listing {
 			out.Reviews = append(out.Reviews, card)
 		}
 	}
-	for _, source := range q.Sources {
-		var cards []Card
-		if err := source.Plugin.Call(ctx, ListReviews, struct{}{}, &cards); err != nil {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	type sourceResult struct {
+		cards []Card
+		err   error
+	}
+	results := make([]sourceResult, len(q.Sources))
+	slots := make(chan struct{}, 4)
+	var group sync.WaitGroup
+	for i, source := range q.Sources {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				results[i].err = ctx.Err()
+				return
+			}
+			results[i].err = source.Plugin.Call(ctx, ListReviews, struct{}{}, &results[i].cards)
+		}()
+	}
+	group.Wait()
+	for i, source := range q.Sources {
+		cards, err := results[i].cards, results[i].err
+		if err != nil {
 			out.Errors = append(out.Errors, source.Name+": "+err.Error())
 			continue
 		}
 		seen := map[string]bool{}
 		for _, card := range cards {
 			if seen[card.ID] || !ValidID(card.ID) || !ValidCommit(card.Head) || strings.TrimSpace(card.Title) == "" ||
-				slices.ContainsFunc(live, func(active Card) bool {
+				(!card.HasDelta && !card.HasStack && slices.ContainsFunc(live, func(active Card) bool {
 					return active.Plugin == source.Name && active.SourceID == card.ID && active.Head == card.Head && active.State == "open"
-				}) {
+				})) {
 				continue
 			}
 			seen[card.ID] = true
@@ -196,6 +222,9 @@ func (q Queue) Listing(ctx context.Context) Listing {
 		card := &out.Reviews[i]
 		key := card.ID
 		if card.Plugin != "" {
+			if card.SourceID != "" {
+				key = card.SourceID
+			}
 			key = card.Plugin + ":" + key
 		}
 		if priority, ok := q.Priorities[key]; ok {
@@ -238,6 +267,7 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			return "", errors.New("review revision changed; refresh Inbox")
 		}
 		target.Track, target.Plugin, target.SourceID = plugin+":"+id, plugin, id
+		target.Protected = true
 		switch scope {
 		case "stack":
 			if target.FullBase != "" {

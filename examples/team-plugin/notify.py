@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Write a local JSON Lines log of ready and finished reviews."""
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -15,11 +16,15 @@ def main():
         event = {
             "event": request["data"]["kind"],
             "session": card["id"],
+            "generation": card["generation"],
             "round": card["round"],
             "verdict": request["data"].get("verdict"),
         }
         try:
-            with Path(sys.argv[1]).open("a", encoding="utf-8") as log:
+            fd = os.open(Path(sys.argv[1]), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as log:
+                if hasattr(os, "fchmod"):
+                    os.fchmod(log.fileno(), 0o600)
                 log.write(json.dumps(event) + "\n")
             response["data"] = {}
         except OSError:

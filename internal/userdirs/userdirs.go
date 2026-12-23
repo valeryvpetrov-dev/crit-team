@@ -32,6 +32,8 @@ var appName = "crit"
 
 func IsTeam() bool { return appName == "crit-team" }
 
+func ProgramName() string { return appName }
+
 func ProjectConfigName() string { return "." + appName + ".config.json" }
 
 func ProjectSubdir(name string) string { return filepath.Join("."+appName, name) }

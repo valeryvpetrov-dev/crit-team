@@ -18,7 +18,10 @@ import (
 )
 
 func (s *Server) teamCard() team.Card {
-	info := s.session.Load().GetSessionInfo()
+	return s.teamCardFor(s.session.Load().GetSessionInfo())
+}
+
+func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	title := info.RepoName
 	kind := info.Mode
 	switch {
@@ -84,44 +87,28 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"inbox": fmt.Sprintf("http://127.0.0.1:%d/", cfg.Port), "reactions": cfg.Reactions,
+		"inbox": fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port)), "reactions": cfg.Reactions,
 	})
 }
 
-func (s *Server) finishTeamReview(result map[string]any) (team.Card, bool, error) {
-	card := s.teamCard()
+func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, result map[string]any) (team.Card, bool, error) {
 	store := adapter.LocalStore{Home: s.homeDir}
 	previous, err := store.Read(card.ID, card.Generation, card.Round)
-	if err == nil && previous.Base == card.Base && previous.Head == card.Head {
+	if err == nil {
+		if previous.Base != card.Base || previous.Head != card.Head {
+			return card, false, adapter.ErrFinishRange
+		}
 		clear(result)
 		return card, false, json.Unmarshal(previous.Result, &result)
 	}
-	// Keep thread state and reactions, including resolved threads. The source
-	// review file can also contain share tokens and local launch parameters.
-	var snapshot struct {
-		Comments []session.Comment               `json:"review_comments"`
-		Files    map[string]session.CritJSONFile `json:"files"`
-		Round    int                             `json:"review_round"`
-	}
-	data, err := os.ReadFile(session.ReviewPathsFor(s.reviewPath).Review)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		snapshot.Round = card.Round
-	case err != nil:
+	if !errors.Is(err, os.ErrNotExist) {
 		return card, false, err
-	default:
-		if err := json.Unmarshal(data, &snapshot); err != nil {
-			return card, false, err
-		}
-	}
-
-	if snapshot.Round != card.Round {
-		return card, false, errors.New("review round changed during finish")
 	}
 	review, err := json.Marshal(snapshot)
 	if err != nil {
 		return card, false, err
 	}
+
 	payload, err := json.Marshal(result)
 	if err != nil {
 		return card, false, err
@@ -200,22 +187,17 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	s.teamGuideMu.Lock()
 	defer s.teamGuideMu.Unlock()
 	sess := s.session.Load()
-	if guide := sess.GetStory(); guide != nil {
-		writeJSON(w, guide)
-		return
-	}
 	scope := sess.StoryScope(sess.IgnorePatterns)
 	input, indexed, _ := story.FromScope(scope)
-	prior, byFile := s.teamPreviousThreads()
+	fingerprint := story.Fingerprint(indexed)
+	previous := sess.GetStory()
+	if previous != nil && previous.BaseSHA == scope.BaseSHA && previous.HeadSHA == scope.HeadSHA &&
+		previous.ScopeFingerprint == fingerprint {
+		writeJSON(w, previous)
+		return
+	}
+	_, byFile := s.teamPreviousThreads()
 	if len(indexed) == 0 {
-		if len(prior) > 0 {
-			sess.CarryTeamThreads(prior)
-			if err := sess.SyncWriteFiles(); err != nil {
-				http.Error(w, "Could not save previous discussions", http.StatusInternalServerError)
-				return
-			}
-			sess.Notify(SSEEvent{Type: "comments-changed"})
-		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -267,27 +249,46 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	if len(prior) > 0 {
-		sess.CarryTeamThreads(prior)
-		used := map[string]bool{}
-		for i := range guide.Chapters {
-			chapter := &guide.Chapters[i]
-			for _, ref := range chapter.HunkRefs {
-				if id := byFile[ref.FilePath]; chapter.ThreadID == "" && id != "" && !used[id] {
-					chapter.ThreadID = id
-					used[id] = true
-					break
-				}
+	used := map[string]bool{}
+	for i := range guide.Chapters {
+		chapter := &guide.Chapters[i]
+		for _, ref := range chapter.HunkRefs {
+			if id := byFile[ref.FilePath]; chapter.ThreadID == "" && id != "" && !used[id] {
+				chapter.ThreadID = id
+				used[id] = true
+				break
 			}
 		}
 	}
+
 	sess.SetStory(&guide)
 	if err := sess.SyncWriteFiles(); err != nil {
+		sess.SetStory(previous)
 		http.Error(w, "Could not save the guide", http.StatusInternalServerError)
 		return
 	}
 	notifyStoryUpdated(sess, &guide)
 	writeJSON(w, &guide)
+}
+
+// RestoreTeamThreads runs before the daemon becomes ready, independently of
+// the optional Story generator.
+func (s *Server) RestoreTeamThreads(sess *Session) error {
+	prior, _ := s.teamPreviousThreads()
+	if len(prior) == 0 {
+		return nil
+	}
+	marker := filepath.Join(s.reviewPath, "team-carried")
+	if _, err := os.Stat(marker); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	sess.CarryTeamThreads(prior)
+	if err := sess.SyncWriteFiles(); err != nil {
+		return err
+	}
+	return session.AtomicWriteFile(marker, []byte("1\n"), 0o600)
 }
 
 func (s *Server) teamPreviousThreads() ([]session.Comment, map[string]string) {

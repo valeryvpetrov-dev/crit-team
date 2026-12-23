@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
@@ -44,7 +46,7 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 		return "", errors.New("document changed; refresh Inbox")
 	}
 
-	id := sha256.Sum256([]byte(target.Document + "\x00" + target.Head + "\x00" + target.Track))
+	id := sha256.Sum256([]byte(target.Document + "\x00" + target.Head + "\x00" + target.Track + "\x00" + fmt.Sprint(target.Protected)))
 	cwd := filepath.Join(userdirs.StateDir(a.Home), "team-snapshots", hex.EncodeToString(id[:16]))
 	if err := os.MkdirAll(cwd, 0o700); err != nil {
 		return "", err
@@ -56,6 +58,10 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 	if err := writeSnapshot(cwd, Snapshot{Title: target.Label, Project: target.Project, Plugin: target.Plugin, SourceID: target.SourceID, Head: target.Head}); err != nil {
 		return "", err
 	}
+	access, err := snapshotAccess(a.Home, cwd, target.Protected)
+	if err != nil {
+		return "", err
+	}
 	key := daemon.SessionKey(cwd, "", []string{"team", target.Head, name})
 	entry, err := daemon.StartDaemonInDir(key, []string{"--host", "127.0.0.1", "--no-open", "--session-key", key, "--", name}, cwd)
 	if err != nil {
@@ -64,9 +70,10 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
+	client = teamaccess.Client(client, cwd, entry.Port)
 	url := entry.ConnURL()
 	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
 		return "", err
 	}
-	return url + "/#document", nil
+	return access.BrowserURL(url, "/#document"), nil
 }

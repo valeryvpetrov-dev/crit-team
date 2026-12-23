@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"time"
+
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 )
 
 // ConfigureDaemon sets fields assigned by cmd/crit during daemon startup.
@@ -11,6 +13,7 @@ func (s *Server) ConfigureDaemon(cfg Config, projectDir, homeDir, reviewPath str
 	s.configConfigured = true
 	s.projectDir = projectDir
 	s.homeDir = homeDir
+	s.teamAccess = teamaccess.Find(homeDir, projectDir)
 	s.reviewPath = reviewPath
 	s.cliArgs = cliArgs
 	s.sessionStartedAt = startedAt

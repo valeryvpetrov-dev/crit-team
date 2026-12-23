@@ -2,6 +2,7 @@
 package inbox
 
 import (
+	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -16,7 +17,7 @@ import (
 //go:embed index.html inbox.css inbox.js
 var assets embed.FS
 
-func Handler(queue team.Queue, port, refresh int, notifications bool) http.Handler {
+func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string) http.Handler {
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
@@ -68,6 +69,12 @@ func Handler(queue team.Queue, port, refresh int, notifications bool) http.Handl
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		if strings.HasPrefix(r.URL.Path, "/api/") && subtle.ConstantTimeCompare(
+			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+accessToken),
+		) != 1 {
+			http.Error(w, "Open the private Inbox URL from the terminal", http.StatusUnauthorized)
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

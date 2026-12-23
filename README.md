@@ -13,7 +13,7 @@ install -m 755 dist/crit-team "$(go env GOPATH)/bin/crit-team"
 crit-team inbox
 ```
 
-Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the Inbox URL printed by the command. From another terminal, try a document review.
+Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the private Inbox URL printed by the command. The URL grants access to the queue for that launch. From another terminal, try a document review.
 
 ```sh
 printf '# Library hours\n\nOpen Sunday from 10:00 to 16:00.\n' > library-hours.md
@@ -24,15 +24,17 @@ Open the card in Inbox. Add a comment and choose **Finish Review**, or choose **
 
 For Git changes, use `crit-team team open --repo . --base BASE_SHA --head HEAD_SHA`. Use **Build guide** inside a review to group its changes into chapters. The built-in generator groups hunks by directory. Plug in an authored generator or use `crit-team story --story-file` for narrative and screenshot comparisons. To see only changes since the prior review, pass `--previous-base` and `--previous` as full commit IDs. Use `crit-team stats` for session statistics.
 
+To package the binary and dependency notices, run `npm ci --ignore-scripts` followed by `make team-dist`.
+
 ## Scope
 
-Inbox listens on loopback. Team settings and review data use the `crit-team` namespace, separate from a standard Crit installation. Hosting and posting a forge review require explicit configuration or commands. Plugin configuration belongs to the user. Crit Team uses local Git objects for pinned reviews. A forge adapter can retrieve missing objects through its configured connection. Review results and captures stay on the machine unless you share them.
+Inbox listens on loopback and authenticates its queue API. The Inbox also protects the review pages it opens. Direct CLI reviews follow upstream Crit’s single-user loopback model. Team settings and review data use the `crit-team` namespace, separate from a standard Crit installation. Hosting and posting a forge review require explicit configuration or commands. Plugin configuration belongs to the user. Crit Team uses local Git objects for pinned reviews. A forge adapter can retrieve missing objects through its configured connection. Review results and captures stay on the machine unless you share them.
 
 See the [plugin guide](docs/team-plugins.md) for a working notification plugin, the JSON contract and examples of configuring sources and a Story generator. The fork retains upstream's [MIT license](LICENSE) and [asset provenance](ASSETS-PROVENANCE.txt).
 
 ---
 
-# Crit
+# Upstream Crit reference
 
 [![CI](https://github.com/tomasz-tomczyk/crit/actions/workflows/test.yml/badge.svg)](https://github.com/tomasz-tomczyk/crit/actions/workflows/test.yml)
 [![codecov](https://codecov.io/gh/tomasz-tomczyk/crit/graph/badge.svg)](https://codecov.io/gh/tomasz-tomczyk/crit)

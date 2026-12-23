@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -15,9 +17,11 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/browser"
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/team"
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/internal/team/inbox"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 )
 
 func runTeamInbox(args []string) { clicmd.Exit(teamInbox(args)) }
@@ -46,12 +50,22 @@ func teamInbox(args []string) error {
 	}
 	defer listener.Close()
 	actual := listener.Addr().(*net.TCPAddr).Port
+	var random [32]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	token := base64.RawURLEncoding.EncodeToString(random[:])
+	unregister, err := (adapter.LocalStore{Home: home}).RegisterInbox(actual)
+	if err != nil {
+		return err
+	}
+	defer unregister()
 	queue := team.Queue{
 		Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(),
 		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities,
 	}
 	server := &http.Server{
-		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications),
+		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token),
 		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 2 * time.Minute,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -62,7 +76,7 @@ func teamInbox(args []string) error {
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	url := "http://" + listener.Addr().String() + "/"
+	url := "http://" + listener.Addr().String() + "/#key=" + token
 	fmt.Println(url)
 	if *open {
 		go browser.OpenBrowserWithCommand(url, "")
@@ -77,7 +91,7 @@ func runTeam(args []string) { clicmd.Exit(teamCommand(args)) }
 
 func teamCommand(args []string) error {
 	if len(args) == 0 {
-		return errors.New("use crit-team team list, open, guide or result")
+		return errors.New("use crit-team team list, open, guide, result or cleanup")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -99,6 +113,8 @@ func teamCommand(args []string) error {
 		return teamResult(ctx, home, args[1:])
 	case "guide":
 		return teamGuide(ctx, home, args[1:])
+	case "cleanup":
+		return teamCleanup(home, args[1:])
 	default:
 		return errors.New("unknown team command")
 	}
@@ -171,31 +187,42 @@ func teamGuide(ctx context.Context, home string, args []string) error {
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	cards, err := (adapter.LocalStore{Home: home}).Live(ctx)
+	entry, found := daemon.FindAliveSession(*key)
+	if !found {
+		return errors.New("session is unavailable")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, entry.ConnURL()+"/api/team/guide", nil)
 	if err != nil {
 		return err
 	}
-	for _, card := range cards {
-		if card.ID != *key {
-			continue
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, card.URL+"/api/team/guide", nil)
-		if err != nil {
-			return err
-		}
-		client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		defer client.CloseIdleConnections()
-		resp, err := client.Do(req)
-		if err != nil {
-			return err
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("could not create guide: %s", resp.Status)
-		}
-		fmt.Println(card.URL + "/#story")
-		return nil
+	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	resp, err := teamaccess.Client(client, entry.CWD, entry.Port).Do(req)
+	if err != nil {
+		return err
 	}
-	return errors.New("session is unavailable")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("could not create guide: %s", resp.Status)
+	}
+	fmt.Println(entry.ReviewBrowserURL("/#story"))
+	return nil
+}
+
+func teamCleanup(home string, args []string) error {
+	flags := flag.NewFlagSet("team cleanup", flag.ContinueOnError)
+	days := flags.Int("days", 30, "keep Team receipts and snapshots for this many days")
+	force := flags.Bool("force", false, "delete expired files")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 || *days < 1 || *days > 3650 {
+		return errors.New("use crit-team team cleanup [--days DAYS] [--force]")
+	}
+	result, err := (adapter.LocalStore{Home: home}).Prune(time.Now().AddDate(0, 0, -*days), *force)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(result)
 }

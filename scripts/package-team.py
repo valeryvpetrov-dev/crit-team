@@ -45,6 +45,7 @@ def add_notices(archive, group, name, folder):
 def npm_packages():
     root = ROOT / "node_modules"
     manifest = json.loads((ROOT / "package.json").read_text())
+    locked = json.loads((ROOT / "package-lock.json").read_text())["packages"]
     todo = [(ROOT, name) for name in manifest["dependencies"]]
     todo.extend((ROOT, name) for name in ("shiki", "@shikijs/themes"))
     visited = set()
@@ -62,6 +63,9 @@ def npm_packages():
             continue
         visited.add(folder)
         data = json.loads((folder / "package.json").read_text())
+        locked_path = folder.relative_to(ROOT).as_posix()
+        if locked.get(locked_path, {}).get("version") != data["version"]:
+            raise SystemExit(f"Dependency {name} differs from package-lock.json. Run npm ci --ignore-scripts.")
         yield f"{name}@{data['version']}", folder.relative_to(root)
         todo.extend((folder, dependency) for dependency in data.get("dependencies", {}))
 

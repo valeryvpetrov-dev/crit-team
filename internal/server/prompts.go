@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tomasz-tomczyk/crit/internal/comment"
 	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/hooks"
 	"github.com/tomasz-tomczyk/crit/internal/prompt"
 	"github.com/tomasz-tomczyk/crit/internal/session"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 func (s *Server) loadPromptConfig() (global, project map[string]string, trust prompt.TrustState) {
@@ -43,8 +45,8 @@ func (s *Server) checkFinishPrompts(sess *Session) []prompt.Problem {
 // cannot, it writes the error response and returns ok=false: 403 if project
 // prompts became untrusted, or 422 with the prompt problem so the review
 // stays open.
-func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, approved bool, stats map[string]any) (prompt.FinishResult, bool) {
-	ctx := s.buildPromptContext(sess, approved, stats)
+func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, approved bool, stats map[string]any, snapshot *session.CritJSON) (prompt.FinishResult, bool) {
+	ctx := s.buildPromptContextFor(sess, approved, stats, snapshot)
 	// Recheck the trust hash after flushing the review in case a project
 	// prompt changed while the request was waiting for the write.
 	globalPrompts, projectPrompts, trust := s.loadPromptConfig()
@@ -61,18 +63,19 @@ func (s *Server) renderFinishPrompt(w http.ResponseWriter, sess *Session, approv
 }
 
 func (s *Server) buildPromptContext(sess *Session, approved bool, stats map[string]any) prompt.Context {
+	return s.buildPromptContextFor(sess, approved, stats, nil)
+}
+
+func (s *Server) buildPromptContextFor(sess *Session, approved bool, stats map[string]any, snapshot *session.CritJSON) prompt.Context {
 	reviewPath := sess.CritJSONPath()
 	quoted := shellQuoteArg(reviewPath)
 	ctx := prompt.Context{
 		ReviewPath:          reviewPath,
-		CommentsCmd:         "crit comments --json " + quoted,
-		CommentsAllCmd:      "crit comments --json --all " + quoted,
+		CommentsCmd:         userdirs.ProgramName() + " comments --json " + quoted,
+		CommentsAllCmd:      userdirs.ProgramName() + " comments --json --all " + quoted,
 		NextRoundCmd:        session.NextRoundCommand(sess),
 		SessionKey:          sess.SessionKey,
 		Mode:                finishPromptMode(sess),
-		UnresolvedCount:     sess.UnresolvedCommentCount(),
-		TotalCount:          sess.TotalCommentCount(),
-		FilesWithComments:   filesWithUnresolvedComments(sess),
 		Approved:            approved,
 		InternalSessionMode: sess.Mode,
 		PlanHook:            sess.PlanHook(),
@@ -80,17 +83,37 @@ func (s *Server) buildPromptContext(sess *Session, approved bool, stats map[stri
 	if sess.Mode == "plan" && sess.PlanDir != "" {
 		ctx.PlanSlug = filepath.Base(sess.PlanDir)
 	}
-	unresolved := listUnresolvedComments(sess)
+	var unresolved, all []comment.ListedComment
+	if snapshot != nil {
+		unresolved = comment.ListCommentsFromCritJSON(*snapshot, true)
+		all = comment.ListCommentsFromCritJSON(*snapshot, false)
+		ctx.UnresolvedCount = len(unresolved)
+		ctx.TotalCount = len(all)
+		seen := map[string]bool{}
+		for _, entry := range unresolved {
+			if entry.Path != nil && !seen[*entry.Path] {
+				ctx.FilesWithComments = append(ctx.FilesWithComments, *entry.Path)
+				seen[*entry.Path] = true
+			}
+		}
+	} else {
+		ctx.UnresolvedCount = sess.UnresolvedCommentCount()
+		ctx.TotalCount = sess.TotalCommentCount()
+		ctx.FilesWithComments = filesWithUnresolvedComments(sess)
+		unresolved = listUnresolvedComments(sess)
+		all = listAllComments(sess)
+	}
 	if len(unresolved) > 0 {
 		if b, err := json.Marshal(unresolved); err == nil {
 			ctx.CommentsUnresolvedJSON = string(b)
 		}
 	}
-	if all := listAllComments(sess); len(all) > 0 {
+	if len(all) > 0 {
 		if b, err := json.Marshal(all); err == nil {
 			ctx.CommentsJSON = string(b)
 		}
 	}
+
 	ctx.SessionStats = promptStats(stats)
 	return ctx
 }

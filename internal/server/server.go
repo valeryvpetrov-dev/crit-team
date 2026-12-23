@@ -31,6 +31,8 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/share"
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 	"rsc.io/qr"
@@ -60,6 +62,7 @@ type Server struct {
 	session             atomic.Pointer[Session]
 	teamFinishMu        sync.Mutex
 	teamGuideMu         sync.Mutex
+	teamAccess          teamaccess.Key
 	mux                 *http.ServeMux
 	assets              fs.FS
 	shareURL            string
@@ -289,7 +292,7 @@ func (s *Server) checkHost(r *http.Request) bool {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !s.checkHost(r) {
+	if !s.checkHost(r) && !(s.teamAccess != "" && config.RequestHost(r.Host) == s.teamAccess.Host()) {
 		http.Error(w, s.hostForbiddenMessage(r), http.StatusForbidden)
 		return
 	}
@@ -300,6 +303,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Crit UI on this port — allow. DNS-rebinding is handled by checkHost.
 	if !checkSecFetchSite(r) {
 		http.Error(w, secFetchSiteForbiddenMessage(r), http.StatusForbidden)
+		return
+	}
+	if !s.teamAccess.Allow(w, r) {
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -2563,6 +2569,10 @@ func (s *Server) handleReviewCommentUpdate(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleRoundComplete(w http.ResponseWriter, r *http.Request) {
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+		defer s.teamFinishMu.Unlock()
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -2600,6 +2610,10 @@ func rangeHeadMovedMessage(mv session.RangeHeadMove) string {
 // Body is a JSON Focus payload. Rejects full-stack scope without DefaultSHA
 // with HTTP 400. SetFocus emits SSE focus-changed on success.
 func (s *Server) handleFocus(w http.ResponseWriter, r *http.Request) {
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+		defer s.teamFinishMu.Unlock()
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -2649,20 +2663,32 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	newComments := sess.NewCommentCount()
 	unresolvedComments := sess.UnresolvedCommentCount()
 	stats := s.buildSessionStats(sess)
-
-	approved := unresolvedComments == 0 && !feedbackInChat
+	var savedSnapshot *session.CritJSON
+	var card team.Card
 	comments := []comment.ListedComment{}
-	if unresolvedComments > 0 {
+	if userdirs.IsTeam() {
+		info, snapshot := sess.TeamFinishSnapshot()
+		card = s.teamCardFor(info)
+		savedSnapshot = &snapshot
+		for _, item := range comment.ListCommentsFromCritJSON(snapshot, true) {
+			comments = append(comments, item)
+		}
+		unresolvedComments = len(comments)
+		newComments = 0
+		for _, item := range comment.ListCommentsFromCritJSON(snapshot, false) {
+			if !item.CarriedForward {
+				newComments++
+			}
+		}
+	} else if unresolvedComments > 0 {
 		comments = listUnresolvedComments(sess)
 	}
-	finish, ok := s.renderFinishPrompt(w, sess, approved, stats)
+	approved := unresolvedComments == 0 && !feedbackInChat
+	finish, ok := s.renderFinishPrompt(w, sess, approved, stats, savedSnapshot)
 	if !ok {
 		return
 	}
 	nextCommand := session.NextRoundCommand(sess)
-	if !approved {
-		sess.SetWaitingForAgent(true)
-	}
 
 	// Auto-close-after-approve delay travels with the finish payload so the
 	// browser does not need a second /api/config round-trip after approval.
@@ -2686,8 +2712,12 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		finishResp["feedback_source"] = "chat"
 	}
 	if userdirs.IsTeam() {
-		card, created, err := s.finishTeamReview(finishResp)
+		card, created, err := s.finishTeamReview(card, *savedSnapshot, finishResp)
 		if err != nil {
+			if errors.Is(err, adapter.ErrFinishRange) {
+				http.Error(w, err.Error(), http.StatusConflict)
+				return
+			}
 			fmt.Fprintln(os.Stderr, "Crit Team could not save Finish:", err)
 			http.Error(w, "Could not save this review result", http.StatusInternalServerError)
 			return
@@ -2703,6 +2733,9 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 			verdict = "discussed"
 		}
 		s.notifyTeam(team.Event{Kind: "review.finished", Verdict: verdict, Card: card})
+	}
+	if !approved {
+		sess.SetWaitingForAgent(true)
 	}
 	// Run the configured command hook (if any) for this finish state. Hooks run
 	// synchronously after the review file is persisted so scripts can read
@@ -2781,7 +2814,7 @@ func listComments(sess *Session, unresolvedOnly bool) []comment.ListedComment {
 }
 
 func buildCommentsListCommand(sess *Session) string {
-	return "crit comments --json " + shellQuoteArg(sess.CritJSONPath())
+	return userdirs.ProgramName() + " comments --json " + shellQuoteArg(sess.CritJSONPath())
 }
 
 // APIVersion is the HTTP API protocol version returned by GET /api/health as
@@ -2876,6 +2909,9 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 	ch := sess.Subscribe()
 	defer sess.Unsubscribe(ch)
 
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+	}
 	if !sess.IsAwaitingFirstReview() {
 		// A --range review whose head is HEAD (or a branch) shows the commit
 		// the agent is at now, not the one it was at when the daemon started.
@@ -2886,6 +2922,10 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 		}
 		// Agent finished changes — signal round-complete so browser refreshes
 		sess.SignalRoundComplete()
+	}
+
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Unlock()
 	}
 
 	for {

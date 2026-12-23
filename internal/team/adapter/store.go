@@ -19,8 +19,11 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
+
+var ErrFinishRange = errors.New("this round already has a Finish for another range")
 
 type LocalStore struct {
 	Home string
@@ -46,7 +49,7 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 		if err != nil {
 			continue
 		}
-		resp, err := client.Do(req)
+		resp, err := teamaccess.Client(client, entry.CWD, entry.Port).Do(req)
 		if err != nil {
 			continue
 		}
@@ -56,7 +59,7 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 		if err != nil || resp.StatusCode != http.StatusOK || card.ID != live.Key || card.Generation != entry.StartedAt {
 			continue
 		}
-		card.URL = base
+		card.URL = teamaccess.Find(s.Home, entry.CWD).BrowserURL(base, "")
 		receipt, err := s.Read(card.ID, card.Generation, card.Round)
 		if err == nil && receipt.Base == card.Base && receipt.Head == card.Head {
 			card.State = "finished"
@@ -83,8 +86,13 @@ func (s LocalStore) Save(receipt team.Completion) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if prior, err := readCompletion(path); err == nil && prior.Base == receipt.Base && prior.Head == receipt.Head {
+	if prior, err := readCompletion(path); err == nil {
+		if prior.Base != receipt.Base || prior.Head != receipt.Head {
+			return false, ErrFinishRange
+		}
 		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err

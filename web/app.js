@@ -1322,6 +1322,7 @@
     let sessionRes = initialResponses[0];
     const configRes = initialResponses[1];
     if (configRes.team_enabled && window.crit.team) {
+      document.body.classList.add("crit-team-enabled");
       window.addEventListener('crit-team-error', event => showMiniToast(event.detail));
       await window.crit.team.init();
       const chat = document.getElementById('teamChatButton');
@@ -6594,6 +6595,16 @@
       const res = await fetch('/api/comments');
       if (res.ok) {
         reviewComments = await res.json();
+        document.querySelectorAll('[data-team-thread]').forEach(card => {
+          const comment = reviewComments.find(item => item.id === card.dataset.teamThread);
+          const control = card.querySelector('.resolve-btn');
+          if (!comment || !control) return;
+          const label = comment.resolved ? 'Unresolve' : 'Resolve';
+          control.classList.toggle('resolve-btn--active', comment.resolved);
+          control.title = label;
+          control.setAttribute('aria-label', label + ' thread');
+          control.innerHTML = (comment.resolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + label + '</span>';
+        });
       }
     } catch (err) {
       console.error('Error refreshing review comments:', err);
@@ -7255,7 +7266,9 @@
       e.stopPropagation();
       if (resolveBtn.disabled) return;
       resolveBtn.disabled = true;
-      toggleResolveStatus(comment.id, scope, resolveAction, filePath || null)
+      const current = isGeneral && reviewComments.find(item => item.id === comment.id);
+      const action = current ? (current.resolved ? 'unresolve' : 'resolve') : resolveAction;
+      toggleResolveStatus(comment.id, scope, action, filePath || null)
         .finally(function() { resolveBtn.disabled = false; });
     });
     parts.actions.appendChild(resolveBtn);
@@ -11887,7 +11900,9 @@
         if (original) {
           const heading = document.createElement('h3');
           heading.textContent = 'Discussion';
-          view.append(heading, createPanelCommentCard(original, ''));
+          const thread = createPanelCommentCard(original, '');
+          thread.dataset.teamThread = original.id;
+          view.append(heading, thread);
         }
       }
     }

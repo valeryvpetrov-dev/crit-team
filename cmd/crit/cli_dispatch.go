@@ -216,15 +216,6 @@ Options:
 Any other option is passed through to the review, so flags like --no-open work.
 Reviews stored elsewhere are not listed: reopen a plan with
 crit plan --name <slug>, and an --output review with crit --session <id>.`},
-	{name: "inbox", handler: runTeamInbox, help: `Usage: crit inbox [--port PORT] [--open]
-
-List and open local reviews and configured review assignments.`},
-	{name: "team", handler: runTeam, help: `Usage: crit team list
-       crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
-       crit team guide --session ID
-       crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
-
-List review cards, open a pinned Git range, generate its guide, or read a saved Finish result.`},
 	{name: "stats", handler: runStats, help: `Usage: crit stats [--json]
 
 Show lifetime review statistics.`},
@@ -251,6 +242,23 @@ Run the internal plan hook.`, hidden: true},
 	{name: "_serve", handler: runServe, help: `Usage: crit _serve [options]
 
 Run the internal foreground review server.`, hidden: true},
+}
+
+func init() {
+	if userdirs.IsTeam() {
+		commandRegistry = append(commandRegistry, []commandDescriptor{
+			{name: "inbox", handler: runTeamInbox, help: `Usage: crit inbox [--port PORT] [--open]
+
+List and open local reviews and configured review assignments.`},
+			{name: "team", handler: runTeam, help: `Usage: crit team list
+       crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
+       crit team guide --session ID
+       crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
+       crit team cleanup [--days DAYS] [--force]
+
+List review cards, open a pinned Git range, generate its guide, or read a saved Finish result.`},
+		}...)
+	}
 }
 
 func dispatchCLI(args []string) (bool, error) {
@@ -430,6 +438,9 @@ Configuration:
 
 Learn more: https://crit.md
 `, strings.Join(visibleCommandNames(), ", "), strings.Join(availableIntegrations(), ", "))
+	if userdirs.IsTeam() {
+		fmt.Fprintln(os.Stderr, "\nCrit Team: crit-team inbox · crit-team help team")
+	}
 }
 
 func visibleCommandNames() []string {

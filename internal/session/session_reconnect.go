@@ -26,18 +26,18 @@ var (
 // session. Works from any cwd; use for file, git, live, and preview modes.
 func ReconnectCommand(sessionKey string) string {
 	if sessionKey == "" {
-		return "crit"
+		return userdirs.ProgramName()
 	}
-	return "crit --session " + sessionKey
+	return userdirs.ProgramName() + " --session " + sessionKey
 }
 
 // PlanReconnectCommand returns the CLI command to submit a revised plan and
 // start the next review round. Plan content must be piped or passed as a file.
 func PlanReconnectCommand(slug string) string {
 	if slug == "" {
-		return "crit plan"
+		return userdirs.ProgramName() + " plan"
 	}
-	return "crit plan --name " + slug
+	return userdirs.ProgramName() + " plan --name " + slug
 }
 
 // NextRoundCommand returns the command agents should run after addressing feedback.
@@ -52,7 +52,7 @@ func NextRoundCommand(sess *Session) string {
 		}
 	}
 	if sess == nil {
-		return "crit"
+		return userdirs.ProgramName()
 	}
 	return ReconnectCommand(sess.SessionKey)
 }

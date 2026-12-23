@@ -27,6 +27,8 @@ func TestTeamPluginProcess(t *testing.T) {
 		time.Sleep(10 * time.Second)
 	case "version":
 		version++
+	case "id":
+		request.ID = "different-request"
 	case "large":
 		fmt.Print(strings.Repeat("x", maxMessage+1))
 		os.Exit(0)
@@ -49,6 +51,7 @@ func TestTeamPluginProtocol(t *testing.T) {
 	}{
 		{"ok", ""},
 		{"version", "version or request ID"},
+		{"id", "version or request ID"},
 		{"timeout", "context deadline exceeded"},
 		{"large", "exceeded 8 MiB"},
 	} {

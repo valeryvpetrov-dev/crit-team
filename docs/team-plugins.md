@@ -66,4 +66,6 @@ For an error, return `{"version":1,"id":"example","error":{"code":"revision_chan
 
 Plugins run with your user permissions. Install plugins you trust and pass credentials through the project's existing connector or explicitly selected environment variables. User configuration chooses the executable, arguments and additional environment variable names. Review contents cannot configure a plugin.
 
+Crit Team keeps a private snapshot of each range or document opened from a source. Saved Finish results can include comments and replies. The agent can use them to resume a round or carry discussions to a later delta. Run `crit-team team cleanup --days 30` to preview expired files. Add `--force` to remove them. Reviews with a live daemon are kept.
+
 Keep project-specific adapters and any state, credentials or fixtures containing real review data outside the repository you distribute.

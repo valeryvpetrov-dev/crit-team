@@ -56,7 +56,7 @@ func RunReview(args []string) error {
 				fmt.Fprintf(os.Stderr, "Connected to crit daemon at %s (session %s)\n", entry.BaseURL(), key)
 			}
 			if !sc.NoOpen && !daemon.DaemonHasBrowser(entry) {
-				go browser.OpenBrowserWithCommand(entry.BaseURL(), sc.OpenCmd)
+				go browser.OpenBrowserWithCommand(entry.ReviewBrowserURL(""), sc.OpenCmd)
 			}
 		} else {
 			entry, err = reconnectDeadSession(key, staleEntry, sc.NoOpen, sc.Quiet)
@@ -78,7 +78,7 @@ func RunReview(args []string) error {
 				fmt.Fprintf(os.Stderr, "Connected to crit daemon at %s (session %s)\n", entry.BaseURL(), key)
 			}
 			if !sc.NoOpen && !daemon.DaemonHasBrowser(entry) {
-				go browser.OpenBrowserWithCommand(entry.BaseURL(), sc.OpenCmd)
+				go browser.OpenBrowserWithCommand(entry.ReviewBrowserURL(""), sc.OpenCmd)
 			}
 		} else {
 			if len(sc.Files) == 0 && sc.Focus == nil && sc.PlanDir == "" && PreflightCheckFn != nil {

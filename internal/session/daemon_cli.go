@@ -31,7 +31,7 @@ func connectOrStartDaemon(key string, args []string, noOpen bool, openCmd string
 			fmt.Fprintf(os.Stderr, "Connected to crit daemon at %s (session %s)\n", entry.BaseURL(), key)
 		}
 		if !noOpen && !daemon.DaemonHasBrowser(entry) {
-			go browser.OpenBrowserWithCommand(entry.BaseURL(), openCmd)
+			go browser.OpenBrowserWithCommand(entry.ReviewBrowserURL(""), openCmd)
 		}
 		return entry, false, nil
 	}

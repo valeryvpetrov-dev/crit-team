@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"log"
 	"net/http"
 	"os"
@@ -116,6 +117,15 @@ func (e SessionEntry) DisplayHost() string {
 // BaseURL returns the user-facing HTTP base URL (browser, stderr).
 func (e SessionEntry) BaseURL() string {
 	return AdvertisedURL(e.PublicURL, e.Host, e.Port, "")
+}
+
+// ReviewBrowserURL opens a managed Team review with its browser handoff.
+func (e SessionEntry) ReviewBrowserURL(fragment string) string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return e.BaseURL() + fragment
+	}
+	return teamaccess.Find(home, e.CWD).BrowserURL(e.BaseURL(), fragment)
 }
 
 // AdvertisedURL builds the URL shown to users and opened in the browser.
@@ -1114,7 +1124,7 @@ const (
 // unlike a signal, reaches a Windows daemon in another console.
 func RequestShutdown(s SessionEntry) ShutdownResult {
 	url := s.ConnURL() + "/api/shutdown?pid=" + strconv.Itoa(s.PID)
-	resp, err := shutdownClient.Post(url, "application/json", nil)
+	resp, err := teamaccess.Client(shutdownClient, s.CWD, s.Port).Post(url, "application/json", nil)
 	if err != nil {
 		return ShutdownUnavailable
 	}

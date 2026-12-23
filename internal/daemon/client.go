@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,7 +27,7 @@ func (e *daemonInitializationError) Error() string {
 // When quiet is true, the optional session summary on stderr is omitted; the
 // approved line and finish prompt are always printed (agent contract).
 func RunReviewClient(entry SessionEntry, sessionKey string, quiet bool) (approved bool) {
-	client := &http.Client{Timeout: 24 * time.Hour}
+	client := teamaccess.Client(&http.Client{Timeout: 24 * time.Hour}, entry.CWD, entry.Port)
 
 	statusCode, body, err := waitForDaemonReady(client, entry.Host, entry.Port, sessionKey, entry.StartedAt)
 	if err != nil {
@@ -82,7 +83,7 @@ func RunReviewClient(entry SessionEntry, sessionKey string, quiet bool) (approve
 // tells the daemon how the agent starts the next round, so the prompt says that
 // instead of `crit plan --name`.
 func RunReviewClientRaw(entry SessionEntry, sessionKey, planHook string) (approved bool, prompt string) {
-	client := &http.Client{Timeout: 24 * time.Hour}
+	client := teamaccess.Client(&http.Client{Timeout: 24 * time.Hour}, entry.CWD, entry.Port)
 
 	statusCode, body, err := waitForDaemonReady(client, entry.Host, entry.Port, sessionKey, entry.StartedAt)
 	if err != nil {

@@ -3399,6 +3399,11 @@ func (s *Session) GetSessionInfo() SessionInfo {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	return s.sessionInfoLocked()
+}
+
+func (s *Session) sessionInfoLocked() SessionInfo {
+
 	reviewComments := make([]Comment, 0, len(s.reviewComments))
 	focusKey := focusKeyFor(s.Focus)
 	for _, c := range s.reviewComments {

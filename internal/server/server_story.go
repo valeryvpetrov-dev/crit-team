@@ -7,6 +7,7 @@ import (
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // handleStory serves GET/POST/DELETE /api/story (spec §6, §7.1, §9 Phase 5).
@@ -14,6 +15,10 @@ import (
 // persist via SyncWriteFiles, and broadcast an SSE story-updated event so the
 // renderer live-updates without a manual refetch.
 func (s *Server) handleStory(w http.ResponseWriter, r *http.Request) {
+	if userdirs.IsTeam() && r.Method != http.MethodGet {
+		s.teamGuideMu.Lock()
+		defer s.teamGuideMu.Unlock()
+	}
 	switch r.Method {
 	case http.MethodGet:
 		s.handleStoryGet(w, r)

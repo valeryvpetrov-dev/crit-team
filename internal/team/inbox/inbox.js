@@ -11,6 +11,13 @@ let seen;
 let loading = false;
 let audio;
 
+const key = new URLSearchParams(location.hash.slice(1)).get('key');
+if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
+  sessionStorage.setItem('crit-team-inbox-key', key);
+  history.replaceState(null, '', location.pathname + location.search);
+}
+const authorization = 'Bearer ' + (sessionStorage.getItem('crit-team-inbox-key') || '');
+
 function element(tag, text, className) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -21,7 +28,7 @@ function element(tag, text, className) {
 function safeLocal(value) {
   try {
     const url = new URL(value);
-    if (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    if (url.protocol === 'http:' && (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || /^review-[a-f0-9]{24}\.localhost$/.test(url.hostname))
         && !url.username && !url.password) return url.href;
   } catch {
     // Invalid links are omitted.
@@ -47,7 +54,7 @@ async function open(card, scope, trigger) {
   try {
     const response = await fetch('/api/open', {
       method: 'POST',
-      headers: {'Content-Type': 'application/json'},
+      headers: {'Content-Type': 'application/json', Authorization: authorization},
       body: JSON.stringify({plugin: card.plugin, id: card.id, head: card.head, scope}),
     });
     if (!response.ok) throw new Error((await response.text()).trim());
@@ -136,9 +143,10 @@ async function reload() {
   if (loading) return;
   loading = true;
   window.clearTimeout(timer);
-  refresh.disabled = true;
+  refresh.setAttribute('aria-disabled', 'true');
   try {
-    const response = await fetch('/api/reviews');
+    const response = await fetch('/api/reviews', {headers: {Authorization: authorization}});
+    if (response.status === 401) throw new Error('Open the private Inbox URL printed in your terminal.');
     if (!response.ok) throw new Error('Could not load reviews.');
     const data = await response.json();
     interval = data.refresh * 1000;
@@ -148,7 +156,7 @@ async function reload() {
   } catch (error) {
     status.textContent = error.message || 'Could not load reviews.';
   } finally {
-    refresh.disabled = false;
+    refresh.removeAttribute('aria-disabled');
     loading = false;
     timer = window.setTimeout(reload, interval);
   }
