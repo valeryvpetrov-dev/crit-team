@@ -44,7 +44,7 @@ class Catalog(unittest.TestCase):
 
     def test_discovery_and_conflicts(self):
         self.config.parent.mkdir(parents=True)
-        self.config.write_text('{"reactions":{},"inbox_port":49100}')
+        self.config.write_text('{"reactions":{},"inbox_port":49100,"plugins":null,"sources":null}')
         custom = self.catalog / "my-guide"
         shutil.copytree(self.catalog / "file-guide", custom)
         (custom / "plugin.py").write_text('raise RuntimeError("only on invocation")')
@@ -75,8 +75,12 @@ class Catalog(unittest.TestCase):
         (docs / ".hidden.md").write_text("ok")
         (docs / "binary.txt").write_bytes(b"\xff")
         (docs / "link.txt").symlink_to(doc)
-        for _ in range(2):
-            self.manage("enable", "documents", docs)
+        self.manage("enable", "documents", docs)
+        config = self.settings()
+        config["plugins"]["documents"].update(timeout_seconds=19, environment=["DEMO_FLAG"])
+        self.config.write_text(json.dumps(config))
+        self.manage("enable", "documents", docs)
+        self.assertEqual(self.settings()["plugins"]["documents"], config["plugins"]["documents"])
         self.assertEqual(self.settings()["sources"], ["documents"])
         shutil.rmtree(self.catalog)
         item, = self.call("documents", "reviews.list", {})
@@ -102,6 +106,10 @@ class Catalog(unittest.TestCase):
         state = self.config.parent / "catalog/finish-board/data"
         self.assertEqual(len(list(state.glob("*.json"))), 2)
         self.assertEqual((state / "decisions.md").read_text().count("approved"), 1)
+        for generation, number in [("two", 1), ("one", 2)]:
+            event["card"].update(generation=generation, round=number)
+            self.call("finish-board", "events.notify", event)
+        self.assertEqual((state / "decisions.md").read_text().count("approved"), 3)
         self.manage("disable", "finish-board")
         self.assertNotIn("notifier", self.settings())
         self.assertTrue((state / "decisions.md").exists())
@@ -113,8 +121,9 @@ class Catalog(unittest.TestCase):
         subprocess.check_call(["git", "-C", repo, "remote", "add", "origin", origin], env=self.env)
         fake = self.home / "glab"
         fake.write_text("""#!/usr/bin/env python3
-import sys, json
+import sys, json, os
 from pathlib import Path
+assert os.environ["XDG_CONFIG_HOME"] == str(Path.home() / "test config")
 assert sys.argv[1:4] == ['api', '--hostname', 'gitlab.example.org'] and len(sys.argv) == 5
 print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]))
 """)
@@ -127,24 +136,45 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         path = "projects/42/merge_requests"
         api = {
             "user": {"id": 1},
-            "projects/42": {"id": 42, "ssh_url_to_repo": origin, "http_url_to_repo": "", "path_with_namespace": "demo/library"},
+            "projects/42": {"id": 42, "default_branch": "main", "ssh_url_to_repo": origin, "http_url_to_repo": "", "path_with_namespace": "demo/library"},
             path + "?state=opened&scope=all&reviewer_id=1&per_page=100&page=1": [
                 parent, child, dict(child, draft=True), dict(child, reviewers=[]), dict(child, author={"id": 1})],
             path + "/1": dict(parent, diff_refs={"base_sha": "a"*40, "head_sha": "b"*40}),
             path + "/2": dict(child, diff_refs={"base_sha": "b"*40, "head_sha": "c"*40}),
             path + "/2/discussions?per_page=100&page=1": [
-                {"notes": [{"id": 8, "body": "Check hours", "author": {"username": "reviewer"}}]}],
+                {"notes": [{"id": 8, "position": {"head_sha": "d"*40, "base_sha": "b"*40, "new_line": 6, "new_path": "hours.md"}, "body": "Check hours", "author": {"username": "reviewer"}}]}],
         }
         fixture = self.home / "api.json"
         fixture.write_text(json.dumps(api))
         self.manage("enable", "gitlab", "gitlab.example.org", "42", repo)
+        self.assertTrue(self.settings()["plugins"]["gitlab"]["include_scope"])
+        self.assertIn("XDG_CONFIG_HOME", self.settings()["plugins"]["gitlab"]["environment"])
         first, second = self.call("gitlab", "reviews.list", {})
+        if os.environ.get("CRIT_TEAM_BINARY"):
+            cli = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()
+            result = json.loads(subprocess.check_output([cli, "team", "list"], env=self.env, cwd=repo))
+            self.assertEqual({card["id"] for card in result["reviews"]}, {first["id"], second["id"]})
         self.assertFalse(first["has_stack"])
         self.assertTrue(second["has_stack"])
+        second["scope"] = "stack"
         target = self.call("gitlab", "reviews.open", second)
         self.assertEqual((target["base"], target["full_base"]), ("b"*40, "a"*40))
         self.assertEqual(target["discussions"][0]["messages"][0]["body"], "Check hours")
         self.call("gitlab", "reviews.open", dict(second, head="d"*40), "revision_changed")
+        self.assertEqual(target["discussions"][0]["line"], 0)
+        api[path + "/1"]["sha"] = "e"*40
+        fixture.write_text(json.dumps(api))
+        self.call("gitlab", "reviews.open", second, "revision_changed")
+        layer = dict(second, scope="layer")
+        self.assertEqual(self.call("gitlab", "reviews.open", layer)["base"], "b"*40)
+        parent["target_branch"] = "not-assigned"
+        fixture.write_text(json.dumps(api))
+        self.assertFalse(self.call("gitlab", "reviews.list", {})[1]["has_stack"])
+        self.assertNotIn("full_base", self.call("gitlab", "reviews.open", second))
+        api[path + "/2"]["diff_refs"]["head_sha"] = "f"*40
+        fixture.write_text(json.dumps(api))
+        self.call("gitlab", "reviews.open", layer, "revision_changed")
+        api[path + "/2"]["diff_refs"]["head_sha"] = "c"*40
         api[path + "/2"]["reviewers"] = []
         fixture.write_text(json.dumps(api))
         self.call("gitlab", "reviews.open", second, "revision_changed")

@@ -138,8 +138,9 @@ type Reopening interface {
 }
 
 type Source struct {
-	Name   string
-	Plugin Plugin
+	IncludeScope bool
+	Name         string
+	Plugin       Plugin
 }
 
 type Queue struct {
@@ -255,10 +256,11 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			continue
 		}
 		var target Target
-		if err := source.Plugin.Call(ctx, OpenReview, struct {
-			ID   string `json:"id"`
-			Head string `json:"head"`
-		}{id, head}, &target); err != nil {
+		request := map[string]string{"id": id, "head": head}
+		if source.IncludeScope {
+			request["scope"] = scope
+		}
+		if err := source.Plugin.Call(ctx, OpenReview, request, &target); err != nil {
 			return "", err
 		}
 		if target.Head != head || (target.Document == "" && !ValidCommit(target.Base)) ||

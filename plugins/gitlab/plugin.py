@@ -1,4 +1,5 @@
 """Read assigned MRs with glab. Only open commits available in the selected clone."""
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import re
@@ -12,18 +13,20 @@ class Project:
         self.state, self.host, self.project, self.repo = state, host, int(project), repo
         self.endpoint = f"projects/{self.project}"
         self.prefix = hashlib.sha256(f"{host}/{project}".encode()).hexdigest()[:24]
-        info = self.get(self.endpoint)
         origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=repo,
                                          text=True, timeout=3).strip()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            info, user = pool.map(self.get, [self.endpoint, "user"])
         if info["id"] != self.project or origin not in (info["ssh_url_to_repo"], info["http_url_to_repo"]):
             raise PluginError("project_mismatch")
         self.label = info["path_with_namespace"]
-        self.uid = self.get("user")["id"]
+        self.uid = user["id"]
+        self.root = info.get("default_branch")
 
     def get(self, endpoint):
         try:
             return json.loads(subprocess.check_output(
-                ["glab", "api", "--hostname", self.host, endpoint], cwd=self.state, timeout=8))
+                ["glab", "api", "--hostname", self.host, endpoint], cwd=self.state, timeout=5))
         except (OSError, ValueError, subprocess.SubprocessError):
             raise PluginError("check_glab")
 
@@ -49,16 +52,16 @@ class Project:
         parents = []
         seen = {row["iid"]}
         while row["source_project_id"] == self.project:
+            if row["target_branch"] == self.root:
+                return parents
             matches = [item for item in rows if item["source_project_id"] == self.project
                        and item["source_branch"] == row["target_branch"]]
-            if not matches:
-                break
             if len(matches) != 1 or matches[0]["iid"] in seen:
                 return []
             row = matches[0]
             seen.add(row["iid"])
             parents.append(row)
-        return parents
+        return []
 
     def revision(self, iid, head):
         row = self.get(f"{self.endpoint}/merge_requests/{iid}")
@@ -77,6 +80,9 @@ class Project:
                 continue
             first = notes[0]
             pos = first.get("position") or {}
+            if (pos.get("head_sha") != row["sha"]
+                    or pos.get("base_sha") != row["diff_refs"]["base_sha"]):
+                pos = {}
             result.append({
                 "path": pos.get("new_path") or pos.get("old_path") or "",
                 "line": pos.get("new_line") or pos.get("old_line") or 0,
@@ -104,6 +110,8 @@ def open_review(data, state, *args):
     row, base = project.revision(int(match[1]), data["head"])
     target = {"repository": project.repo, "base": base, "head": data["head"],
               "project": project.label, "title": row["title"], "discussions": project.discussions(row)}
+    if data.get("scope") == "layer":
+        return target
     parents = project.stack(row, project.reviews())
     if parents:
         current = base

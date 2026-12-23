@@ -131,6 +131,7 @@ try {
     plugins:{sample:{program:process.execPath, args:[provider, sourceCard], operations:['reviews.list','reviews.open']}},
   }));
   await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Saturday.\n');
+  await exec('python3', ['-I', resolve('plugins/manage.py'), 'enable', 'finish-board'], {env});
   const inbox = start(['inbox', '--port', '0']);
   const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
   const inboxLocation = new URL(inboxLink);
@@ -169,6 +170,13 @@ try {
   await readFile(env.CRIT_TEAM_TEST_OWN_HOOK);
   await assert.rejects(readFile(env.CRIT_TEAM_TEST_OLD_HOOK));
   assert.equal((await processes.find(({proc}) => proc === document).result)[0], 0);
+  const board = join(config, 'crit-team', 'catalog', 'finish-board', 'data', 'decisions.md');
+  for (let n = 0; n < 60 && !(await readFile(board, 'utf8').catch(() => '')); n++) {
+    await new Promise(done => setTimeout(done, 100));
+  }
+  const decisions = await readFile(board, 'utf8');
+  assert.match(decisions, /approved/);
+  assert.ok(decisions.includes('round ' + docReceipt.round + '  plan.md'));
   const afterApproval = start(continueArgs(docReceipt));
   const approvedNextRound = await waitCard(card => card.id === doc.id && card.round === doc.round + 1);
   assert.notEqual(approvedNextRound.generation, doc.generation);

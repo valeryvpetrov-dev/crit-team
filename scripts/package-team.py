@@ -17,10 +17,14 @@ def command(*args):
 
 
 def add_file(archive, name, source, executable=False):
+    add_bytes(archive, name, source.read_bytes(), executable)
+
+
+def add_bytes(archive, name, data, executable=False):
     entry = zipfile.ZipInfo(name)
     entry.create_system = 3
     entry.external_attr = (0o100755 if executable else 0o100644) << 16
-    archive.writestr(entry, source.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
 
 
 def add_notices(archive, group, name, folder):
@@ -84,19 +88,22 @@ def main():
         temporary = Path(temp) / destination.name
         with zipfile.ZipFile(temporary, "w") as archive:
             add_file(archive, binary.name, binary, executable=True)
-            for path in ("README.md", "LICENSE", "ASSETS-PROVENANCE.txt", "docs/team-plugins.md",
-                         "examples/team-plugin/notify.py", "docs/frontend-js.md"):
-                add_file(archive, path, ROOT / path)
-            # Only ship tracked catalog code, never local experiments or plugin state.
-            paths = command("git", "ls-files", "-z", "--", "plugins/README.md", "plugins/manage.py",
-                            "plugins/runner.py", ":(glob)plugins/*/plugin.json", ":(glob)plugins/*/plugin.py")
-            if "plugins/manage.py" not in paths.split("\0"):
-                raise SystemExit("Package Crit Team from a Git checkout with the plugin catalog")
-            for name in paths.rstrip("\0").split("\0"):
-                source = ROOT / name
-                if source.is_symlink() or source.parent.is_symlink() or (ROOT / "plugins").is_symlink():
-                    raise SystemExit("Catalog files must be regular files")
-                add_file(archive, name, source)
+            # Read docs and plugins from one committed tree, even in a dirty checkout.
+            tree = command("git", "rev-parse", "HEAD^{tree}")
+            entries = command("git", "ls-tree", "-rz", tree, "--", "plugins", "README.md", "LICENSE",
+                              "ASSETS-PROVENANCE.txt", "docs/team-plugins.md", "examples/team-plugin/notify.py",
+                              "docs/frontend-js.md")
+            for entry in entries.rstrip("\0").split("\0"):
+                metadata, name = entry.split("\t", 1)
+                mode, kind, oid = metadata.split()
+                if name.startswith("plugins/"):
+                    path = Path(name)
+                    if name not in ("plugins/README.md", "plugins/manage.py", "plugins/runner.py") and not (
+                            len(path.parts) == 3 and path.name in ("plugin.json", "plugin.py")):
+                        continue
+                if kind != "blob" or mode not in ("100644", "100755"):
+                    raise SystemExit(f"Expected a regular file: {name}")
+                add_bytes(archive, name, subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT))
             add_file(archive, "licenses/go/stdlib/LICENSE", Path(command("go", "env", "GOROOT")) / "LICENSE")
             add_file(archive, "licenses/fonts/LICENSES.txt", ROOT / "web/fonts/excalidraw/LICENSES.txt")
             for name, folder in sorted(module_paths.items()):

@@ -65,7 +65,7 @@ def write(path, data):
         dest.replace(path)
 
 
-def install(folder, name, spec, args):
+def install(folder, name, spec, args, old):
     runner = (ROOT / "runner.py").read_bytes()
     code = (ROOT / name / "plugin.py").read_bytes()
     compile(code, "plugin.py", "exec")
@@ -78,8 +78,12 @@ def install(folder, name, spec, args):
     data.mkdir(mode=0o700, exist_ok=True)
     write(dest / "runner.py", runner)
     write(dest / "plugin.py", code)
-    return {"program": sys.executable, "operations": OPERATIONS[spec["kind"]],
-            "args": ["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args]}
+    command = dict(old or {})
+    command.update(program=sys.executable, operations=OPERATIONS[spec["kind"]],
+                   args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
+    if name == "gitlab" and not old:
+        command.update(environment=["XDG_CONFIG_HOME"], timeout_seconds=45, include_scope=True)
+    return command
 
 
 def unique(pairs):
@@ -101,7 +105,11 @@ def update(action, name, values):
         keys = {"sources", "plugins", "story_generator", "notifier"}
         if not isinstance(config, dict) or any(k.lower() in keys and k.lower() != k for k in config):
             raise ValueError("Use lowercase catalog keys in a team.json object")
-        plugins = config.setdefault("plugins", {})
+        if config.get("plugins") is None:
+            config["plugins"] = {}
+        plugins = config["plugins"]
+        if config.get("sources") is None:
+            config["sources"] = []
         sources = config.get("sources", [])
         if not isinstance(plugins, dict) or not isinstance(sources, list):
             raise ValueError("Check plugins and sources in team.json")
@@ -121,7 +129,7 @@ def update(action, name, values):
                 raise ValueError(f"Disable the current {kind} first")
             if old and old["operations"] != OPERATIONS[kind]:
                 raise ValueError("Disable the old plugin before changing its kind")
-            plugins[name] = install(folder, name, spec, arguments(spec, values))
+            plugins[name] = install(folder, name, spec, arguments(spec, values), old)
             if kind == "source":
                 if name not in sources:
                     config["sources"] = sources + [name]

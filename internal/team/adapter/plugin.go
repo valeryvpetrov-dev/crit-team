@@ -21,6 +21,7 @@ import (
 const maxMessage = 8 << 20
 
 type Command struct {
+	IncludeScope   bool     `json:"include_scope,omitempty"`
 	Program        string   `json:"program"`
 	Args           []string `json:"args,omitempty"`
 	Operations     []string `json:"operations"`

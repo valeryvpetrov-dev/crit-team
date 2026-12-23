@@ -112,7 +112,7 @@ func (c Config) validate() error {
 func (c Config) ReviewSources() []team.Source {
 	var result []team.Source
 	for _, name := range c.Sources {
-		result = append(result, team.Source{Name: name, Plugin: c.Plugins[name]})
+		result = append(result, team.Source{Name: name, Plugin: c.Plugins[name], IncludeScope: c.Plugins[name].IncludeScope})
 	}
 	return result
 }
