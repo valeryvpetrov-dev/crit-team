@@ -270,9 +270,10 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 		target.Protected = true
 		switch scope {
 		case "stack":
-			if target.FullBase != "" {
-				target.Base = target.FullBase
+			if target.FullBase == "" {
+				return "", errors.New("full stack unavailable for this revision; refresh Inbox or open the single review")
 			}
+			target.Base = target.FullBase
 			target.Previous = ""
 		case "layer":
 			target.Previous = ""

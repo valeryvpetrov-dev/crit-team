@@ -1,0 +1,5 @@
+{
+  "description": "Keep local event records and a Markdown summary of decisions.",
+  "kind": "notifier",
+  "arguments": []
+}

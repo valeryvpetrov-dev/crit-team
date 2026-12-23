@@ -104,9 +104,19 @@ test-preview: build
 
 .PHONY: team
 team:
-	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.3 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
+	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.4 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
 
 .PHONY: team-dist
 team-dist: team
 	npm run verify-assets:installed
 	python3 scripts/package-team.py dist/crit-team
+
+.PHONY: install-team test-catalog
+install-team: team
+	@set -eu; bin="$$HOME/.local/bin"; mkdir -p "$$bin"; \
+	test ! -d "$$bin/crit-team"; tmp=$$(mktemp "$$bin/.crit-team.XXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT; install -m 755 dist/crit-team "$$tmp"; \
+	mv -f "$$tmp" "$$bin/crit-team"; echo "Installed $$bin/crit-team"
+
+test-catalog:
+	python3 -I test/team/catalog.py

@@ -1,0 +1,5 @@
+{
+  "description": "Create a Guided Review chapter for each changed file.",
+  "kind": "story_generator",
+  "arguments": []
+}

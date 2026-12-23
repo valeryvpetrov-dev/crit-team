@@ -48,3 +48,13 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 		t.Fatal("opened a different revision")
 	}
 }
+
+func TestQueueDoesNotSubstituteSingleLayerForUnavailableStack(t *testing.T) {
+	head := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	target := Target{Base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Head: head}
+	reopen := &testReopen{}
+	queue := Queue{Sources: []Source{{Name: "example", Plugin: testSource{target}}}, Reopen: reopen}
+	if _, err := queue.Open(context.Background(), "example", "change", head, "stack"); err == nil || reopen.target.Head != "" {
+		t.Fatal("opened just one layer after the stack became unavailable")
+	}
+}

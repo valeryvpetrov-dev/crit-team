@@ -2,6 +2,8 @@
 
 Crit Team separates review operations from the adapters that provide data and run tools. Inbox and the command line use the same local review state. A source can offer a document or a pinned Git range. A generator can produce a Story for the current range. A notification plugin can handle ready and Finish events.
 
+For ready-to-use sources, a guide generator, a local Finish board and a contributor walkthrough, see the [plugin catalog](../plugins/README.md).
+
 ## Configure a plugin
 
 Edit `team.json` in the Crit Team user configuration directory. On macOS and Linux this is `$XDG_CONFIG_HOME/crit-team/team.json`, with `~/.config` as the default configuration root. On Windows without XDG, use `%USERPROFILE%\.crit-team\team.json`. Restart Inbox after changing its settings.

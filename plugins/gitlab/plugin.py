@@ -1,0 +1,121 @@
+"""Read assigned MRs with glab. Only open commits available in the selected clone."""
+import hashlib
+import json
+import re
+import subprocess
+
+SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
+
+
+class Project:
+    def __init__(self, state, host, project, repo):
+        self.state, self.host, self.project, self.repo = state, host, int(project), repo
+        self.endpoint = f"projects/{self.project}"
+        self.prefix = hashlib.sha256(f"{host}/{project}".encode()).hexdigest()[:24]
+        info = self.get(self.endpoint)
+        origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=repo,
+                                         text=True, timeout=3).strip()
+        if info["id"] != self.project or origin not in (info["ssh_url_to_repo"], info["http_url_to_repo"]):
+            raise PluginError("project_mismatch")
+        self.label = info["path_with_namespace"]
+        self.uid = self.get("user")["id"]
+
+    def get(self, endpoint):
+        try:
+            return json.loads(subprocess.check_output(
+                ["glab", "api", "--hostname", self.host, endpoint], cwd=self.state, timeout=8))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            raise PluginError("check_glab")
+
+    def pages(self, endpoint):
+        joiner = "&" if "?" in endpoint else "?"
+        for page in range(1, 21):
+            rows = self.get(f"{endpoint}{joiner}per_page=100&page={page}")
+            yield from rows
+            if len(rows) < 100:
+                return
+        raise PluginError("too_many_results")
+
+    def assigned(self, row):
+        return (row["target_project_id"] == self.project and row["state"] == "opened"
+                and not row["draft"] and row["author"]["id"] != self.uid
+                and any(person["id"] == self.uid for person in row["reviewers"]))
+
+    def reviews(self):
+        path = f"{self.endpoint}/merge_requests?state=opened&scope=all&reviewer_id={self.uid}"
+        return [row for row in self.pages(path) if self.assigned(row) and SHA.fullmatch(row.get("sha") or "")]
+
+    def stack(self, row, rows):
+        parents = []
+        seen = {row["iid"]}
+        while row["source_project_id"] == self.project:
+            matches = [item for item in rows if item["source_project_id"] == self.project
+                       and item["source_branch"] == row["target_branch"]]
+            if not matches:
+                break
+            if len(matches) != 1 or matches[0]["iid"] in seen:
+                return []
+            row = matches[0]
+            seen.add(row["iid"])
+            parents.append(row)
+        return parents
+
+    def revision(self, iid, head):
+        row = self.get(f"{self.endpoint}/merge_requests/{iid}")
+        refs = row.get("diff_refs") or {}
+        if (row["iid"] != iid or not self.assigned(row) or row["sha"] != head
+                or refs.get("head_sha") != head or not SHA.fullmatch(head)
+                or not SHA.fullmatch(refs.get("base_sha") or "")):
+            raise PluginError("revision_changed")
+        return row, refs["base_sha"]
+
+    def discussions(self, row):
+        result = []
+        for thread in self.pages(f"{self.endpoint}/merge_requests/{row['iid']}/discussions"):
+            notes = [note for note in thread["notes"] if not note.get("system")]
+            if not notes:
+                continue
+            first = notes[0]
+            pos = first.get("position") or {}
+            result.append({
+                "path": pos.get("new_path") or pos.get("old_path") or "",
+                "line": pos.get("new_line") or pos.get("old_line") or 0,
+                "resolved": bool(first.get("resolved")),
+                "url": f"{row['web_url']}#note_{first['id']}",
+                "messages": [{"author": note["author"]["username"], "body": note["body"]} for note in notes],
+            })
+        return result
+
+
+def listing(data, state, *args):
+    project = Project(state, *args)
+    rows = project.reviews()
+    return [{"id": f"{project.prefix}-{row['iid']}", "kind": "Assignment",
+             "title": f"!{row['iid']} {row['title']}", "project": project.label,
+             "head": row["sha"], "started_at": row["updated_at"],
+             "has_stack": bool(project.stack(row, rows))} for row in rows]
+
+
+def open_review(data, state, *args):
+    project = Project(state, *args)
+    match = re.fullmatch(project.prefix + r"-([1-9][0-9]*)", data["id"])
+    if not match:
+        raise PluginError("wrong_target")
+    row, base = project.revision(int(match[1]), data["head"])
+    target = {"repository": project.repo, "base": base, "head": data["head"],
+              "project": project.label, "title": row["title"], "discussions": project.discussions(row)}
+    parents = project.stack(row, project.reviews())
+    if parents:
+        current = base
+        for parent in parents:
+            if current != parent["sha"]:
+                break
+            verified, current = project.revision(parent["iid"], current)
+            if any(verified[k] != parent[k] for k in ("source_project_id", "source_branch", "target_branch")):
+                raise PluginError("revision_changed")
+        else:
+            target["full_base"] = current
+    return target
+
+
+OPERATIONS = {"reviews.list": listing, "reviews.open": open_review}

@@ -1,38 +1,67 @@
 # Crit Team
 
-Crit Team adds a local Inbox, Guided Review with chapter comparisons and screenshots, review deltas, reactions and saved Finish results to [Crit](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). Plugin adapters can supply project reviews, generate guides and deliver notifications.
+Локальное ревью кода и документов в браузере. В Inbox видны открытые ревью и результаты. Guided Review разбивает изменения на главы, показывает сравнения и скриншоты. При повторном ревью можно посмотреть дельту и продолжить обсуждение. Агент получает решение после **Finish Review** или **Approve**.
 
-## Install and try
+[Каталог плагинов](plugins/README.md) · [Как добавить свой плагин](plugins/README.md#contribute) · [Протокол JSON](docs/team-plugins.md)
 
-Build with Go 1.26 and Git. The resulting binary includes its browser UI.
+## Быстрый старт
 
-```sh
-make team
-mkdir -p "$(go env GOPATH)/bin"
-install -m 755 dist/crit-team "$(go env GOPATH)/bin/crit-team"
-crit-team inbox
-```
-
-Ensure the Go bin directory exists and is on your PATH, or run `./dist/crit-team`. Open the private Inbox URL printed by the command. The browser profile can then return to Inbox from a review in any tab. Keep the printed URL in your local terminal. From another terminal, try a document review.
+Для macOS и Linux нужны Git, Make и Go 1.26 или новее. Скопируй адрес приватного репозитория из **Code → SSH** или **HTTPS**, клонируй его и открой каталог с Makefile. Ставить Node.js для запуска не нужно.
 
 ```sh
-printf '# Library hours\n\nOpen Sunday from 10:00 to 16:00.\n' > library-hours.md
-crit-team review --no-open library-hours.md
+make install-team
+~/.local/bin/crit-team inbox
 ```
 
-Open the card in Inbox. Add a comment and choose **Finish Review**, or choose **Approve** when there are no open comments. The waiting command receives the result. For a restartable agent workflow, use `crit-team team list` and read the recorded Finish with `crit-team team result --session ID --generation TIME --round NUMBER --wait 10m`. Closing the browser alone leaves the review open.
+Команда устанавливает `crit-team` отдельно от обычного `crit`. Открой в браузере адрес из терминала. В ссылке есть ключ доступа, оставь её у себя. Чтобы остановить Inbox, нажми **Ctrl+C**. Если порт занят, запусти `~/.local/bin/crit-team inbox --port 0`.
 
-For Git changes, use `crit-team team open --repo . --base BASE_SHA --head HEAD_SHA`. Use **Build guide** inside a review to group its changes into chapters. The built-in generator groups hunks by directory. Plug in an authored generator or use `crit-team story --story-file` for narrative and screenshot comparisons. To see only changes since the prior review, pass `--previous-base` and `--previous` as full commit IDs. Use `crit-team stats` for session statistics.
+### Первое ревью
 
-To package the binary and dependency notices, run `npm ci --ignore-scripts` followed by `make team-dist`.
+Во втором терминале из того же каталога запусти ревью этой инструкции.
 
-## Scope
+```sh
+~/.local/bin/crit-team review --no-open plugins/README.md
+```
 
-Inbox listens on loopback and authenticates its queue API. The Inbox also protects the review pages it opens. Direct CLI reviews follow upstream Crit’s single-user loopback model. Team settings and review data use the `crit-team` namespace, separate from a standard Crit installation. Hosting and posting a forge review require explicit configuration or commands. Plugin configuration belongs to the user. Crit Team uses local Git objects for pinned reviews. A forge adapter can retrieve missing objects through its configured connection. Review results and captures stay on the machine unless you share them.
+Открой карточку в Inbox. Щёлкни по строке, оставь комментарий и нажми **Finish Review**. Если замечаний нет, нажми **Approve**. Вторая команда вернёт результат. Закрытие вкладки оставляет ревью открытым.
 
-See the [plugin guide](docs/team-plugins.md) for a working notification plugin, the JSON contract and examples of configuring sources and a Story generator. The fork retains upstream's [MIT license](LICENSE) and [asset provenance](ASSETS-PROVENANCE.txt).
+### Подключить плагины
 
----
+Каталог работает на Python 3.9+ без сторонних библиотек. Для примера подключи папку с документами и локальную сводку решений. Выполни команды из корня репозитория, затем перезапусти Inbox.
+
+```sh
+python3 -I plugins/manage.py list
+mkdir -p "$HOME/Review"
+python3 -I plugins/manage.py enable documents "$HOME/Review"
+python3 -I plugins/manage.py enable finish-board
+```
+
+Положи файл Markdown в папку `~/Review`. Карточка появится при обновлении Inbox. В [каталоге](plugins/README.md) есть подключение GitLab, генератор глав, отключение плагинов и пример для авторов.
+
+### Ревью кода и работа с агентом
+
+Следующий пример показывает последний коммит. Запусти его в локальном репозитории с двумя или более коммитами.
+
+```sh
+~/.local/bin/crit-team team open --repo . --base "$(git rev-parse HEAD^)" --head "$(git rev-parse HEAD)"
+```
+
+- **Build guide** группирует изменения по каталогам. Для авторских глав со скриншотами используй `crit-team story --story-file`.
+- Для дельты добавь к `team open` параметры `--previous-base` и `--previous` с полными SHA базы и вершины прошлого ревью.
+- Для ожидания после перезапуска возьми `id`, `generation` и `round` из `crit-team team list`. Передай их в `crit-team team result --session ID --generation TIME --round NUMBER --wait 10m`. Статистика доступна через `crit-team stats`.
+
+Если `~/.local/bin` нет в PATH, указывай полный путь к команде. Для обновления в чистой копии выполни `git pull --ff-only` и `make install-team`. Обнови нужные плагины повторной командой `enable` с теми же аргументами. Для запуска из распакованного архива вместо установки используй `./crit-team inbox`.
+
+## Где хранятся данные
+
+Inbox слушает только локальный адрес. Он проверяет ключ доступа и защищает ревью, открытые из источников. Прямые CLI-ревью рассчитаны на одного пользователя компьютера. Плагины работают с твоими правами. Подключай только проверенный код. Для отправки комментариев на сервер нужна отдельная команда.
+
+Настройки Team по умолчанию лежат в `~/.config/crit-team`, данные новых установок — в `~/.local/state/crit-team`. Обычный Crit использует свои каталоги. Для сборки архива с лицензиями зависимостей выполни `npm ci --ignore-scripts` и `make team-dist`.
+
+Основа форка — [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). [Лицензия MIT](LICENSE) · [Источники ресурсов](ASSETS-PROVENANCE.txt)
+
+<details>
+<summary>Справочник исходного Crit на английском. Команды установки ниже относятся к обычному Crit.</summary>
 
 # Upstream Crit reference
 
@@ -677,3 +706,5 @@ Crit embeds the following open-source libraries:
 - [Rough.js](https://github.com/pshihn/rough): Hand-drawn shapes in Excalidraw scenes
 - [perfect-freehand](https://github.com/steveruizok/perfect-freehand) and [points-on-curve](https://github.com/pshihn/bezier-points): Freehand strokes in Excalidraw scenes
 - [Excalidraw](https://github.com/excalidraw/excalidraw): Fonts and laser-pointer stroke geometry for Excalidraw scenes
+
+</details>

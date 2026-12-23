@@ -255,6 +255,8 @@ try {
     '--generation', delta.generation, '--round', String(delta.round)]));
   assert.equal(result.result.feedback_source, 'chat');
   assert.equal(result.result.approved, false);
+  // The catalog must preserve the configured source and produce a valid Story.
+  await exec('python3', ['-I', resolve('plugins/manage.py'), 'enable', 'file-guide'], {env});
   // An Inbox-launched review uses its own authenticated browser origin.
   await writeFile(sourceCard, JSON.stringify({repository:project, base, head, full_base:base}));
   await page.goto(inboxURL);
@@ -267,6 +269,8 @@ try {
     return response.json();
   });
   assert.equal(managed.head, head);
+  const generated = await page.evaluate(async () => (await fetch('/api/story')).json());
+  assert.equal(generated.chapters[0].title, 'plan.md');
   const direct = new URL(page.url());
   direct.hostname = '127.0.0.1';
   direct.hash = '';

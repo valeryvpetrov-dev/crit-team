@@ -1,3 +1,7 @@
+# Contributing to Crit Team
+
+See the [plugin workflow](plugins/README.md#contribute) for the catalog. Run `make install-team` to install this fork and `make test-catalog` to test plugins. Target the private repository’s `team-fork` branch. Keep credentials, private settings and real review data out of commits.
+
 # Contributing to Crit
 
 ## Before You Start

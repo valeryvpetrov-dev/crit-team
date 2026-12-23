@@ -1,0 +1,5 @@
+{
+  "description": "List GitLab merge requests assigned to you as reviewer.",
+  "kind": "source",
+  "arguments": ["host", "project_id", "directory"]
+}

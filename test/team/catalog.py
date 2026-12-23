@@ -1,0 +1,157 @@
+"""Offline catalog checks using an isolated user profile and synthetic GitLab data."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Catalog(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.env = {"HOME": str(self.home), "PATH": str(self.home) + os.pathsep + os.environ["PATH"],
+                    "XDG_CONFIG_HOME": str(self.home / "test config"), "GIT_CONFIG_NOSYSTEM": "1"}
+        self.config = self.home / "test config/crit-team/team.json"
+        self.catalog = self.home / "plugins"
+        shutil.copytree(ROOT / "plugins", self.catalog)
+
+    def manage(self, *args, fail=False):
+        result = subprocess.run([sys.executable, "-I", self.catalog / "manage.py", *args],
+                                env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, not fail, result.stderr)
+        return result.stdout
+
+    def settings(self):
+        return json.loads(self.config.read_text())
+
+    def call(self, name, operation, data, error=None):
+        command = self.settings()["plugins"][name]
+        self.assertIn(operation, command["operations"])
+        request = {"version": 1, "id": "test", "operation": operation, "data": data}
+        result = json.loads(subprocess.check_output([command["program"], *command["args"]],
+                                                   input=json.dumps(request).encode(), env=self.env))
+        self.assertEqual((result["version"], result["id"]), (1, "test"))
+        self.assertEqual(result.get("error", {}).get("code"), error)
+        return result.get("data")
+
+    def test_discovery_and_conflicts(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text('{"reactions":{},"inbox_port":49100}')
+        custom = self.catalog / "my-guide"
+        shutil.copytree(self.catalog / "file-guide", custom)
+        (custom / "plugin.py").write_text('raise RuntimeError("only on invocation")')
+        self.assertIn("my-guide", self.manage("list"))
+        self.manage("enable", "my-guide")
+        before = self.config.read_bytes()
+        self.manage("enable", "file-guide", fail=True)
+        self.manage("enable", "../documents", fail=True)
+        self.manage("enable", "documents", self.home / "missing", fail=True)
+        self.assertEqual(self.config.read_bytes(), before)
+        self.manage("disable", "my-guide")
+        self.manage("enable", "file-guide")
+        self.assertEqual(self.settings()["story_generator"], "file-guide")
+        self.assertEqual(self.settings()["reactions"], {})
+        self.assertEqual(self.settings()["inbox_port"], 49100)
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.config.write_text('{"plugins":{"documents":{"program":"/bin/false"}}}')
+        before = self.config.read_bytes()
+        self.manage("enable", "documents", self.home, fail=True)
+        self.manage("disable", "documents", fail=True)
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_documents_and_profile(self):
+        docs = self.home / "Reading list"
+        docs.mkdir()
+        doc = docs / "hours.md"
+        doc.write_text("Sunday")
+        (docs / ".hidden.md").write_text("ok")
+        (docs / "binary.txt").write_bytes(b"\xff")
+        (docs / "link.txt").symlink_to(doc)
+        for _ in range(2):
+            self.manage("enable", "documents", docs)
+        self.assertEqual(self.settings()["sources"], ["documents"])
+        shutil.rmtree(self.catalog)
+        item, = self.call("documents", "reviews.list", {})
+        ref = {"id": item["id"], "head": item["head"]}
+        target = self.call("documents", "reviews.open", ref)
+        self.assertEqual(target["document"], str(doc))
+        doc.write_text("Monday")
+        self.call("documents", "reviews.open", ref, "revision_changed")
+
+    def test_board_and_guide(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda name: self.manage("enable", name), ["finish-board", "file-guide"]))
+        hunks = [{"file_path": path, "old_start": i} for i, path in enumerate(["a", "b", "a"])]
+        guide = self.call("file-guide", "story.build", {
+            "hunks": hunks, "base": "a"*40, "head": "b"*40, "scope_fingerprint": "scope", "title": "Demo"})
+        self.assertEqual([c["hunk_refs"] for c in guide["chapters"]], [[hunks[0], hunks[2]], [hunks[1]]])
+        event = {"card": {"id": "demo", "generation": "one", "round": 1, "title": "Hours\n[link](url)"},
+                 "kind": "review.ready"}
+        self.call("finish-board", "events.notify", event)
+        event.update(kind="review.finished", verdict="approved")
+        for _ in range(2):
+            self.call("finish-board", "events.notify", event)
+        state = self.config.parent / "catalog/finish-board/data"
+        self.assertEqual(len(list(state.glob("*.json"))), 2)
+        self.assertEqual((state / "decisions.md").read_text().count("approved"), 1)
+        self.manage("disable", "finish-board")
+        self.assertNotIn("notifier", self.settings())
+        self.assertTrue((state / "decisions.md").exists())
+
+    def test_gitlab(self):
+        origin = "git@gitlab.example.org:demo/library.git"
+        repo = self.home / "library"
+        subprocess.check_call(["git", "init", "-q", repo], env=self.env)
+        subprocess.check_call(["git", "-C", repo, "remote", "add", "origin", origin], env=self.env)
+        fake = self.home / "glab"
+        fake.write_text("""#!/usr/bin/env python3
+import sys, json
+from pathlib import Path
+assert sys.argv[1:4] == ['api', '--hostname', 'gitlab.example.org'] and len(sys.argv) == 5
+print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]))
+""")
+        fake.chmod(0o700)
+        row = dict(target_project_id=42, source_project_id=42, state="opened", draft=False,
+                   author={"id": 2}, reviewers=[{"id": 1}], title="Sunday", updated_at="2026-01-01T10:00:00Z",
+                   web_url="https://gitlab.example.org/demo/library/-/merge_requests/2")
+        parent = dict(row, iid=1, source_branch="hours", target_branch="main", sha="b"*40)
+        child = dict(row, iid=2, source_branch="sunday", target_branch="hours", sha="c"*40)
+        path = "projects/42/merge_requests"
+        api = {
+            "user": {"id": 1},
+            "projects/42": {"id": 42, "ssh_url_to_repo": origin, "http_url_to_repo": "", "path_with_namespace": "demo/library"},
+            path + "?state=opened&scope=all&reviewer_id=1&per_page=100&page=1": [
+                parent, child, dict(child, draft=True), dict(child, reviewers=[]), dict(child, author={"id": 1})],
+            path + "/1": dict(parent, diff_refs={"base_sha": "a"*40, "head_sha": "b"*40}),
+            path + "/2": dict(child, diff_refs={"base_sha": "b"*40, "head_sha": "c"*40}),
+            path + "/2/discussions?per_page=100&page=1": [
+                {"notes": [{"id": 8, "body": "Check hours", "author": {"username": "reviewer"}}]}],
+        }
+        fixture = self.home / "api.json"
+        fixture.write_text(json.dumps(api))
+        self.manage("enable", "gitlab", "gitlab.example.org", "42", repo)
+        first, second = self.call("gitlab", "reviews.list", {})
+        self.assertFalse(first["has_stack"])
+        self.assertTrue(second["has_stack"])
+        target = self.call("gitlab", "reviews.open", second)
+        self.assertEqual((target["base"], target["full_base"]), ("b"*40, "a"*40))
+        self.assertEqual(target["discussions"][0]["messages"][0]["body"], "Check hours")
+        self.call("gitlab", "reviews.open", dict(second, head="d"*40), "revision_changed")
+        api[path + "/2"]["reviewers"] = []
+        fixture.write_text(json.dumps(api))
+        self.call("gitlab", "reviews.open", second, "revision_changed")
+        api["projects/42"]["ssh_url_to_repo"] = "other"
+        fixture.write_text(json.dumps(api))
+        self.call("gitlab", "reviews.list", {}, "project_mismatch")
+
+
+if __name__ == "__main__":
+    unittest.main()
