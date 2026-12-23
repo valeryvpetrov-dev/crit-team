@@ -297,7 +297,7 @@ func mergeFileSnapshotIntoCritJSON(cj *CritJSON, fs writeFileSnapshot, deleted m
 }
 
 func critJSONIsEmpty(cj CritJSON) bool {
-	return len(cj.Files) == 0 && len(cj.ReviewComments) == 0 &&
+	return cj.TeamFinishGeneration == "" && len(cj.Files) == 0 && len(cj.ReviewComments) == 0 &&
 		cj.ShareURL == "" && cj.ShareBaseURL == "" && cj.DeleteToken == "" && cj.ShareScope == "" &&
 		cj.Story == nil && len(cj.PendingRemoteDeletes) == 0 && len(cj.ViewedFiles) == 0 &&
 		len(cj.ChangeViewedFiles) == 0

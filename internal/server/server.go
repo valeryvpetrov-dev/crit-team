@@ -61,6 +61,7 @@ var AgentScriptFiles = []string{
 type Server struct {
 	session             atomic.Pointer[Session]
 	teamFinishMu        sync.Mutex
+	teamResumedFinish   *team.Completion // assigned before readiness
 	teamGuideMu         sync.Mutex
 	teamAccess          teamaccess.Key
 	mux                 *http.ServeMux
@@ -2918,6 +2919,10 @@ func (s *Server) handleReviewCycle(w http.ResponseWriter, r *http.Request) {
 	defer sess.Unsubscribe(ch)
 
 	if !sess.IsAwaitingFirstReview() {
+		if userdirs.IsTeam() {
+			// A second connection can wait on the new round while it loads.
+			sess.SetAwaitingFirstReview(true)
+		}
 		// A --range review whose head is HEAD (or a branch) shows the commit
 		// the agent is at now, not the one it was at when the daemon started.
 		if mv, err := sess.FollowRangeHead(); err != nil {

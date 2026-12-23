@@ -1,6 +1,33 @@
 package session
 
-import "slices"
+import (
+	"errors"
+	"slices"
+)
+
+// WriteTeamFinishGeneration preserves the reconnect metadata even for a
+// comment-free review. A generation only counts as finished when its receipt exists.
+func (s *Session) WriteTeamFinishGeneration(generation string, round int) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	identity := s.critJSONPath()
+	if identity == "" {
+		return errors.New("review has no reconnect path")
+	}
+	return WithReviewWriteLock(identity, func() error {
+		written := false
+		err := s.writeReviewFile(identity, func(review *CritJSON) {
+			if review.ReviewRound == round {
+				review.TeamFinishGeneration = generation
+				written = true
+			}
+		})
+		if err == nil && !written {
+			return errors.New("review changed while saving reconnect state")
+		}
+		return err
+	})
+}
 
 // TeamFinishSnapshot captures the selected range and its discussion state
 // together. Receipts omit credentials, launch commands, and share metadata.

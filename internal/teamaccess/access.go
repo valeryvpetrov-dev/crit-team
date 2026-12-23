@@ -8,8 +8,9 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -18,14 +19,23 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 const cookieName = "crit_team_review"
+const SnapshotFilename = ".team-snapshot.json"
+
+var errIncompleteKey = errors.New("incomplete Team review access key")
 
 type Key string
 
 func Find(home, cwd string) Key {
+	key, _ := Lookup(home, cwd)
+	return key
+}
+
+func snapshotDir(home, cwd string) string {
 	if !userdirs.IsTeam() || home == "" || cwd == "" {
 		return ""
 	}
@@ -37,34 +47,88 @@ func Find(home, cwd string) Key {
 	if err != nil || filepath.Dir(cwd) != root {
 		return ""
 	}
-	path := filepath.Join(cwd, ".team-access")
+	return cwd
+}
+
+func readKey(path string) (Key, error) {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return ""
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("Team review access key is not a regular file")
+	}
+	if info.Size() != 43 {
+		return "", errIncompleteKey
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil || len(raw) != 43 {
-		return ""
+	if err != nil {
+		return "", err
 	}
-	return Key(raw)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(string(raw))
+	if err != nil || len(decoded) != 32 {
+		return "", errIncompleteKey
+	}
+	return Key(raw), nil
+}
+
+// Lookup distinguishes an ordinary review from a protected snapshot without
+// a usable key. A daemon can only serve the former without authentication.
+func Lookup(home, cwd string) (Key, error) {
+	dir := snapshotDir(home, cwd)
+	if dir == "" {
+		return "", nil
+	}
+	key, err := readKey(filepath.Join(dir, ".team-access"))
+	if !errors.Is(err, os.ErrNotExist) {
+		return key, err
+	}
+	manifest, err := os.Open(filepath.Join(dir, SnapshotFilename))
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer manifest.Close()
+	var snapshot struct {
+		Protected bool `json:"protected"`
+	}
+	if err := json.NewDecoder(manifest).Decode(&snapshot); err != nil {
+		return "", err
+	}
+	if snapshot.Protected {
+		return "", errIncompleteKey
+	}
+	return "", nil
 }
 
 // Ensure is called while the Team snapshot creation lock is held.
 func Ensure(home, cwd string) (Key, error) {
-	if key := Find(home, cwd); key != "" {
+	dir := snapshotDir(home, cwd)
+	if dir == "" {
+		return "", errors.New("Team review snapshot is unavailable")
+	}
+	return ensureKey(filepath.Join(dir, ".team-access"))
+}
+
+func ensureKey(path string) (Key, error) {
+	key, err := readKey(path)
+	if err == nil {
 		return key, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, errIncompleteKey) {
+		return "", err
 	}
 	var random [32]byte
 	if _, err := rand.Read(random[:]); err != nil {
 		return "", err
 	}
-	key := Key(base64.RawURLEncoding.EncodeToString(random[:]))
-	f, err := os.OpenFile(filepath.Join(cwd, ".team-access"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return "", err
+	key = Key(base64.RawURLEncoding.EncodeToString(random[:]))
+	if err := config.AtomicWriteFile(path, []byte(key), 0o600); err != nil {
+		return "", fmt.Errorf("saving Team review access key: %w", err)
 	}
-	_, err = io.WriteString(f, string(key))
-	return key, errors.Join(err, f.Close())
+	return key, nil
 }
 
 func (key Key) Matches(value string) bool {

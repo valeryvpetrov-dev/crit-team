@@ -8,15 +8,20 @@ import (
 )
 
 // ConfigureDaemon sets fields assigned by cmd/crit during daemon startup.
-func (s *Server) ConfigureDaemon(cfg Config, projectDir, homeDir, reviewPath string, cliArgs []string, startedAt time.Time) {
+func (s *Server) ConfigureDaemon(cfg Config, projectDir, homeDir, reviewPath string, cliArgs []string, startedAt time.Time) error {
+	access, err := teamaccess.Lookup(homeDir, projectDir)
+	if err != nil {
+		return err
+	}
 	s.cfg = cfg
 	s.configConfigured = true
 	s.projectDir = projectDir
 	s.homeDir = homeDir
-	s.teamAccess = teamaccess.Find(homeDir, projectDir)
+	s.teamAccess = access
 	s.reviewPath = reviewPath
 	s.cliArgs = cliArgs
 	s.sessionStartedAt = startedAt
+	return nil
 }
 
 // SetIntegrationWarnings records stale/missing agent integration hints for the UI.

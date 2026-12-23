@@ -104,7 +104,7 @@ test-preview: build
 
 .PHONY: team
 team:
-	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.2 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
+	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.3 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
 
 .PHONY: team-dist
 team-dist: team

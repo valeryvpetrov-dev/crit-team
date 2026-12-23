@@ -129,7 +129,8 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 	}
 	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
 	meta := Snapshot{Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID,
-		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions}
+		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions,
+		Protected: target.Protected}
 	if meta.Project == "" {
 		meta.Project = filepath.Base(target.Repository)
 	}
@@ -175,6 +176,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 }
 
 type Snapshot struct {
+	Protected    bool              `json:"protected,omitempty"`
 	Track        string            `json:"track,omitempty"`
 	Plugin       string            `json:"plugin,omitempty"`
 	SourceID     string            `json:"source_id,omitempty"`
@@ -192,7 +194,7 @@ func writeSnapshot(path string, value Snapshot) error {
 	if err != nil {
 		return err
 	}
-	return session.AtomicWriteFile(filepath.Join(path, ".team-snapshot.json"), data, 0o600)
+	return session.AtomicWriteFile(filepath.Join(path, teamaccess.SnapshotFilename), data, 0o600)
 }
 
 func ReadSnapshot(home, cwd string) Snapshot {
@@ -203,7 +205,7 @@ func ReadSnapshot(home, cwd string) Snapshot {
 	if filepath.Dir(cwd) != root {
 		return Snapshot{}
 	}
-	data, err := os.ReadFile(filepath.Join(cwd, ".team-snapshot.json"))
+	data, err := os.ReadFile(filepath.Join(cwd, teamaccess.SnapshotFilename))
 	var meta Snapshot
 	if err != nil || json.Unmarshal(data, &meta) != nil {
 		return Snapshot{}

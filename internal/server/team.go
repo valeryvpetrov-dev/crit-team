@@ -52,12 +52,17 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	if head == "" {
 		head = meta.Head
 	}
-	return team.Card{
+	card := team.Card{
 		Plugin: meta.Plugin, SourceID: meta.SourceID,
 		ID: info.SessionKey, Title: title, Kind: kind, Project: project,
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
 	}
+	if s.teamResumedFinish != nil && s.teamResumedFinish.Round == card.Round {
+		card.Generation = s.teamResumedFinish.Generation
+		card.State = "finished"
+	}
+	return card
 }
 
 func (s *Server) handleTeamCard(w http.ResponseWriter, r *http.Request) {
@@ -132,9 +137,57 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 		Track: meta.Track, SourceBase: meta.SourceBase,
 		Title: card.Title, Kind: card.Kind, Result: payload, Review: review, CompletedAt: time.Now().UTC(),
 	}
+	if err := s.session.Load().WriteTeamFinishGeneration(card.Generation, card.Round); err != nil {
+		return card, false, err
+	}
 	created, err := store.Save(receipt)
 	card.State = "finished"
 	return card, created, err
+}
+
+// RestoreTeamFinish binds a restarted daemon to the last sealed round without
+// advancing a review that already reached its next round before shutdown.
+func (s *Server) RestoreTeamFinish(sess *Session) error {
+	file, err := os.Open(session.ReviewPathsFor(s.reviewPath).Review)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	var review session.CritJSON
+	if err := json.NewDecoder(file).Decode(&review); err != nil {
+		return err
+	}
+	card := s.teamCardFor(sess.GetSessionInfo())
+	if review.ReviewRound != card.Round {
+		return nil
+	}
+	store := adapter.LocalStore{Home: s.homeDir}
+	var receipt team.Completion
+	if review.TeamFinishGeneration != "" {
+		receipt, err = store.Read(card.ID, review.TeamFinishGeneration, card.Round)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		var found bool
+		receipt, found = store.LegacyFinish(card, info.ModTime())
+		if !found {
+			return nil
+		}
+	}
+	s.teamResumedFinish = &receipt
+	sess.SetAwaitingFirstReview(false)
+	return nil
 }
 
 func (s *Server) NotifyTeamReady() {

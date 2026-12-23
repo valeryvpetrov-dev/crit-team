@@ -260,7 +260,9 @@ func runServe(args []string) {
 	}
 	sessionStartedAt := time.Now().UTC()
 	sessionGeneration := sessionStartedAt.Format(time.RFC3339Nano)
-	srv.ConfigureDaemon(sc.Cfg, cwd, homeDir, sc.ReviewPath, cliArgs, sessionStartedAt)
+	if err := srv.ConfigureDaemon(sc.Cfg, cwd, homeDir, sc.ReviewPath, cliArgs, sessionStartedAt); err != nil {
+		daemonFatal(pipe, "Error preparing review access: %v", err)
+	}
 	if err := writeSessionFile(key, sessionEntry{
 		PID:        os.Getpid(),
 		Port:       addr.Port,
@@ -398,7 +400,11 @@ func runServe(args []string) {
 		})
 	}
 	if userdirs.IsTeam() {
-		if err := srv.RestoreTeamThreads(sess); err != nil {
+		restoreErr := srv.RestoreTeamFinish(sess)
+		if restoreErr == nil {
+			restoreErr = srv.RestoreTeamThreads(sess)
+		}
+		if err := restoreErr; err != nil {
 			srv.SetInitErr(err)
 			_ = writeDaemonFailure(key, sessionGeneration, err)
 			stop()

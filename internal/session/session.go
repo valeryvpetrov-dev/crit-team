@@ -653,6 +653,8 @@ type CritJSON struct {
 	// before this field existed; such reviews resume in the current directory.
 	CWD string `json:"cwd,omitempty"`
 
+	TeamFinishGeneration string `json:"team_finish_generation,omitempty"`
+
 	// ActiveDiffScope is the most recent focus diff_scope from this session.
 	// Read by `crit push` to gate full-stack pushes; "" indicates working-tree mode.
 	ActiveDiffScope string `json:"active_diff_scope,omitempty"`

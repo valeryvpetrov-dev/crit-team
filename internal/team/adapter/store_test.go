@@ -46,6 +46,33 @@ func TestTeamFinishReceiptIsRevisionBound(t *testing.T) {
 	}
 }
 
+func TestLegacyFinishRequiresTheSamePersistedRevision(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	store := LocalStore{Home: home}
+	receipt := team.Completion{
+		Session: "0123abcdef45", Generation: "2026-01-01T10:00:00Z", Round: 2,
+		Base:        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Head:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		CompletedAt: time.Now().UTC(),
+	}
+	if _, err := store.Save(receipt); err != nil {
+		t.Fatal(err)
+	}
+	card := team.Card{ID: receipt.Session, Round: receipt.Round, Base: receipt.Base, Head: receipt.Head}
+	written := receipt.CompletedAt.Add(-time.Second)
+	if found, ok := store.LegacyFinish(card, written); !ok || found.Generation != receipt.Generation {
+		t.Fatal("could not restore the matching sealed round")
+	}
+	if _, ok := store.LegacyFinish(card, receipt.CompletedAt.Add(time.Second)); ok {
+		t.Fatal("reused a receipt from before this review was written")
+	}
+	card.Head = "cccccccccccccccccccccccccccccccccccccccc"
+	if _, ok := store.LegacyFinish(card, written); ok {
+		t.Fatal("reused a receipt for a different head")
+	}
+}
+
 func TestTeamPrunesOnlyExpiredState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", home)

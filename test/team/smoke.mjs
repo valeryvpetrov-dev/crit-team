@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -62,9 +62,13 @@ async function waitCard(kind) {
   throw Error('Review card did not appear');
 }
 
+function resultArgs(card) {
+  return ['team', 'result', '--session', card.id, '--generation', card.generation, '--round', String(card.round)];
+}
+
 async function finish(page, url, card, needsFeedback = false) {
   await page.goto(url);
-  const receiptArgs = ['team', 'result', '--session', card.id, '--generation', card.generation, '--round', String(card.round)];
+  const receiptArgs = resultArgs(card);
   await assert.rejects(run(receiptArgs));
   const inboxLink = page.locator('#teamInboxLink');
   await inboxLink.waitFor();
@@ -266,41 +270,60 @@ try {
   });
   const nextCommand = managedFinish.next_command.split(' ');
   assert.equal(nextCommand.shift(), 'crit-team');
+  const firstManagedReceipt = await run(resultArgs(managed));
+  await run(['stop', '--all']);
+  await assert.rejects(fetch(direct));
   const nextRound = start([...nextCommand, '--no-open']);
-  const secondRound = await page.evaluate(async () => {
-    for (let i = 0; i < 80; i++) {
-      const response = await fetch('/api/team/card');
-      if (response.ok && (await response.json()).round === 2) return true;
-      await new Promise(done => setTimeout(done, 150));
-    }
-    return false;
-  });
-  assert.equal(managed.round, 1);
-  assert.equal(secondRound, true);
+  const secondRound = await waitCard(card => card.id === managed.id && card.round === managed.round + 1);
+  assert.notEqual(secondRound.generation, managed.generation);
+  assert.equal(secondRound.head, head);
+  assert.equal(await run(resultArgs(managed)), firstManagedReceipt);
+  const reviewManifest = join(state, 'crit-team', 'reviews', managed.id, 'review.json');
+  await page.goto(secondRound.url);
   const secondFinish = await page.evaluate(async () => {
-    const before = await (await fetch('/api/team/card')).json();
-    const response = await fetch('/api/finish', {method: 'POST'});
-    if (!response.ok) {
-      const after = await (await fetch('/api/team/card')).json();
-      throw Error(`Round ${before.round} → ${after.round}: ${await response.text()}`);
-    }
+    const response = await fetch('/api/finish?feedback=chat', {method: 'POST'});
+    if (!response.ok) throw Error(await response.text());
     return response.json();
   });
-  assert.equal(secondFinish.status, 'finished');
+  assert.equal(secondFinish.feedback_source, 'chat');
+  const receipt = JSON.parse(await run(resultArgs(secondRound)));
+  assert.equal(receipt.round, managed.round + 1);
   assert.equal((await processes.find(({proc}) => proc === nextRound).result)[0], 0);
+  await run(['stop', '--all']);
+
+  // Simulate the truncated key left by the former in-place write.
+  const snapshotRoot = join(state, 'crit-team', 'team-snapshots');
+  const registry = JSON.parse(await readFile(reviewManifest, 'utf8'));
+  const keyFile = join(registry.cwd, '.team-access');
+  assert.equal(resolve(registry.cwd, '..'), await realpath(snapshotRoot));
+  await writeFile(keyFile, 'truncated');
+  await assert.rejects(run([...nextCommand, '--no-open']), /Error preparing review access/);
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'View full stack'}).waitFor();
+  await assigned.getByRole('button', {name:'Open review'}).click();
+  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  const recoveredCard = await page.evaluate(async () => {
+    const response = await fetch('/api/team/card');
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  });
+  assert.equal(recoveredCard.id, managed.id);
+  assert.equal(recoveredCard.round, secondRound.round);
+  assert.equal((await readFile(keyFile, 'utf8')).length, 43);
+  const recoveredDirect = new URL('/api/team/card', page.url());
+  recoveredDirect.hostname = '127.0.0.1';
+  assert.equal((await fetch(recoveredDirect)).status, 401);
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');
   assert.equal((await readdir(home)).some(name => name === '.crit'), false);
   assert.deepEqual(errors, []);
-  console.log('Inbox, keyboard navigation, document Finish, Story, screenshots, reactions and Git delta passed.');
+  console.log('Inbox, Story, Git delta, Finish across restarts and access-key recovery passed.');
 } finally {
   if (browser) await browser.close();
-  await run(['stop', '--all']).catch(() => {});
   for (const {proc, result} of processes) {
     if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGINT');
     await result.catch(() => {});
   }
+  await run(['stop', '--all']).catch(() => {});
   await rm(temp, {recursive: true});
 }

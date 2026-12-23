@@ -56,7 +56,8 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 		var card team.Card
 		err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&card)
 		resp.Body.Close()
-		if err != nil || resp.StatusCode != http.StatusOK || card.ID != live.Key || card.Generation != entry.StartedAt {
+		if err != nil || resp.StatusCode != http.StatusOK || card.ID != live.Key ||
+			card.Started.Format(time.RFC3339Nano) != entry.StartedAt {
 			continue
 		}
 		card.URL = teamaccess.Find(s.Home, entry.CWD).BrowserURL(base, "")
@@ -113,6 +114,29 @@ func (s LocalStore) Read(key, generation string, round int) (team.Completion, er
 		return team.Completion{}, err
 	}
 	return readCompletion(path)
+}
+
+// LegacyFinish locates a sealed result for a review written before its manifest
+// recorded the generation. The persisted review must predate the result.
+func (s LocalStore) LegacyFinish(card team.Card, written time.Time) (team.Completion, bool) {
+	if !daemon.ValidSessionKey(card.ID) {
+		return team.Completion{}, false
+	}
+	dir := filepath.Join(userdirs.StateDir(s.Home), "team-finish", card.ID)
+	entries, _ := os.ReadDir(dir)
+	var latest team.Completion
+	for _, entry := range entries {
+		if entry.IsDir() || !receiptName.MatchString(entry.Name()) {
+			continue
+		}
+		prior, err := readCompletion(filepath.Join(dir, entry.Name()))
+		if err == nil && prior.Session == card.ID && prior.Round == card.Round &&
+			prior.Base == card.Base && prior.Head == card.Head && !prior.CompletedAt.Before(written) &&
+			prior.CompletedAt.After(latest.CompletedAt) {
+			latest = prior
+		}
+	}
+	return latest, !latest.CompletedAt.IsZero()
 }
 
 func readCompletion(path string) (team.Completion, error) {
