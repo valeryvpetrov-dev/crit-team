@@ -107,7 +107,10 @@ team:
 	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.4 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
 
 .PHONY: team-dist
-team-dist: team
+team-dist:
+	@changes=$$(git status --porcelain --untracked-files=normal) && { \
+		test -z "$$changes" || { echo "Package from a clean Git checkout" >&2; exit 1; }; }
+	$(MAKE) team
 	npm run verify-assets:installed
 	python3 scripts/package-team.py dist/crit-team
 

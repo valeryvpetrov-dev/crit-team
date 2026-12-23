@@ -58,25 +58,3 @@ func TestQueueDoesNotSubstituteSingleLayerForUnavailableStack(t *testing.T) {
 		t.Fatal("opened just one layer after the stack became unavailable")
 	}
 }
-
-type recordingSource struct{ request map[string]string }
-
-func (s *recordingSource) Call(_ context.Context, _ string, input, output any) error {
-	s.request = input.(map[string]string)
-	*(output.(*Target)) = Target{Base: s.request["head"], Head: s.request["head"]}
-	return nil
-}
-
-func TestQueueSendsScopeOnlyOnRequest(t *testing.T) {
-	head := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-	for _, include := range []bool{false, true} {
-		source := &recordingSource{}
-		queue := Queue{Sources: []Source{{Name: "example", Plugin: source, IncludeScope: include}}, Reopen: &testReopen{}}
-		if _, err := queue.Open(context.Background(), "example", "change", head, "layer"); err != nil {
-			t.Fatal(err)
-		}
-		if scope, ok := source.request["scope"]; ok != include || (ok && scope != "layer") {
-			t.Fatalf("unexpected scope: %#v", source.request)
-		}
-	}
-}

@@ -81,8 +81,12 @@ def install(folder, name, spec, args, old):
     command = dict(old or {})
     command.update(program=sys.executable, operations=OPERATIONS[spec["kind"]],
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
-    if name == "gitlab" and not old:
-        command.update(environment=["XDG_CONFIG_HOME"], timeout_seconds=45, include_scope=True)
+    if name == "gitlab":
+        environment = command.get("environment") or []
+        if "XDG_CONFIG_HOME" not in environment:
+            command["environment"] = [*environment, "XDG_CONFIG_HOME"]
+        command.setdefault("timeout_seconds", 45)
+        command["include_scope"] = True
     return command
 
 

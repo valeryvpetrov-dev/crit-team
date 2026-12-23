@@ -75,6 +75,8 @@ def npm_packages():
 
 
 def main():
+    if command("git", "status", "--porcelain", "--untracked-files=normal"):
+        raise SystemExit("Package from a clean Git checkout")
     binary = Path(sys.argv[1]).resolve()
     destination = binary.with_name("crit-team-" + command("go", "env", "GOOS", "GOARCH").replace("\n", "-") + ".zip")
     modules = command("go", "list", "-deps", "-f",
@@ -88,7 +90,7 @@ def main():
         temporary = Path(temp) / destination.name
         with zipfile.ZipFile(temporary, "w") as archive:
             add_file(archive, binary.name, binary, executable=True)
-            # Read docs and plugins from one committed tree, even in a dirty checkout.
+            # Read docs and plugins from one committed tree.
             tree = command("git", "rev-parse", "HEAD^{tree}")
             entries = command("git", "ls-tree", "-rz", tree, "--", "plugins", "README.md", "LICENSE",
                               "ASSETS-PROVENANCE.txt", "docs/team-plugins.md", "examples/team-plugin/notify.py",

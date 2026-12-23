@@ -142,13 +142,26 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
             path + "/1": dict(parent, diff_refs={"base_sha": "a"*40, "head_sha": "b"*40}),
             path + "/2": dict(child, diff_refs={"base_sha": "b"*40, "head_sha": "c"*40}),
             path + "/2/discussions?per_page=100&page=1": [
-                {"notes": [{"id": 8, "position": {"head_sha": "d"*40, "base_sha": "b"*40, "new_line": 6, "new_path": "hours.md"}, "body": "Check hours", "author": {"username": "reviewer"}}]}],
+                {"notes": [{"id": note_id, "body": "Check hours", "author": {"username": "reviewer"},
+                            "position": {"head_sha": sha, "base_sha": "b"*40,
+                                         "new_line": 6, "new_path": "hours.md"}}]}
+                for note_id, sha in [(8, "d"*40), (9, "c"*40)]],
         }
         fixture = self.home / "api.json"
         fixture.write_text(json.dumps(api))
         self.manage("enable", "gitlab", "gitlab.example.org", "42", repo)
         self.assertTrue(self.settings()["plugins"]["gitlab"]["include_scope"])
         self.assertIn("XDG_CONFIG_HOME", self.settings()["plugins"]["gitlab"]["environment"])
+        previous = self.settings()
+        plugin = previous["plugins"]["gitlab"]
+        del plugin["include_scope"]
+        plugin.update(environment=["DEMO_FLAG"], timeout_seconds=28)
+        self.config.write_text(json.dumps(previous))
+        self.manage("enable", "gitlab", "gitlab.example.org", "42", repo)
+        upgraded = self.settings()["plugins"]["gitlab"]
+        self.assertEqual(upgraded["environment"], ["DEMO_FLAG", "XDG_CONFIG_HOME"])
+        self.assertEqual(upgraded["timeout_seconds"], 28)
+        self.assertTrue(upgraded["include_scope"])
         first, second = self.call("gitlab", "reviews.list", {})
         if os.environ.get("CRIT_TEAM_BINARY"):
             cli = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()
@@ -161,7 +174,10 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.assertEqual((target["base"], target["full_base"]), ("b"*40, "a"*40))
         self.assertEqual(target["discussions"][0]["messages"][0]["body"], "Check hours")
         self.call("gitlab", "reviews.open", dict(second, head="d"*40), "revision_changed")
-        self.assertEqual(target["discussions"][0]["line"], 0)
+        stale, current = target["discussions"]
+        self.assertEqual((stale["path"], stale["line"]), ("", 0))
+        self.assertTrue(stale["url"].endswith("#note_8"))
+        self.assertEqual((current["path"], current["line"]), ("hours.md", 6))
         api[path + "/1"]["sha"] = "e"*40
         fixture.write_text(json.dumps(api))
         self.call("gitlab", "reviews.open", second, "revision_changed")
