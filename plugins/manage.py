@@ -1,5 +1,6 @@
 """Install explicitly selected catalog plugins into the Crit Team user profile."""
 import argparse
+import ast
 import fcntl
 import hashlib
 import json
@@ -23,18 +24,20 @@ def profile():
     return (root if root.is_absolute() else Path.home() / ".config") / "crit-team"
 
 
-def catalog():
-    for path in sorted(ROOT.glob("*/plugin.json")):
+def catalog(root=ROOT):
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError(f"Check catalog directory: {root}")
+    for path in sorted(root.glob("*/plugin.json")):
         name = path.parent.name
         script = path.with_name("plugin.py")
         if (not NAME.fullmatch(name) or path.parent.is_symlink() or path.is_symlink()
                 or script.is_symlink() or not script.is_file()):
             raise ValueError(f"Invalid plugin directory: {name}")
-        spec = json.loads(path.read_text(encoding="utf-8"))
+        spec = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
         if (set(spec) != {"description", "kind", "arguments"} or spec["kind"] not in OPERATIONS
                 or not isinstance(spec["description"], str) or not spec["description"].strip()
                 or not isinstance(spec["arguments"], list)
-                or any(arg not in ("directory", "host", "project_id") for arg in spec["arguments"])):
+                or any(arg not in ("directory", "host", "project_id", "repository") for arg in spec["arguments"])):
             raise ValueError(f"Invalid plugin manifest: {name}")
         yield name, spec
 
@@ -51,6 +54,9 @@ def arguments(spec, values):
             value = str(folder)
         elif kind == "host" and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", value):
             raise ValueError("Use a hostname without a scheme, port or path")
+        elif kind == "repository" and (not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", value)
+                                       or value.split("/")[1] in (".", "..")):
+            raise ValueError("Use owner/repository")
         elif kind == "project_id" and not re.fullmatch(r"[1-9][0-9]*", value):
             raise ValueError("Use a numeric project ID")
         result.append(value)
@@ -65,10 +71,24 @@ def write(path, data):
         dest.replace(path)
 
 
-def install(folder, name, spec, args, old):
+def validate_entry(name, spec, code):
+    # Check the literal registration without importing untrusted plugin code.
+    tree = ast.parse(code, filename=f"{name}/plugin.py")
+    compile(tree, "plugin.py", "exec")
+    exports = [node.value for node in tree.body if isinstance(node, ast.Assign)
+               and any(isinstance(t, ast.Name) and t.id == "OPERATIONS" for t in node.targets)]
+    functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
+    if (len(exports) != 1 or not isinstance(exports[0], ast.Dict)
+            or len(exports[0].keys) != len(OPERATIONS[spec["kind"]])
+            or {k.value for k in exports[0].keys if isinstance(k, ast.Constant)} != set(OPERATIONS[spec["kind"]])
+            or not all(isinstance(v, ast.Name) and v.id in functions for v in exports[0].values)):
+        raise ValueError(f"{name}: declare OPERATIONS as a map from operation names to handler functions")
+
+
+def install(folder, name, spec, args, old, source):
     runner = (ROOT / "runner.py").read_bytes()
-    code = (ROOT / name / "plugin.py").read_bytes()
-    compile(code, "plugin.py", "exec")
+    code = (source / name / "plugin.py").read_bytes()
+    validate_entry(name, spec, code)
     revision = hashlib.sha256(runner + b"\0" + code).hexdigest()
     dest = folder / revision
     if dest.is_symlink():
@@ -81,7 +101,7 @@ def install(folder, name, spec, args, old):
     command = dict(old or {})
     command.update(program=sys.executable, operations=OPERATIONS[spec["kind"]],
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
-    if name == "gitlab":
+    if name in ("gitlab", "github"):
         environment = command.get("environment") or []
         if "XDG_CONFIG_HOME" not in environment:
             command["environment"] = [*environment, "XDG_CONFIG_HOME"]
@@ -97,7 +117,7 @@ def unique(pairs):
     return obj
 
 
-def update(action, name, values):
+def update(action, name, values, source=ROOT):
     root = profile()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (root / ".catalog.lock").open("a") as lock:
@@ -130,13 +150,15 @@ def update(action, name, values):
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
                 raise ValueError("A manual plugin already uses this name")
         if action == "enable":
-            spec = dict(catalog())[name]
+            spec = dict(catalog(source)).get(name)
+            if not spec:
+                raise ValueError(f"Unknown plugin {name}. Run plugins list or use --local for ./plugins.")
             kind = spec["kind"]
             if kind != "source" and config.get(kind) not in (None, "", name):
                 raise ValueError(f"Disable the current {kind} first")
             if old and old["operations"] != OPERATIONS[kind]:
                 raise ValueError("Disable the old plugin before changing its kind")
-            plugins[name] = install(folder, name, spec, arguments(spec, values), old)
+            plugins[name] = install(folder, name, spec, arguments(spec, values), old, source)
             if kind == "source":
                 if name not in sources:
                     config["sources"] = sources + [name]
@@ -155,25 +177,80 @@ def update(action, name, values):
     print(f"Updated {path}. Restart Inbox to apply the change.")
 
 
+def scaffold(name, kind):
+    example = {"source": "documents", "notifier": "finish-board", "story_generator": "file-guide"}[kind]
+    local = Path.cwd() / "plugins"
+    if local.is_symlink() or name in dict(catalog()):
+        raise ValueError("Choose a local directory and an unused plugin name")
+    local.mkdir(exist_ok=True)
+    spec = dict(catalog())[example]
+    spec["description"] = f"Local {kind} plugin {name}"
+    code = (ROOT / example / "plugin.py").read_bytes()
+    target = local / name
+    target.mkdir()
+    write(target / "plugin.json", (json.dumps(spec, indent=2) + "\n").encode())
+    write(target / "plugin.py", code)
+    print(f"Created {target}. Edit both files, then run crit-team plugins check --local.")
+
+
+def status():
+    path = profile() / "team.json"
+    cfg = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
+    cfg = unique([(key.lower(), v) for key, v in cfg.items()])
+    print("Profile", path)
+    for name in cfg.get("sources") or []:
+        print("Source", name)
+    print("Guide", cfg.get("story_generator") or "built-in")
+    print("Notifier", cfg.get("notifier") or "off")
+    for name, plugin in (cfg.get("plugins") or {}).items():
+        fields = {k.lower(): v for k, v in plugin.items()}
+        program = fields.get("program", "")
+        args = fields.get("args") or []
+        ready = bool(program) and os.access(program, os.X_OK)
+        if args[:3] == ["-I", "-X", "utf8"] and len(args) >= 5:
+            ready = ready and Path(args[3]).is_file() and Path(args[3]).with_name("plugin.py").is_file()
+        print(name, "· installed" if ready else "· check program or enable again")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    commands.add_parser("list")
+    commands.add_parser("status")
     commands.add_parser("disable").add_argument("name")
-    enable = commands.add_parser("enable")
-    enable.add_argument("name")
-    enable.add_argument("values", nargs="*")
+    new = commands.add_parser("new")
+    new.add_argument("name")
+    new.add_argument("--kind", choices=list(OPERATIONS), default="story_generator")
+    for action in ("list", "check", "enable"):
+        sub = commands.add_parser(action)
+        sub.add_argument("--local", action="store_true", help="use plugins under the current directory")
+        if action == "enable":
+            sub.add_argument("name")
+            sub.add_argument("values", nargs="*")
     args = parser.parse_args()
-    if args.action == "list":
-        for name, spec in catalog():
-            print(" ".join([name, *spec["arguments"]]), "—", spec["description"])
+    source = Path.cwd() / "plugins" if getattr(args, "local", False) else ROOT
+    if args.action == "status":
+        return status()
+    if args.action in ("list", "check"):
+        specs = dict(catalog(source))
+        if not specs:
+            raise ValueError("No plugins found")
+        for name, spec in specs.items():
+            if args.action == "check":
+                validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
+                print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
+            else:
+                print(" ".join([name, *spec["arguments"]]), "—", spec["description"])
         return
     if not NAME.fullmatch(args.name):
         raise ValueError("Invalid plugin name")
-    update(args.action, args.name, getattr(args, "values", []))
+    if args.action == "new":
+        return scaffold(args.name, args.kind)
+    update(args.action, args.name, getattr(args, "values", []), source)
 
 
 if __name__ == "__main__":
+    if sys.version_info < (3, 9):
+        sys.exit("Install Python 3.9 or newer to manage plugins.")
     os.umask(0o077)
     try:
         main()

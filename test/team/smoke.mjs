@@ -131,7 +131,9 @@ try {
     plugins:{sample:{program:process.execPath, args:[provider, sourceCard], operations:['reviews.list','reviews.open']}},
   }));
   await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Saturday.\n');
-  await exec('python3', ['-I', resolve('plugins/manage.py'), 'enable', 'finish-board'], {env});
+  assert.match(await run(['doctor']), /catalog available/);
+  assert.match(await run(['plugins', 'check']), /OK github/);
+  await run(['plugins', 'enable', 'finish-board']);
   const inbox = start(['inbox', '--port', '0']);
   const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
   const inboxLocation = new URL(inboxLink);
@@ -143,6 +145,8 @@ try {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];
+  const waitSnapshot = () => page.waitForURL(url =>
+    /^review-[a-f0-9]{24}\.localhost$/.test(url.hostname) && url.pathname === '/' && !url.search);
   page.on('pageerror', error => errors.push(error.message));
   await context.route(/^https?:\/\//, route => {
     const host = new URL(route.request().url()).hostname;
@@ -195,21 +199,35 @@ try {
   const url = await run(['team', 'open', '--repo', project, '--base', base, '--head', head]);
   const first = await waitCard(card => card.head === head);
   const before = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
-  const story = await (await fetch(first.url + '/api/story')).json();
+  const author = ['team','guide','--session',first.id];
+  const draft = JSON.parse(await run([...author,'--export']));
+  assert.ok(draft.context.diff.includes('Sunday'));
+  const story = draft.story;
+  const draftFile = join(temp,'guide.json');
+  const apply = [...author,'--apply',draftFile];
+  await writeFile(draftFile, JSON.stringify({revision:draft.revision,story:{}}));
+  await assert.rejects(run(apply), /prologue/);
   story.prologue.diagram = 'flowchart LR\n  A[Check] --> B[Open]';
   story.chapters[0].comparison = {before: 'Saturday', after: 'Sunday'};
   story.chapters[0].screenshots = {before, after: before, focus: [10, 10, 50, 50]};
-  const storyResponse = await fetch(first.url + '/api/story', {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({story}),
-  });
-  assert.equal(storyResponse.status, 200, await storyResponse.text());
+  await writeFile(draftFile, JSON.stringify({revision:draft.revision,story}));
+  await run(apply);
+  await assert.rejects(run(apply), /Export a fresh draft/);
+  const updated = JSON.parse(await run([...author,'--export']));
+  assert.notEqual(updated.revision, draft.revision);
+  assert.equal(updated.story.chapters[0].comparison.after, 'Sunday');
   await page.goto(url);
-  await page.getByRole('button', {name: /Files in the repository root/}).first().waitFor();
+  await page.getByRole('button', {name: /Documentation · plan.md/}).first().waitFor();
   await page.locator('.crit-story-prologue .crit-render svg').first().waitFor();
+  await page.getByRole('button', {name:'Start review', exact:true}).waitFor();
   await page.keyboard.press('Shift+J');
   await page.getByText('Saturday', {exact: true}).first().waitFor();
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
+  await page.getByRole('button', {name:'Enlarge before screenshot'}).click();
+  await page.getByRole('button', {name:'Close image'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.crit-visual__dialog').waitFor({state:'detached'});
   await page.getByRole('button', {name: 'Comment on after screenshot'}).click();
   await page.getByRole('textbox', {name: 'Screenshot comment'}).fill('Confirm the Sunday time.');
   const sent = page.waitForResponse(response => response.url().endsWith('/api/comments') && response.request().method() === 'POST');
@@ -264,13 +282,26 @@ try {
   assert.equal(result.result.feedback_source, 'chat');
   assert.equal(result.result.approved, false);
   // The catalog must preserve the configured source and produce a valid Story.
-  await exec('python3', ['-I', resolve('plugins/manage.py'), 'enable', 'file-guide'], {env});
+  await run(['plugins', 'enable', 'file-guide']);
   // An Inbox-launched review uses its own authenticated browser origin.
-  await writeFile(sourceCard, JSON.stringify({repository:project, base, head, full_base:base}));
+  await writeFile(sourceCard, JSON.stringify({repository:project, base, head, full_base:base,
+    discussions:[{path:'plan.md',line:3,messages:[{body:'Does this cover Sundays?'}]}]}));
   await page.goto(inboxURL);
   const assigned = page.locator('li').filter({hasText:'Library schedule review'});
+  await assigned.waitFor();
+  await page.getByRole('button', {name:/^Assigned/}).click();
+  await page.keyboard.press('/');
+  const search = page.getByRole('searchbox');
+  await page.keyboard.type('missingjk');
+  await page.getByText(/No matching reviews/).waitFor();
+  assert.equal(await search.inputValue(), 'missingjk');
+  await page.keyboard.press('Escape');
+  await assigned.waitFor();
+  await page.setViewportSize({width:375,height:720});
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.setViewportSize({width:1280,height:800});
   await assigned.getByRole('button', {name:'Open review'}).click();
-  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  await waitSnapshot();
   const managed = await page.evaluate(async () => {
     const response = await fetch('/api/team/card');
     if (!response.ok) throw Error(await response.text());
@@ -279,6 +310,9 @@ try {
   assert.equal(managed.head, head);
   const generated = await page.evaluate(async () => (await fetch('/api/story')).json());
   assert.equal(generated.chapters[0].title, 'plan.md');
+  await page.getByRole('button', {name:'Start review', exact:true}).click();
+  await page.locator('.crit-team-thread summary').first().click();
+  await page.getByText('Does this cover Sundays?', {exact:true}).first().waitFor();
   const direct = new URL(page.url());
   direct.hostname = '127.0.0.1';
   direct.hash = '';
@@ -313,7 +347,7 @@ try {
   // Open the old review once without an agent, then restart again to continue.
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'Open review'}).click();
-  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  await waitSnapshot();
   const legacyCard = await waitCard(card => card.id === managed.id && card.url && card.state === 'finished');
   assert.equal(legacyCard.generation, managed.generation);
   assert.equal(JSON.parse(await readFile(reviewManifest, 'utf8')).team_finish_generation, managed.generation);
@@ -325,6 +359,7 @@ try {
   assert.equal(secondRound.head, head);
   assert.equal(await run(resultArgs(managed)), firstManagedReceipt);
   await page.goto(secondRound.url);
+  await waitSnapshot();
   const secondSession = await page.evaluate(async () => (await fetch('/api/session')).json());
   assert.ok(secondSession.review_comments.some(comment => comment.id === managedComment.id));
   const secondFinish = await page.evaluate(async () => {
@@ -354,7 +389,7 @@ try {
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'View full stack'}).waitFor();
   await assigned.getByRole('button', {name:'Open review'}).click();
-  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  await waitSnapshot();
   const recoveredCard = await page.evaluate(async () => {
     const response = await fetch('/api/team/card');
     if (!response.ok) throw Error(await response.text());
@@ -371,9 +406,35 @@ try {
   await writeFile(keyFile, 'truncated');
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'Open review'}).click();
-  await page.waitForURL(/review-[a-f0-9]{24}\.localhost/);
+  await waitSnapshot();
   assert.notEqual(new URL(page.url()).origin, authenticatedOrigin);
   assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).ok), true);
+  await writeFile(sourceCard, JSON.stringify({repository:project, base, head:next}));
+  await page.goto(inboxURL);
+  await page.getByText('Discussed', {exact:true}).first().waitFor();
+  await page.getByRole('button', {name:'Copy result command'}).first().waitFor();
+  await assigned.getByRole('button', {name:'View changes since review'}).click();
+  await waitSnapshot();
+  const automatic = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  assert.equal(automatic.base, head);
+  assert.equal(automatic.head, next);
+  await run(['plugins', 'disable', 'file-guide']);
+  const demo = await run(['demo']);
+  await page.goto(demo);
+  await page.getByRole('button', {name: 'Start review', exact:true}).click();
+  await page.getByText('return 10 <= hour < 16', {exact:true}).first().waitFor();
+  const original = await git('status', '--porcelain');
+  await git('branch', 'other', head);
+  await git('branch', 'trunk', base);
+  await page.goto(await run(['open', 'trunk', 'other']));
+  await waitSnapshot();
+  const other = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  assert.equal(other.head, head);
+  assert.equal(await git('rev-parse', 'HEAD'), next);
+  assert.equal(await git('status', '--porcelain'), original);
+  await page.goto(await run(['open', '--since', 'other', 'trunk']));
+  await waitSnapshot();
+  assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).json().then(c => c.base)), head);
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');
   assert.equal((await readdir(home)).some(name => name === '.crit'), false);

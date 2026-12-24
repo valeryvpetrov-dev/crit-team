@@ -8,11 +8,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
@@ -184,17 +186,39 @@ func teamResult(ctx context.Context, home string, args []string) error {
 func teamGuide(ctx context.Context, home string, args []string) error {
 	flags := flag.NewFlagSet("team guide", flag.ContinueOnError)
 	key := flags.String("session", "", "session ID from team list")
+	export := flags.Bool("export", false, "write an editable guide and the current diff to stdout")
+	apply := flags.String("apply", "", "load the edited JSON from a file or - for stdin")
 	if err := flags.Parse(args); err != nil {
 		return err
+	}
+	if *key == "" || flags.NArg() != 0 || (*export && *apply != "") {
+		return errors.New("use crit-team team guide --session ID [--export | --apply FILE]")
 	}
 	entry, found := daemon.FindAliveSession(*key)
 	if !found {
 		return errors.New("session is unavailable")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, entry.ConnURL()+"/api/team/guide", nil)
+	endpoint := entry.ConnURL() + "/api/team/guide"
+	var body io.Reader
+	if *export {
+		endpoint += "?mode=export"
+	} else if *apply != "" {
+		endpoint += "?mode=apply"
+		body = os.Stdin
+		if *apply != "-" {
+			file, err := os.Open(*apply)
+			if err != nil {
+				return err
+			}
+			defer file.Close()
+			body = file
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, body)
 	if err != nil {
 		return err
 	}
+	req.Header.Set("Content-Type", "application/json")
 	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
@@ -202,9 +226,17 @@ func teamGuide(ctx context.Context, home string, args []string) error {
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return errors.New("no changed hunks for a guide")
+	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("could not create guide: %s", resp.Status)
+		detail, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("could not create guide: %s (%s)", strings.TrimSpace(string(detail)), resp.Status)
+	}
+	if *export {
+		_, err = io.Copy(os.Stdout, resp.Body)
+		return err
 	}
 	fmt.Println(entry.ReviewBrowserURL("/#story"))
 	return nil

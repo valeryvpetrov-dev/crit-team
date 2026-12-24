@@ -58,3 +58,39 @@ func TestQueueDoesNotSubstituteSingleLayerForUnavailableStack(t *testing.T) {
 		t.Fatal("opened just one layer after the stack became unavailable")
 	}
 }
+
+type priorStore struct {
+	Store
+	cards []Card
+}
+
+func (s priorStore) Recent(int) ([]Card, error) { return s.cards, nil }
+
+func TestDeltaFromLocalFinish(t *testing.T) {
+	base := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	head := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	old := "cccccccccccccccccccccccccccccccccccccccc"
+	target := Target{Base: base, Head: head}
+	reopen := &testReopen{}
+	q := Queue{Sources: []Source{{Name: "example", Plugin: testSource{target}}}, Reopen: reopen}
+	prior := Card{Plugin: "example", SourceID: "change", Track: "local", Head: old, SourceBase: base}
+	for _, mutate := range []func(*Card){
+		func(c *Card) { c.Stack = true }, func(c *Card) { c.Plugin = "other" },
+		func(c *Card) { c.SourceID = "other" }, func(c *Card) { c.Head = head },
+		func(c *Card) { c.SourceBase = "" },
+	} {
+		c := prior
+		mutate(&c)
+		q.Store = priorStore{cards: []Card{c}}
+		if _, err := q.Open(context.Background(), "example", "change", head, "delta"); err == nil {
+			t.Fatal("opened stale delta or silently substituted full review")
+		}
+	}
+	q.Store = priorStore{cards: []Card{prior}}
+	if _, err := q.Open(context.Background(), "example", "change", head, "delta"); err != nil {
+		t.Fatal(err)
+	}
+	if reopen.target.Previous != old || reopen.target.PreviousBase != base || reopen.target.PreviousTrack != "local" {
+		t.Fatalf("wrong previous range: %+v", reopen.target)
+	}
+}

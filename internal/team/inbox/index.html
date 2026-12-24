@@ -9,6 +9,10 @@
 </head>
 <body>
   <main>
+    <div class="brand"><svg viewBox="0 0 32 32" width="25" height="25" aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="currentColor"/>
+      <path d="M8 11h7M8 16h4M8 21h6m2-4 3 3 6-8" stroke="var(--surface)" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg> Crit Team</div>
     <header>
       <h1>Review Inbox</h1>
       <div class="actions">
@@ -16,8 +20,26 @@
         <button id="refresh" type="button">Refresh</button>
       </div>
     </header>
+    <div class="tools">
+      <nav id="filters" aria-label="Review status"></nav>
+      <input id="search" type="search" placeholder="Search reviews, projects or SHA" aria-label="Search reviews" aria-keyshortcuts="/">
+    </div>
     <p id="status" role="status">Loading reviews…</p>
     <div id="reviews"></div>
+    <details id="start">
+      <summary>Start a review</summary>
+      <p>Run a command in your terminal, then refresh Inbox. Replace branch names and request numbers with your own.</p>
+      <dl>
+        <dt>Try the sample project</dt><dd><code>crit-team demo</code></dd>
+        <dt>Working tree</dt><dd><code>crit-team review</code></dd>
+        <dt>Your branch</dt><dd><code>crit-team open main</code></dd>
+        <dt>Another branch</dt><dd><code>crit-team open origin/main origin/fix</code></dd>
+        <dt>GitHub or GitLab</dt><dd><code>crit-team review --pr 42</code> or <code>crit-team review --mr 17</code></dd>
+        <dt>Local document</dt><dd><code>crit-team review --no-open plan.md</code></dd>
+        <dt>Connect sources</dt><dd><code>crit-team plugins list</code></dd>
+      </dl>
+    </details>
+    <footer><kbd>/</kbd> Search &nbsp; <kbd>J</kbd> <kbd>K</kbd> Navigate &nbsp; <kbd>Enter</kbd> Select</footer>
   </main>
 </body>
 </html>

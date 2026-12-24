@@ -1,5 +1,5 @@
 {
-  "description": "Review Markdown and text files in one local folder.",
+  "description": "Review Markdown and text documents in a folder, with file changes checked on open.",
   "kind": "source",
   "arguments": ["directory"]
 }

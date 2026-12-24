@@ -28,7 +28,7 @@ window.crit.team = (() => {
       inbox.href = config.inbox;
       inbox.hidden = false;
       const guide = document.getElementById('teamGuideButton');
-      guide.hidden = false;
+      guide.hidden = config.can_guide === false;
       guide.addEventListener('click', async () => {
         guide.disabled = true;
         try {
@@ -105,7 +105,21 @@ window.crit.team = (() => {
         if (compares) side.appendChild(make('strong', 'crit-visual__label', label));
         side.appendChild(make('span', 'crit-visual__text', value));
         if (pair) {
-          const frame = make('div', 'crit-visual__frame');
+          const frame = make('button', 'crit-visual__frame');
+          frame.type = 'button';
+          frame.setAttribute('aria-label', 'Enlarge ' + label.toLowerCase() + ' screenshot');
+          frame.addEventListener('click', () => {
+            const dialog = make('dialog', 'crit-visual__dialog');
+            dialog.setAttribute('aria-label', image.alt);
+            const close = make('button', 'btn', 'Close image');
+            close.type = 'button';
+            close.addEventListener('click', () => dialog.close());
+            dialog.addEventListener('close', () => dialog.remove(), {once: true});
+            dialog.addEventListener('keydown', event => event.stopPropagation());
+            dialog.append(close, image.cloneNode());
+            document.body.appendChild(dialog);
+            dialog.showModal();
+          });
           const image = make('img', 'crit-visual__image');
           image.alt = label + ': ' + value;
           image.src = i ? screenshots.after : screenshots.before;
@@ -132,15 +146,16 @@ window.crit.team = (() => {
     if (panel.childElementCount) parent.appendChild(panel);
   }
 
-  function renderDiscussions(parent) {
-    if (!discussions.length) return;
+  function renderDiscussions(parent, paths) {
+    const threads = paths ? discussions.filter(thread => paths.has(thread.path)) : discussions;
+    if (!threads.length) return;
     const container = make('section', 'crit-team-discussions');
-    container.appendChild(make('h3', '', 'Source discussions'));
-    for (const discussion of discussions) {
+    container.appendChild(make('h3', '', 'Source discussions · ' + threads.length));
+    for (const discussion of threads) {
       const thread = make('details', 'crit-team-thread');
       const location = discussion.path ?
         discussion.path + (discussion.line ? ':' + discussion.line : '') : 'General discussion';
-      const status = discussion.resolved ? 'Resolved' : 'Open';
+      const status = discussion.resolved ? 'Resolved' : 'Discussion';
       thread.appendChild(make('summary', '', location + ' · ' + status));
       for (const message of discussion.messages || []) {
         const line = make('div', 'crit-team-thread__message');
@@ -165,5 +180,24 @@ window.crit.team = (() => {
     parent.appendChild(container);
   }
 
-  return {init, reaction, renderVisuals, renderDiscussions};
+  function guideProgress(parent, pages, state, show) {
+    if (!pages.length || !document.body.classList.contains('crit-team-enabled')) return;
+    const remaining = pages.filter(page => state(page) !== 'done');
+    const done = pages.length - remaining.length;
+    const bar = make('div', 'crit-guide-progress');
+    const meter = make('progress');
+    meter.setAttribute('aria-label', 'Review progress');
+    meter.max = pages.length;
+    meter.value = done;
+    if (remaining.length) {
+      const start = make('button', 'btn btn-primary', done || state(remaining[0]) === 'partial' ? 'Continue review' : 'Start review');
+      start.type = 'button';
+      start.addEventListener('click', () => show(remaining[0]));
+      bar.appendChild(start);
+    }
+    bar.append(meter, make('span', '', done + ' of ' + pages.length + ' sections reviewed'));
+    parent.appendChild(bar);
+  }
+
+  return {init, reaction, renderVisuals, renderDiscussions, guideProgress};
 })();

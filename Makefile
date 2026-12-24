@@ -104,7 +104,7 @@ test-preview: build
 
 .PHONY: team
 team:
-	go build -trimpath -buildvcs=false -ldflags '-X main.version=0.25.1-team.4 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
+	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.version=0.25.1-team.5 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
 
 .PHONY: team-dist
 team-dist:
@@ -115,11 +115,13 @@ team-dist:
 	python3 scripts/package-team.py dist/crit-team
 
 .PHONY: install-team test-catalog
-install-team: team
-	@set -eu; bin="$$HOME/.local/bin"; mkdir -p "$$bin"; \
-	test ! -d "$$bin/crit-team"; tmp=$$(mktemp "$$bin/.crit-team.XXXXXX"); \
-	trap 'rm -f "$$tmp"' EXIT; install -m 755 dist/crit-team "$$tmp"; \
-	mv -f "$$tmp" "$$bin/crit-team"; echo "Installed $$bin/crit-team"
+install-team:
+	@sh ./install.sh
 
 test-catalog:
 	python3 -I test/team/catalog.py
+
+.PHONY: test-team
+test-team: team test-catalog
+	go test ./internal/team/... ./internal/teamaccess
+	node test/team/smoke.mjs

@@ -10,6 +10,31 @@ let timer;
 let seen;
 let loading = false;
 let audio;
+let opening = false;
+let reviews = [];
+let filter = 'all';
+const search = $('search');
+const groups = [['all', 'All'], ['open', 'Open'], ['assigned', 'Assigned'], ['finished', 'Finished']];
+const hints = {
+  check_gh: 'Check gh auth status and your repository access.',
+  check_glab: 'Check glab auth status and your repository access.',
+  project_mismatch: 'Check the configured project and the clone’s origin URL.',
+  revision_changed: 'The review changed. Refresh Inbox before opening it.',
+  fetch_commits: 'Fetch the base and head into the configured clone, then retry.',
+  folder_changed: 'Check the directory configured for documents.',
+  too_many_results: 'This source has more results than the plugin can load.',
+};
+function explain(message) {
+  return message.replace(/plugin returned ([a-z_]+)/g, (original, code) => Object.hasOwn(hints, code) ? hints[code] : original);
+}
+for (const [value, title] of groups) {
+  const tab = element('button', title);
+  tab.type = 'button';
+  tab.dataset.state = value;
+  tab.addEventListener('click', () => { filter = value; render(); });
+  $('filters').appendChild(tab);
+}
+search.addEventListener('input', render);
 
 const key = new URLSearchParams(location.hash.slice(1)).get('key');
 if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
@@ -49,6 +74,8 @@ function cardKey(card) {
 }
 
 async function open(card, scope, trigger) {
+  if (opening) return;
+  opening = true;
   trigger.disabled = true;
   status.textContent = 'Opening review…';
   try {
@@ -62,7 +89,8 @@ async function open(card, scope, trigger) {
     if (!url) throw new Error('Review returned an invalid URL.');
     location.assign(url);
   } catch (error) {
-    status.textContent = error.message || 'Could not open the review.';
+    status.textContent = explain(error.message || 'Could not open the review.');
+    opening = false;
     trigger.disabled = false;
   }
 }
@@ -70,6 +98,11 @@ async function open(card, scope, trigger) {
 function renderCard(card) {
   const row = element('li');
   const label = element('div', '', 'entry');
+  row.dataset.state = card.state;
+  const verdict = {approved: 'Approved', changes_requested: 'Changes requested', discussed: 'Discussed'};
+  if (card.state === 'finished' && Object.hasOwn(verdict, card.verdict)) {
+    label.appendChild(element('span', verdict[card.verdict], 'badge ' + card.verdict));
+  }
   label.appendChild(element('strong', card.title));
   const parts = [card.project, card.kind, card.head?.slice(0, 8), card.round ? 'Round ' + card.round : ''];
   if (card.priority) parts.push(['', 'Low', 'Medium', 'High'][card.priority]);
@@ -87,16 +120,40 @@ function renderCard(card) {
     link.href = localURL;
     link.dataset.key = key;
     actions.appendChild(link);
-  } else if (card.plugin) {
+  } else if (card.state === 'assigned' && card.plugin) {
     actions.appendChild(button('Open review', key, e => open(card, 'layer', e.currentTarget)));
     if (card.has_delta) actions.appendChild(button('View changes since review', key + ':delta', e => open(card, 'delta', e.currentTarget)));
     if (card.has_stack) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
+  }
+  if (card.state === 'finished' && /^[a-f0-9]{12}$/.test(card.id) &&
+      /^[0-9TZ.:+-]+$/.test(card.generation) && Number.isSafeInteger(card.round) && card.round > 0) {
+    const command = 'crit-team team result --session ' + card.id + ' --generation ' + card.generation + ' --round ' + card.round;
+    actions.appendChild(button('Copy result command', key + ':copy', async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        status.textContent = 'Copied. Run the command in your terminal to read the saved review.';
+      } catch {
+        status.textContent = command;
+      }
+    }));
   }
   if (actions.childElementCount) row.appendChild(actions);
   return row;
 }
 
-function render(cards) {
+function render() {
+  const terms = search.value.toLowerCase().trim().split(/\s+/);
+  const matches = reviews.filter(card => {
+    const text = [card.title, card.project, card.kind, card.head, card.plugin, card.verdict?.replaceAll('_', ' ')].join(' ').toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  groups.forEach(([state, title], index) => {
+    const tab = $('filters').children[index];
+    const count = matches.filter(card => state === 'all' || card.state === state).length;
+    tab.replaceChildren(document.createTextNode(title), element('span', String(count)));
+    tab.setAttribute('aria-pressed', String(filter === state));
+  });
+  const cards = matches.filter(card => filter === 'all' || card.state === filter);
   const focused = queue.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   queue.replaceChildren();
   for (const [title, state] of [['Open', 'open'], ['Assigned', 'assigned'], ['Finished', 'finished']]) {
@@ -107,9 +164,7 @@ function render(cards) {
     queue.append(element('h2', title), list);
   }
   if (!cards.length) {
-    const example = element('p', 'From your project directory, run ');
-    example.append(element('code', 'crit-team review --no-open plan.md'), document.createTextNode(' to add a review.'));
-    queue.appendChild(example);
+    queue.append(element('p', reviews.length ? 'No matching reviews. Try a different filter or search.' : 'Your Inbox is empty.', 'empty'));
   }
   if (focused) queue.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 }
@@ -154,8 +209,10 @@ async function reload() {
     if (!response.ok) throw new Error('Could not load reviews.');
     const data = await response.json();
     interval = data.refresh * 1000;
-    status.textContent = data.errors?.join(' ') || '';
-    render(data.reviews);
+    if (!opening) status.textContent = explain(data.errors?.join(' ') || '');
+    if (!seen && !data.reviews.length) $('start').open = true;
+    reviews = data.reviews;
+    if (!opening) render();
     signal(data.reviews, data.notifications);
   } catch (error) {
     status.textContent = error.message || 'Could not load reviews.';
@@ -175,7 +232,23 @@ notifications.addEventListener('click', async () => {
 });
 
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['j', 'k'].includes(event.key)) return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.target === search) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      search.value = '';
+      render();
+      search.blur();
+    }
+    if (event.key === 'Enter') queue.querySelector('[data-key]')?.focus();
+    return;
+  }
+  if (event.key === '/') {
+    event.preventDefault();
+    search.focus();
+    return;
+  }
+  if (!['j', 'k'].includes(event.key)) return;
   const actions = Array.from(queue.querySelectorAll('[data-key]'));
   if (!actions.length) return;
   event.preventDefault();

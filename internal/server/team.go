@@ -3,14 +3,17 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
@@ -97,7 +100,8 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, map[string]any{
-		"inbox": fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port)), "reactions": cfg.Reactions,
+		"can_guide": s.teamCard().Kind != "files",
+		"inbox":     fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port)), "reactions": cfg.Reactions,
 	})
 }
 
@@ -139,7 +143,8 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
 	receipt := team.Completion{
 		Session: card.ID, Generation: card.Generation, Round: card.Round, Base: card.Base, Head: card.Head,
-		Track: meta.Track, SourceBase: meta.SourceBase,
+		Track: meta.Track, SourceBase: meta.SourceBase, Stack: meta.Stack,
+		Project: card.Project, Plugin: card.Plugin, SourceID: card.SourceID,
 		Title: card.Title, Kind: card.Kind, Result: payload, Review: review, CompletedAt: time.Now().UTC(),
 	}
 	if err := s.session.Load().WriteTeamFinishGeneration(card.Generation, card.Round); err != nil {
@@ -272,6 +277,50 @@ func (s *Server) handleTeamReaction(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"reaction": *req.Reaction})
 }
 
+type guideDraft struct {
+	Revision string             `json:"revision"`
+	Context  *team.GuideRequest `json:"context,omitempty"`
+	Story    *session.Story     `json:"story"`
+}
+
+// The ordinary Story fingerprint covers hunk positions. Agent edits also
+// need to detect changed text at the same positions and a newer author edit.
+func guideRevision(card team.Card, scope session.StoryScope, prior *session.Story) string {
+	hash := sha256.New()
+	_ = json.NewEncoder(hash).Encode([]any{card.ID, card.Generation, card.Round, scope, prior})
+	return fmt.Sprintf("%x", hash.Sum(nil))
+}
+
+func buildLocalGuide(scope session.StoryScope, byFile map[string]string, request team.GuideRequest) (session.Story, error) {
+	request.Details = make(map[team.GuideHunk]team.GuideDetail, len(request.Hunks))
+	for _, file := range scope.Files {
+		if file.Ignored {
+			continue
+		}
+		for _, hunk := range file.Hunks {
+			detail := team.GuideDetail{FollowUp: byFile[file.Path] != ""}
+			for _, line := range hunk.RawLines {
+				switch line.Type {
+				case "add":
+					detail.Added++
+					detail.After = strings.TrimSpace(line.Content)
+				case "del":
+					detail.Removed++
+					detail.Before = strings.TrimSpace(line.Content)
+				}
+			}
+			request.Details[team.GuideHunk{Path: file.Path, OldStart: hunk.OldStart}] = detail
+		}
+	}
+	var guide session.Story
+	data, err := json.Marshal(team.BuildGuide(request))
+	if err != nil {
+		return guide, err
+	}
+	err = json.Unmarshal(data, &guide)
+	return guide, err
+}
+
 func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -284,7 +333,12 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	input, indexed, _ := story.FromScope(scope)
 	fingerprint := story.Fingerprint(indexed)
 	previous := sess.GetStory()
-	if scope.HeadSHA != "" && previous != nil && previous.BaseSHA == scope.BaseSHA && previous.HeadSHA == scope.HeadSHA &&
+	mode := r.URL.Query().Get("mode")
+	if mode != "" && mode != "export" && mode != "apply" {
+		http.Error(w, "Unknown guide action", http.StatusBadRequest)
+		return
+	}
+	if mode == "" && scope.HeadSHA != "" && previous != nil && previous.BaseSHA == scope.BaseSHA && previous.HeadSHA == scope.HeadSHA &&
 		previous.ScopeFingerprint == fingerprint {
 		writeJSON(w, previous)
 		return
@@ -308,9 +362,37 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var guide session.Story
-	if cfg.Story == "" {
-		data, err := json.Marshal(team.BuildGuide(request))
-		if err != nil || json.Unmarshal(data, &guide) != nil {
+	if mode == "export" || mode == "apply" {
+		revision := guideRevision(card, scope, previous)
+		if mode == "export" {
+			draft := previous
+			if draft == nil || draft.BaseSHA != scope.BaseSHA || draft.HeadSHA != scope.HeadSHA || draft.ScopeFingerprint != fingerprint {
+				guide, err = buildLocalGuide(scope, byFile, request)
+				if err != nil {
+					http.Error(w, "Could not create a draft", http.StatusInternalServerError)
+					return
+				}
+				draft = &guide
+			}
+			request.Diff = story.BuildPrep(input).Text
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, guideDraft{Revision: revision, Context: &request, Story: draft})
+			return
+		}
+		var submitted guideDraft
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20))
+		if dec.Decode(&submitted) != nil || dec.Decode(new(any)) != io.EOF || submitted.Story == nil {
+			http.Error(w, "Expected one JSON object with revision and story, up to 10 MiB", http.StatusBadRequest)
+			return
+		}
+		if submitted.Revision != revision {
+			http.Error(w, "The review or guide changed. Export a fresh draft", http.StatusConflict)
+			return
+		}
+		guide = *submitted.Story
+	} else if cfg.Story == "" {
+		guide, err = buildLocalGuide(scope, byFile, request)
+		if err != nil {
 			http.Error(w, "Could not build the guide", http.StatusInternalServerError)
 			return
 		}
@@ -328,7 +410,8 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	live := sess.StoryScope(sess.IgnorePatterns)
 	liveInput, liveIndexed, liveIgnored := story.FromScope(live)
 	liveFingerprint := story.Fingerprint(liveIndexed)
-	if !reflect.DeepEqual(liveInput, input) || liveFingerprint != request.ScopeFingerprint {
+	if !reflect.DeepEqual(liveInput, input) || liveFingerprint != request.ScopeFingerprint ||
+		(mode == "apply" && (s.session.Load() != sess || guideRevision(s.teamCard(), live, sess.GetStory()) != guideRevision(card, scope, previous))) {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
 		return
 	}

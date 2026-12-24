@@ -13,8 +13,11 @@ class Project:
         self.state, self.host, self.project, self.repo = state, host, int(project), repo
         self.endpoint = f"projects/{self.project}"
         self.prefix = hashlib.sha256(f"{host}/{project}".encode()).hexdigest()[:24]
-        origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=repo,
-                                         text=True, timeout=3).strip()
+        try:
+            origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=repo,
+                                             text=True, timeout=3).strip()
+        except (OSError, subprocess.SubprocessError):
+            raise PluginError("project_mismatch")
         with ThreadPoolExecutor(max_workers=2) as pool:
             info, user = pool.map(self.get, [self.endpoint, "user"])
         if info["id"] != self.project or origin not in (info["ssh_url_to_repo"], info["http_url_to_repo"]):
@@ -110,7 +113,7 @@ def open_review(data, state, *args):
     row, base = project.revision(int(match[1]), data["head"])
     target = {"repository": project.repo, "base": base, "head": data["head"],
               "project": project.label, "title": row["title"], "discussions": project.discussions(row)}
-    if data.get("scope") == "layer":
+    if data.get("scope") in ("layer", "delta"):
         return target
     parents = project.stack(row, project.reviews())
     if parents:

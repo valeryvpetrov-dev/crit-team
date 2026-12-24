@@ -1,6 +1,6 @@
 # Contributing to Crit Team
 
-See the [plugin workflow](plugins/README.md#contribute) for the catalog. Run `make install-team` to install this fork and `make test-catalog` to test plugins. Target the private repository’s `team-fork` branch. Keep credentials, private settings and real review data out of commits.
+See the [plugin workflow](plugins/README.md#contribute) for the catalog. Run `make install-team` to install this fork and `make test-catalog` to test plugins. Run `crit-team plugins new my-guide` and `crit-team plugins check --local` to work on a catalog entry. For a browser check, install the Playwright dependencies in `test/e2e`, then run `make test-team` from the root with `CRIT_TEAM_BROWSER` set to your Chromium executable. Target the private repository’s `team-fork` branch. Keep credentials, private settings and real review data out of commits.
 
 # Contributing to Crit
 

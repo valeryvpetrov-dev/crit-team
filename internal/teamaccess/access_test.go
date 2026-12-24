@@ -2,9 +2,12 @@ package teamaccess
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -40,5 +43,27 @@ func TestKeyWriteFailureCanBeRetried(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("key file mode is %o", info.Mode().Perm())
+	}
+}
+
+func TestReviewFirstPageKeepsStrictCookie(t *testing.T) {
+	key, err := ensureKey(filepath.Join(t.TempDir(), ".team-access"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []string{"story", "document", "https://example.invalid/"} {
+		url := key.BrowserURL("http://127.0.0.1:8000", "/#"+view)
+		rec := httptest.NewRecorder()
+		if key.Allow(rec, httptest.NewRequest(http.MethodGet, url, nil)) {
+			t.Fatal("expected handoff page")
+		}
+		response := rec.Result()
+		if response.StatusCode != http.StatusOK || len(response.Cookies()) != 1 || !response.Cookies()[0].HttpOnly ||
+			response.Cookies()[0].SameSite != http.SameSiteStrictMode || response.Header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatal("expected a same-origin cookie handoff")
+		}
+		if strings.Contains(rec.Body.String(), string(key)) || strings.Contains(rec.Body.String(), "example.invalid") {
+			t.Fatal("handoff page echoed private or arbitrary input")
+		}
 	}
 }

@@ -11761,7 +11761,7 @@
       prologueEl.appendChild(dia);
     }
     view.appendChild(prologueEl);
-    window.crit.team?.renderDiscussions(view);
+    window.crit.team?.guideProgress(view, storyState.pages, storyStatusClass, page => showStory(storyPageId(page)));
 
     const divider = document.createElement('div');
     divider.className = 'crit-story-divider';
@@ -11797,6 +11797,7 @@
       toc.appendChild(item);
     });
     view.appendChild(toc);
+    window.crit.team?.renderDiscussions(view);
 
     inner.appendChild(view);
   }
@@ -11865,6 +11866,7 @@
       sum.innerHTML = commentMd.render(page.summary);
       view.appendChild(sum);
     }
+    window.crit.team?.renderDiscussions(view, page.refsByFile);
     if (!isSupport && window.crit.team) {
       window.crit.team.renderVisuals(view, null, page.comparison, page.screenshots,
         (label, side, trigger) => {

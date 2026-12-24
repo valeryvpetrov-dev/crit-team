@@ -122,13 +122,16 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 		return "", "", errors.New("unsupported Git object format")
 	}
 	track := sha256.Sum256([]byte(objects + "\x00" + target.Track))
+	if target.PreviousTrack != "" && target.PreviousTrack != hex.EncodeToString(track[:]) {
+		return "", "", errors.New("the local repository changed since the last review. Open the full review")
+	}
 	sum := sha256.Sum256([]byte(strings.Join([]string{hex.EncodeToString(track[:]), target.Base, target.Head, target.PreviousBase, target.Previous, fmt.Sprint(target.Protected)}, "\x00")))
 	root := filepath.Join(userdirs.StateDir(a.Home), "team-snapshots")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		return "", "", err
 	}
 	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
-	meta := Snapshot{Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID,
+	meta := Snapshot{Stack: target.Stack, Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID,
 		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions,
 		Protected: target.Protected}
 	if meta.Project == "" {
@@ -176,6 +179,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 }
 
 type Snapshot struct {
+	Stack        bool              `json:"stack,omitempty"`
 	Protected    bool              `json:"protected,omitempty"`
 	Track        string            `json:"track,omitempty"`
 	Plugin       string            `json:"plugin,omitempty"`

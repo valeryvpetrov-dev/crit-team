@@ -58,6 +58,11 @@ type Plugin interface {
 }
 
 type Card struct {
+	Verdict string `json:"verdict,omitempty"`
+	// Receipt metadata stays local, including when a card is sent to a notifier.
+	Track      string    `json:"-"`
+	SourceBase string    `json:"-"`
+	Stack      bool      `json:"-"`
 	ID         string    `json:"id"`
 	Title      string    `json:"title"`
 	Kind       string    `json:"kind"`
@@ -77,20 +82,22 @@ type Card struct {
 }
 
 type Target struct {
-	Repository   string       `json:"repository"`
-	Base         string       `json:"base"`
-	Head         string       `json:"head"`
-	Previous     string       `json:"previous,omitempty"`
-	PreviousBase string       `json:"previous_base,omitempty"`
-	FullBase     string       `json:"full_base,omitempty"`
-	Document     string       `json:"document,omitempty"`
-	Track        string       `json:"-"`
-	Plugin       string       `json:"-"`
-	SourceID     string       `json:"-"`
-	Protected    bool         `json:"-"`
-	Label        string       `json:"title,omitempty"`
-	Project      string       `json:"project,omitempty"`
-	Discussions  []Discussion `json:"discussions,omitempty"`
+	PreviousTrack string       `json:"-"`
+	Stack         bool         `json:"-"`
+	Repository    string       `json:"repository"`
+	Base          string       `json:"base"`
+	Head          string       `json:"head"`
+	Previous      string       `json:"previous,omitempty"`
+	PreviousBase  string       `json:"previous_base,omitempty"`
+	FullBase      string       `json:"full_base,omitempty"`
+	Document      string       `json:"document,omitempty"`
+	Track         string       `json:"-"`
+	Plugin        string       `json:"-"`
+	SourceID      string       `json:"-"`
+	Protected     bool         `json:"-"`
+	Label         string       `json:"title,omitempty"`
+	Project       string       `json:"project,omitempty"`
+	Discussions   []Discussion `json:"discussions,omitempty"`
 }
 
 type Discussion struct {
@@ -107,6 +114,10 @@ type Message struct {
 }
 
 type Completion struct {
+	Plugin      string          `json:"plugin,omitempty"`
+	SourceID    string          `json:"source_id,omitempty"`
+	Project     string          `json:"project,omitempty"`
+	Stack       bool            `json:"stack,omitempty"`
 	Session     string          `json:"session"`
 	Generation  string          `json:"generation"`
 	Round       int             `json:"round"`
@@ -153,6 +164,19 @@ type Queue struct {
 type Listing struct {
 	Reviews []Card   `json:"reviews"`
 	Errors  []string `json:"errors,omitempty"`
+}
+
+// Only compare a single assignment with its own last single-layer Finish.
+// A full stack may include unrelated feedback from its parents.
+func priorRound(cards []Card, plugin, id, head string) (Card, bool) {
+	var latest Card
+	for _, c := range cards {
+		if c.Plugin == plugin && c.SourceID == id && !c.Stack && c.Track != "" &&
+			ValidCommit(c.SourceBase) && ValidCommit(c.Head) && (latest.Track == "" || c.Started.After(latest.Started)) {
+			latest = c
+		}
+	}
+	return latest, latest.Track != "" && latest.Head != head
 }
 
 func (q Queue) Listing(ctx context.Context) Listing {
@@ -206,6 +230,8 @@ func (q Queue) Listing(ctx context.Context) Listing {
 		}
 		seen := map[string]bool{}
 		for _, card := range cards {
+			_, hasPrior := priorRound(recent, source.Name, card.ID, card.Head)
+			card.HasDelta = card.HasDelta || hasPrior
 			if seen[card.ID] || !ValidID(card.ID) || !ValidCommit(card.Head) || strings.TrimSpace(card.Title) == "" ||
 				(!card.HasDelta && !card.HasStack && slices.ContainsFunc(live, func(active Card) bool {
 					return active.Plugin == source.Name && active.SourceID == card.ID && active.Head == card.Head && active.State == "open"
@@ -213,7 +239,10 @@ func (q Queue) Listing(ctx context.Context) Listing {
 				continue
 			}
 			seen[card.ID] = true
-			card.URL = ""
+			card.URL, card.Generation, card.SourceID, card.Verdict, card.Round = "", "", "", "", 0
+			if card.Priority < 0 || card.Priority > 3 {
+				card.Priority = 0
+			}
 			card.Plugin = source.Name
 			card.State = "assigned"
 			out.Reviews = append(out.Reviews, card)
@@ -275,10 +304,27 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			if target.FullBase == "" {
 				return "", errors.New("full stack unavailable for this revision; refresh Inbox or open the single review")
 			}
+			target.Stack = true
 			target.Base = target.FullBase
 			target.Previous = ""
 		case "layer":
 			target.Previous = ""
+		case "delta":
+			if target.Previous == "" && q.Store != nil {
+				recent, err := q.Store.Recent(20)
+				if err != nil {
+					return "", errors.New("could not load the last review")
+				}
+				if prior, ok := priorRound(recent, plugin, id, head); ok {
+					target.Previous, target.PreviousBase, target.PreviousTrack = prior.Head, prior.SourceBase, prior.Track
+				}
+			}
+			if target.Document != "" || target.Previous == "" || target.Previous == head {
+				return "", errors.New("no earlier revision available. Refresh Inbox or open the full review")
+			}
+		}
+		if target.Previous == "" {
+			target.PreviousBase = ""
 		}
 		return q.Reopen.Open(ctx, target)
 	}

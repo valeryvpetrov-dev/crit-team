@@ -92,9 +92,9 @@ def main():
             add_file(archive, binary.name, binary, executable=True)
             # Read docs and plugins from one committed tree.
             tree = command("git", "rev-parse", "HEAD^{tree}")
-            entries = command("git", "ls-tree", "-rz", tree, "--", "plugins", "README.md", "LICENSE",
+            entries = command("git", "ls-tree", "-rz", tree, "--", "plugins", "README.md", "LICENSE", "install.sh",
                               "ASSETS-PROVENANCE.txt", "docs/team-plugins.md", "examples/team-plugin/notify.py",
-                              "docs/frontend-js.md")
+                              "docs/frontend-js.md", "docs/images/team-guide.png", "docs/team-guide.md")
             for entry in entries.rstrip("\0").split("\0"):
                 metadata, name = entry.split("\t", 1)
                 mode, kind, oid = metadata.split()
@@ -105,7 +105,7 @@ def main():
                         continue
                 if kind != "blob" or mode not in ("100644", "100755"):
                     raise SystemExit(f"Expected a regular file: {name}")
-                add_bytes(archive, name, subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT))
+                add_bytes(archive, name, subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT), name == "install.sh")
             add_file(archive, "licenses/go/stdlib/LICENSE", Path(command("go", "env", "GOROOT")) / "LICENSE")
             add_file(archive, "licenses/fonts/LICENSES.txt", ROOT / "web/fonts/excalidraw/LICENSES.txt")
             for name, folder in sorted(module_paths.items()):

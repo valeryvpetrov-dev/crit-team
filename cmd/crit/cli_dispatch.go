@@ -247,12 +247,23 @@ Run the internal foreground review server.`, hidden: true},
 func init() {
 	if userdirs.IsTeam() {
 		commandRegistry = append(commandRegistry, []commandDescriptor{
+			{name: "open", handler: runQuickReview, help: quickHelp},
+			{name: "demo", handler: runDemo, help: "Usage: crit-team demo\n\nPrint a private link to a local sample review."},
+			{name: "doctor", handler: runDoctor, help: "Usage: crit-team doctor\n\nCheck local tools and configuration without starting plugins."},
+			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
+       crit-team plugins status
+       crit-team plugins enable [--local] NAME [ARGS...]
+       crit-team plugins disable NAME
+       crit-team plugins new NAME [--kind source|story_generator|notifier]
+       crit-team plugins check [--local]
+
+Manage trusted local plugins. Use --local for ./plugins instead of the bundled catalog.`},
 			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
 
 Print a private browser address for local reviews and configured assignments.`},
 			{name: "team", handler: runTeam, help: `Usage: crit team list
        crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
-       crit team guide --session ID
+       crit team guide --session ID [--export | --apply FILE]
        crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
        crit team cleanup [--days DAYS] [--force]
 
@@ -349,6 +360,10 @@ func printCommandHelp(command commandDescriptor) {
 }
 
 func printHelp() {
+	if userdirs.IsTeam() {
+		printTeamHelp()
+		return
+	}
 	fmt.Fprintf(os.Stderr, `crit — inline code review for AI agent workflows
 
 Getting started:
@@ -438,9 +453,6 @@ Configuration:
 
 Learn more: https://crit.md
 `, strings.Join(visibleCommandNames(), ", "), strings.Join(availableIntegrations(), ", "))
-	if userdirs.IsTeam() {
-		fmt.Fprintln(os.Stderr, "\nCrit Team: crit-team inbox · crit-team help team")
-	}
 }
 
 func visibleCommandNames() []string {

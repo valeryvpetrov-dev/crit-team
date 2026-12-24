@@ -1,4 +1,5 @@
 """Save one record per event and render finished rounds as plain text in Markdown."""
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -17,10 +18,15 @@ def save(path, text):
 def render(state):
     lines = ["# Review decisions", ""]
     for path in sorted(state.glob("finished-*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True):
-        event = json.loads(path.read_text(encoding="utf-8"))
-        card = event["card"]
-        title = " ".join(card["title"].split())
-        lines.append(f"    {event['verdict']}  {card.get('head', '')[:12]}  round {card['round']}  {title}")
+        try:
+            event = json.loads(path.read_text(encoding="utf-8"))
+            card = event["card"]
+            title = " ".join(card["title"].split())
+            project = " ".join(card.get("project", "").split())
+            stamp = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+            lines.append(f"    {stamp}  {event['verdict']}  {project}  {card.get('head', '')[:12]}  round {card['round']}  {title}")
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            lines.append("    Unreadable receipt. Check the local event files.")
     save(state / "decisions.md", "\n".join(lines) + "\n")
 
 

@@ -9,7 +9,7 @@ LIMIT = 8 << 20
 
 
 def entries(folder):
-    if Path(folder).resolve(strict=True) != Path(folder):
+    if not Path(folder).is_dir() or Path(folder).resolve() != Path(folder):
         raise PluginError("folder_changed")
     for path in sorted(Path(folder).iterdir()):
         if path.name.startswith(".") or path.suffix.lower() not in {".md", ".markdown", ".txt"}:
@@ -30,7 +30,7 @@ def card(key, path):
     if len(raw) > LIMIT:
         return None
     raw.decode("utf-8")
-    return {"id": key, "title": path.name, "kind": "Document",
+    return {"id": key, "title": path.name, "kind": "Document", "project": path.parent.name,
             "head": hashlib.sha256(raw).hexdigest(),
             "started_at": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()}
 
@@ -52,7 +52,7 @@ def open_review(data, state, folder):
         if key == data["id"]:
             item = card(key, path)
             if item and item["head"] == data["head"]:
-                return {"document": str(path), "head": item["head"], "title": item["title"]}
+                return {"document": str(path), "head": item["head"], "title": item["title"], "project": item["project"]}
     raise PluginError("revision_changed")
 
 

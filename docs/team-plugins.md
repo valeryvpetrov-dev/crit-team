@@ -4,6 +4,10 @@ Crit Team separates review operations from the adapters that provide data and ru
 
 For ready-to-use sources, a guide generator, a local Finish board and a contributor walkthrough, see the [plugin catalog](../plugins/README.md).
 
+Use `crit-team plugins new my-guide` to create a template. Run `crit-team plugins check --local` from its parent project and review the implementation before enabling it. For one-off work with an agent, use the [guide export and import workflow](team-guide.md).
+
+Keep source IDs stable across revisions and unique per project. Team uses the most recent single-layer Finish for a matching plugin and card ID among the latest 20 results. It checks the clone identity before opening a local delta. Supplying an explicit previous range takes precedence. The host sets the state, verdict, generation and round of local reviews.
+
 ## Configure a plugin
 
 Edit `team.json` in the Crit Team user configuration directory. On macOS and Linux this is `$XDG_CONFIG_HOME/crit-team/team.json`, with `~/.config` as the default configuration root. On Windows without XDG, use `%USERPROFILE%\.crit-team\team.json`. Restart Inbox after changing its settings.

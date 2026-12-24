@@ -1,0 +1,5 @@
+{
+  "description": "Review GitHub.com pull requests that request your individual review.",
+  "kind": "source",
+  "arguments": ["repository", "directory"]
+}

@@ -7633,3 +7633,10 @@ button.file-header-chevron:focus-visible { outline: 2px solid var(--crit-brand);
   .crit-team-enabled .header { flex-wrap: wrap; }
   .crit-team-enabled .header-right { flex-wrap: wrap; min-width: 0; justify-content: flex-start; }
 }
+.crit-guide-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0; color: var(--crit-fg-secondary); font-size: 13px; }
+.crit-guide-progress progress { accent-color: var(--crit-brand); width: min(120px, 30vw); height: 8px; }
+button.crit-visual__frame { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+.crit-visual__dialog { padding: 12px; max-width: 95vw; max-height: 95vh; border: 0; border-radius: 8px; background: var(--crit-l-surface-2); }
+.crit-visual__dialog::backdrop { background: rgb(0 0 0 / 70%); }
+.crit-visual__dialog button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
+.crit-visual__dialog img { max-height: none; max-width: none; }

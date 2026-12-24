@@ -64,6 +64,8 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 		receipt, err := s.Read(card.ID, card.Generation, card.Round)
 		if err == nil && receipt.Base == card.Base && receipt.Head == card.Head {
 			card.State = "finished"
+			card.Verdict = verdict(receipt)
+			card.Started = receipt.CompletedAt
 		}
 		cards = append(cards, card)
 	}
@@ -193,6 +195,23 @@ func readCompletion(path string) (team.Completion, error) {
 	return receipt, err
 }
 
+func verdict(receipt team.Completion) string {
+	var result struct {
+		Approved *bool  `json:"approved"`
+		Feedback string `json:"feedback_source"`
+	}
+	if json.Unmarshal(receipt.Result, &result) != nil || result.Approved == nil {
+		return ""
+	}
+	if *result.Approved {
+		return "approved"
+	}
+	if result.Feedback == "chat" {
+		return "discussed"
+	}
+	return "changes_requested"
+}
+
 func (s LocalStore) Recent(limit int) ([]team.Card, error) {
 	files, err := filepath.Glob(filepath.Join(userdirs.StateDir(s.Home), "team-finish", "*", "*.json"))
 	if err != nil {
@@ -221,6 +240,8 @@ func (s LocalStore) Recent(limit int) ([]team.Card, error) {
 		}
 		cards = append(cards, team.Card{
 			ID: receipt.Session, Round: receipt.Round, Generation: receipt.Generation, Base: receipt.Base, Head: receipt.Head,
+			Verdict: verdict(receipt), Track: receipt.Track, SourceBase: receipt.SourceBase, Stack: receipt.Stack,
+			Project: receipt.Project, Plugin: receipt.Plugin, SourceID: receipt.SourceID,
 			Title: receipt.Title, Kind: receipt.Kind, Started: receipt.CompletedAt, State: "finished",
 		})
 	}

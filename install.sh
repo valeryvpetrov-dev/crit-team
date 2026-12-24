@@ -1,0 +1,32 @@
+#!/bin/sh
+# Install from an extracted Team release or a trusted source checkout.
+set -eu
+cd -P "$(dirname "$0")"
+if [ -f ./crit-team ] && [ ! -f ./Makefile ]; then
+    source_path=./crit-team
+elif [ -f ./Makefile ] && [ -f ./go.mod ]; then
+    make team
+    source_path=./dist/crit-team
+else
+    echo "Extract the full Crit Team archive before installing." >&2
+    exit 1
+fi
+bin="${HOME:?Set HOME}/.local/bin"
+mkdir -p "$bin"
+if [ -d "$bin/crit-team" ] || [ -L "$bin/crit-team" ]; then
+    echo "Choose a regular file for $bin/crit-team. Existing directory or link left intact." >&2
+    exit 1
+fi
+tmp=$(mktemp "$bin/.crit-team.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+install -m 755 "$source_path" "$tmp"
+# Check the OS, architecture and binary before replacing a working version.
+"$tmp" --version
+mv -f "$tmp" "$bin/crit-team"
+printf 'Installed %s/crit-team\n' "$bin"
+case ":${PATH:-}:" in
+    *:"$bin":*) ;;
+    *) echo 'For this shell, run export PATH="$HOME/.local/bin:$PATH"' ;;
+esac
+printf 'Try %s/crit-team demo\n' "$bin"

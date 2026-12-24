@@ -1,4 +1,4 @@
-"""Offline catalog checks using an isolated user profile and synthetic GitLab data."""
+"""Offline catalog checks using an isolated user profile and synthetic GitHub and GitLab data."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -25,7 +25,7 @@ class Catalog(unittest.TestCase):
 
     def manage(self, *args, fail=False):
         result = subprocess.run([sys.executable, "-I", self.catalog / "manage.py", *args],
-                                env=self.env, capture_output=True, text=True)
+                                env=self.env, cwd=self.home, capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, not fail, result.stderr)
         return result.stdout
 
@@ -42,12 +42,24 @@ class Catalog(unittest.TestCase):
         self.assertEqual(result.get("error", {}).get("code"), error)
         return result.get("data")
 
+    def test_scaffold_and_check_without_execution(self):
+        for kind in ("story_generator", "source", "notifier"):
+            name = "custom-" + kind.replace("_", "-")
+            self.manage("new", name, "--kind", kind)
+            self.manage("new", name, "--kind", kind, fail=True)
+            self.assertIn(name, self.manage("check", "--local"))
+        self.manage("enable", "--local", "custom-story-generator")
+        self.assertIn("custom-story-generator", self.manage("status"))
+        code = self.catalog / "custom-source" / "plugin.py"
+        code.write_text("OPERATIONS = {}")
+        self.manage("check", fail=True)
+
     def test_discovery_and_conflicts(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('{"reactions":{},"inbox_port":49100,"plugins":null,"sources":null}')
         custom = self.catalog / "my-guide"
         shutil.copytree(self.catalog / "file-guide", custom)
-        (custom / "plugin.py").write_text('raise RuntimeError("only on invocation")')
+        (custom / "plugin.py").write_text('raise RuntimeError("only on invocation")\n' + (custom / "plugin.py").read_text())
         self.assertIn("my-guide", self.manage("list"))
         self.manage("enable", "my-guide")
         before = self.config.read_bytes()
@@ -127,6 +139,56 @@ class Catalog(unittest.TestCase):
         self.manage("disable", "finish-board")
         self.assertNotIn("notifier", self.settings())
         self.assertTrue((state / "decisions.md").exists())
+
+    def test_github(self):
+        repo = self.home / "Library"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=repo, env=self.env, text=True).strip()
+
+        git("init", "--quiet", "--template=")
+        git("remote", "add", "origin", "git@github.com:demo/library.git")
+        for i in range(2):
+            git("-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", "commit", "-q",
+                "--allow-empty", "-m", f"Demo {i}")
+        info = dict(full_name="demo/library", id=33, ssh_url="git@github.com:demo/library.git",
+                    clone_url="https://github.com/demo/library.git")
+        row = dict(number=7, base=dict(repo=info, sha=git("rev-parse", "HEAD^")),
+                   head=dict(sha=git("rev-parse", "HEAD")), state="open", user=dict(id=9), draft=False,
+                   requested_reviewers=[dict(id=2)], title="Sunday hours", updated_at="2025-01-01T10:00:00Z")
+        root = dict(id=45, body="Which day?", path="hours.py", line=3, user=dict(login="reader"),
+                    commit_id=row["head"]["sha"])
+        responses = {"user": dict(id=2), "repos/demo/library": info, "repos/demo/library/pulls/7": row,
+                     "repos/demo/library/pulls?state=open&per_page=100&page=1":
+                         [row, dict(row, requested_reviewers=[]), dict(row, draft=True), dict(row, user=dict(id=2))],
+                     "repos/demo/library/pulls/7/comments?per_page=100&page=1":
+                         [dict(root, id=48, in_reply_to_id=45, body="Sunday"), root,
+                          dict(root, id=49, commit_id="a"*40)]}
+        fake = self.home / "gh"
+        fake.write_text(f"#!{sys.executable}\n" + """
+import sys, json, pathlib
+assert sys.argv[1:4] == ['api', '--hostname', 'github.com'] and len(sys.argv) == 5
+print(json.dumps(json.loads(pathlib.Path(__file__).with_suffix('.json').read_text())[sys.argv[4]]))
+""")
+        fake.chmod(0o700)
+        fake.with_suffix(".json").write_text(json.dumps(responses))
+        self.manage("enable", "github", "demo/..", repo, fail=True)
+        self.manage("enable", "github", "demo/library", repo)
+        card, = self.call("github", "reviews.list", {})
+        self.assertEqual(card["id"], "33-7")
+        target = self.call("github", "reviews.open", card)
+        self.assertEqual(target["base"], row["base"]["sha"])
+        thread, stale = target["discussions"]
+        self.assertEqual([m["body"] for m in thread["messages"]], ["Which day?", "Sunday"])
+        self.assertEqual((thread["line"], stale["line"]), (3, 0))
+        self.call("github", "reviews.open", dict(card, id="42-7"), "wrong_target")
+        self.call("github", "reviews.open", dict(card, head="b"*40), "revision_changed")
+        row["base"]["sha"] = "b"*40
+        fake.with_suffix(".json").write_text(json.dumps(responses))
+        self.call("github", "reviews.open", card, "fetch_commits")
+        git("remote", "set-url", "origin", "git@github.com:demo/other.git")
+        self.call("github", "reviews.list", {}, "project_mismatch")
 
     def test_gitlab(self):
         origin = "git@gitlab.example.org:demo/library.git"
