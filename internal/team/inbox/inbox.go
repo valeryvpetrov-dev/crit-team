@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"fmt"
+	"html"
 	"net"
 	"net/http"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/plugins"
 	webassets "github.com/tomasz-tomczyk/crit/web"
 )
 
@@ -31,12 +33,23 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 		})
 	}
 	// Expose only Crit's shared design assets, not the review application.
-	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-team.css", "crit-team-ui.js", "crit-theme-palette.js", "favicon.svg"} {
+	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-team.css", "crit-team-ui.js", "crit-theme-palette.js", "favicon.svg", "markdown-it.min.js", "dompurify.min.js", "crit-team-docs.js"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, webassets.FS, name)
 		})
 	}
 	mux.Handle("GET /pierre/palettes.js", webassets.ServePrecompressed(webassets.FS))
+	for _, name := range []string{"CATALOG.md", "AUTHORING.md"} {
+		mux.HandleFunc("GET /plugins/"+name, func(w http.ResponseWriter, r *http.Request) {
+			data, err := plugins.Help.ReadFile(name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, pluginPage, html.EscapeString(string(data)))
+		})
+	}
 	var sequence atomic.Uint64
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		poll := sequence.Add(1)
@@ -126,3 +139,29 @@ func inboxCards(cards []team.Card) []inboxCard {
 	}
 	return result
 }
+
+const pluginPage = `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Плагины · Crit Team</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/crit-palette.css">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/crit-team.css">
+  <link rel="stylesheet" href="/inbox.css">
+  <script src="/pierre/palettes.js"></script>
+  <script src="/crit-theme-palette.js"></script>
+  <script src="/theme.js"></script>
+  <script defer src="/markdown-it.min.js"></script>
+  <script defer src="/dompurify.min.js"></script>
+  <script defer src="/crit-team-docs.js"></script>
+</head>
+<body id="home">
+  <main class="plugin-doc">
+    <nav class="plugin-links"><a href="/">← Inbox</a><a href="CATALOG.md">Каталог</a><a href="AUTHORING.md">Как создать плагин</a></nav>
+    <article><pre>%s</pre></article>
+  </main>
+</body></html>`

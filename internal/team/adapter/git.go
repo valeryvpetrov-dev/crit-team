@@ -29,6 +29,22 @@ type GitReview struct {
 }
 
 func (a GitReview) Open(ctx context.Context, target team.Target) (string, error) {
+	return a.open(ctx, target, nil)
+}
+
+// OpenForAgent reserves a protected range for a guide supplied by the agent.
+// Reuse the same daemon and snapshot as the interactive command.
+func (a GitReview) OpenForAgent(ctx context.Context, target team.Target) (team.Card, error) {
+	var card team.Card
+	if target.Document != "" {
+		return card, errors.New("expected a Git range")
+	}
+	target.Protected = true
+	_, err := a.open(ctx, target, &card)
+	return card, err
+}
+
+func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
 	unlock, err := (LocalStore{Home: a.Home}).lockReviewStorage()
@@ -63,8 +79,23 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 	defer client.CloseIdleConnections()
 	client = teamaccess.Client(client, cwd, entry.Port)
 	url := entry.ConnURL()
-	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
+	if err := waitReady(ctx, client, url+"/api/team/card", card); err != nil {
 		return "", err
+	}
+	if card != nil {
+		if card.ID != key || card.Head != target.Head || card.Base != base || card.Started.Format(time.RFC3339Nano) != entry.StartedAt {
+			return "", errors.New("review identity changed while opening")
+		}
+		receipt, err := (LocalStore{Home: a.Home}).Read(card.ID, card.Generation, card.Round)
+		if err == nil {
+			if receipt.Base != base || receipt.Head != target.Head {
+				return "", errors.New("saved Finish belongs to another range")
+			}
+			card.State = "finished"
+		} else if !errors.Is(err, os.ErrNotExist) || card.State != "open" {
+			return "", errors.New("could not verify review state")
+		}
+		return "", nil
 	}
 	unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/team/guide", strings.NewReader("{}"))
@@ -84,7 +115,7 @@ func (a GitReview) Open(ctx context.Context, target team.Target) (string, error)
 	return access.BrowserURL(url, ""), nil
 }
 
-func waitReady(ctx context.Context, client *http.Client, url string) error {
+func waitReady(ctx context.Context, client *http.Client, url string, card *team.Card) error {
 	tick := time.NewTicker(120 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -94,9 +125,12 @@ func waitReady(ctx context.Context, client *http.Client, url string) error {
 		}
 		resp, err := client.Do(req)
 		if err == nil {
+			if resp.StatusCode == http.StatusOK && card != nil {
+				err = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(card)
+			}
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
-				return nil
+				return err
 			}
 			if resp.StatusCode != http.StatusServiceUnavailable {
 				return errors.New("the local review did not become ready")

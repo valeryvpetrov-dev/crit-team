@@ -73,7 +73,7 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 	defer client.CloseIdleConnections()
 	client = teamaccess.Client(client, cwd, entry.Port)
 	url := entry.ConnURL()
-	if err := waitReady(ctx, client, url+"/api/team/card"); err != nil {
+	if err := waitReady(ctx, client, url+"/api/team/card", nil); err != nil {
 		return "", err
 	}
 	return access.BrowserURL(url, "/#document"), nil

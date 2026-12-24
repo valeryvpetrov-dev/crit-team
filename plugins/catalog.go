@@ -8,6 +8,11 @@ import (
 	"os/exec"
 )
 
+// Help is served as read-only documentation by the local Inbox.
+//
+//go:embed CATALOG.md AUTHORING.md
+var Help embed.FS
+
 // Keep this allowlist explicit. Local plugins are opt-in, even in a developer build.
 //
 //go:embed manage.py runner.py

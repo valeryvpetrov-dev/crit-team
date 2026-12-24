@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 )
 
-const quickHelp = `Usage: crit-team open [--repo PATH] [--since PREVIOUS] [BASE [HEAD]]
+const quickHelp = `Usage: crit-team open [--json] [--repo PATH] [--since PREVIOUS] [BASE [HEAD]]
 
 Print a private Guided Review URL without checking out another branch.
 With no arguments, review the last commit. With a base, compare from
@@ -25,6 +26,8 @@ the common ancestor. Use local branches, fetched refs or commit IDs.
   crit-team open origin/main origin/feature
   crit-team open --since abc1234 main feature
 
+Use --json for agent review. Print the round identity without a link and
+let the agent prepare the guide with team guide --export and --apply.
 Only committed changes appear here. Run crit-team review for your working tree.`
 
 func runQuickReview(args []string) { clicmd.Exit(quickReview(args, false)) }
@@ -38,6 +41,7 @@ func quickReview(args []string, demo bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	var target team.Target
+	var asJSON bool
 	if demo {
 		if len(args) != 0 {
 			return errors.New("use crit-team demo")
@@ -45,6 +49,7 @@ func quickReview(args []string, demo bool) error {
 		target, err = adapter.Demo(ctx, home)
 	} else {
 		flags := flag.NewFlagSet("open", flag.ContinueOnError)
+		flags.BoolVar(&asJSON, "json", false, "return round identity for an agent")
 		root := flags.String("repo", ".", "repository")
 		since := flags.String("since", "", "previously reviewed revision")
 		if err := flags.Parse(args); err != nil {
@@ -63,7 +68,18 @@ func quickReview(args []string, demo bool) error {
 		return err
 	}
 	target.Protected = true
-	url, err := (adapter.GitReview{Home: home}).Open(ctx, target)
+	review := adapter.GitReview{Home: home}
+	if asJSON {
+		card, err := review.OpenForAgent(ctx, target)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"id": card.ID, "generation": card.Generation, "round": card.Round,
+			"base": card.Base, "head": card.Head, "state": card.State,
+		})
+	}
+	url, err := review.Open(ctx, target)
 	if err != nil {
 		return err
 	}
@@ -78,6 +94,8 @@ func printTeamHelp() {
 	fmt.Fprintf(os.Stderr, `Crit Team · local code review
 
 Start here
+  crit-team setup codex                  Set up $crit-team in Codex
+  crit-team setup claude                 Set up /crit-team in Claude Code
   crit-team demo                         Open a sample Guided Review
   crit-team inbox                        Start your local review queue
   crit-team review                       Review uncommitted changes

@@ -122,3 +122,13 @@ code { font: 12px var(--crit-font-mono); }
   .info { font-size: 11.5px; }
   #filters .btn { padding: 4px; }
 }
+
+.plugin-links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 14px 0; font-size: 14px; }
+.plugin-links a, .plugin-doc a { color: var(--crit-brand); text-underline-offset: 3px; }
+.plugin-doc { max-width: var(--content-width); overflow-wrap: anywhere; line-height: 1.65; }
+.plugin-doc h1, .plugin-doc h2 { margin-top: 24px; }
+.plugin-doc h2 { padding-top: 16px; border-top: 1px solid var(--crit-border); }
+.plugin-doc p, .plugin-doc pre { margin: 12px 0; }
+.plugin-doc code { font: 13px/1.6 var(--crit-font-mono); }
+.plugin-doc pre { padding: 12px 16px; white-space: pre-wrap; background: var(--crit-l-surface-2); border-radius: var(--crit-r-sm); }
+.plugin-doc pre button { float: right; margin-left: 8px; }

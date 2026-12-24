@@ -14,6 +14,17 @@ done
 cache=$(go env GOCACHE)
 modules=$(go env GOMODCACHE)
 cd "$work"
-HOME="$work/home" CDPATH="$work/other" PATH="$work/bin" GOCACHE="$cache" GOMODCACHE="$modules" sh source/install.sh
+export HOME="$work/home"
+unset CLAUDE_CONFIG_DIR
+if sh source/install.sh unsupported; then exit 1; fi
+test ! -e "$HOME/.local/bin/crit-team"
+CDPATH="$work/other" PATH="$work/bin" GOCACHE="$cache" GOMODCACHE="$modules" sh source/install.sh codex
+team="$HOME/.local/bin/crit-team"
+"$team" setup codex --check
+"$team" setup claude
+"$team" setup claude --check
+cmp "$HOME/.agents/skills/crit-team/SKILL.md" "$HOME/.claude/skills/crit-team/SKILL.md"
+"$team" setup claude --remove
+test ! -e "$HOME/.claude/skills/crit-team/SKILL.md"
 "$work/home/.local/bin/crit-team" --version | grep -E '^crit [0-9.]+-team[.][0-9]+$'
 test ! -e "$work/other/dist"

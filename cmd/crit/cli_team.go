@@ -109,11 +109,16 @@ func teamCommand(args []string) error {
 	defer stop()
 	switch args[0] {
 	case "list":
-		cfg, err := adapter.Load(home)
-		if err != nil {
-			return err
+		queue := team.Queue{Store: adapter.LocalStore{Home: home}}
+		if len(args) == 1 {
+			cfg, err := adapter.Load(home)
+			if err != nil {
+				return err
+			}
+			queue.Sources, queue.Priorities = cfg.ReviewSources(), cfg.Priorities
+		} else if len(args) != 2 || args[1] != "--local" {
+			return errors.New("use crit-team team list [--local]")
 		}
-		queue := team.Queue{Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
 		listing := queue.Listing(ctx)
 		for i := range listing.Reviews {
 			// Browser handoffs can contain credentials. The agent needs only the round identity.

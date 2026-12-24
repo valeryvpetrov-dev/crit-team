@@ -248,6 +248,7 @@ func init() {
 	if userdirs.IsTeam() {
 		commandRegistry = append(commandRegistry, []commandDescriptor{
 			{name: "open", handler: runQuickReview, help: quickHelp},
+			{name: "setup", handler: runAgentSetup, help: agentHelp},
 			{name: "demo", handler: runDemo, help: "Usage: crit-team demo\n\nPrint a private link to a local sample review."},
 			{name: "doctor", handler: runDoctor, help: "Usage: crit-team doctor\n\nCheck local tools and configuration without starting plugins."},
 			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
@@ -264,13 +265,13 @@ Manage trusted local plugins. Use --local for ./plugins instead of the bundled c
 			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
 
 Print a private browser address for local reviews and configured assignments.`},
-			{name: "team", handler: runTeam, help: `Usage: crit team list
+			{name: "team", handler: runTeam, help: `Usage: crit-team team list [--local]
        crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
        crit team guide --session ID [--export | --apply FILE]
        crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
        crit team cleanup [--days DAYS] [--force]
 
-List review cards, open a pinned Git range, generate its guide, or read a saved Finish result.`},
+List review cards (--local skips external sources), open a pinned Git range, generate its guide, or read a saved Finish result.`},
 		}...)
 	}
 }

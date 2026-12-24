@@ -59,6 +59,8 @@
       <summary data-ru="Начать ревью">Start a review</summary>
       <p data-ru="Запусти команду в терминале и обнови Inbox. Подставь свои ветки и номера запросов.">Run a command in your terminal, then refresh Inbox. Replace branch names and request numbers with your own.</p>
       <dl>
+        <dt>Codex</dt><dd><code>crit-team setup codex</code></dd>
+        <dt>Claude Code</dt><dd><code>crit-team setup claude</code></dd>
         <dt data-ru="Пример ревью">Try the sample project</dt><dd><code>crit-team demo</code></dd>
         <dt data-ru="Рабочие изменения">Working tree</dt><dd><code>crit-team review</code></dd>
         <dt data-ru="Своя ветка">Your branch</dt><dd><code>crit-team open main</code></dd>
@@ -69,6 +71,10 @@
     </details>
     <details class="crit-team-details" id="plugins">
       <summary data-ru="Подключить плагины">Connect plugins</summary>
+      <nav class="plugin-links">
+        <a href="/plugins/CATALOG.md" data-ru="Каталог плагинов">Plugin catalog</a>
+        <a href="/plugins/AUTHORING.md" data-ru="Как создать плагин">Create a plugin</a>
+      </nav>
       <p data-ru="Запусти команды в терминале. Подставь свои репозиторий, сервер, ID проекта и пути. После настройки перезапусти Inbox.">Run these commands in a terminal. Use your own repository, host, project ID and paths. Restart Inbox after changing sources.</p>
       <dl>
         <dt data-ru="Обновление Inbox">Inbox refresh</dt><dd><code>crit-team plugins enable inbox --refresh 30</code></dd>
