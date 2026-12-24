@@ -107,6 +107,12 @@ func TestInboxReturnsRepliesOnSameCommit(t *testing.T) {
 	if list := poll(); len(list.Reviews) != 1 || list.Analytics["approved"] != 1 {
 		t.Fatalf("expected one Finish: %+v", list)
 	}
+	// A legacy source cannot distinguish a quiet review from an unseen reply.
+	queue.Sources[0].QueueHints = false
+	if list := poll(); len(list.Reviews) != 2 || list.Reviews[0].Followup != "unknown" {
+		t.Fatalf("hid assignment from legacy source: %+v", list)
+	}
+	queue.Sources[0].QueueHints = true
 	source.reply = time.Unix(120, 0)
 	list := poll()
 	if len(list.Reviews) != 2 || list.Reviews[0].Followup != "reply" || list.Reviews[0].Priority != 3 || list.Reviews[0].EstimateMinutes < 1 || list.Analytics["approved"] != 1 {

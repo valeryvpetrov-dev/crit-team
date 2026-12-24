@@ -209,6 +209,11 @@ print(json.dumps({"version":1,"id":req["id"],"data":out}))
 	if err != nil || strings.Count(string(calls), "review.suggest") != 3 {
 		t.Fatalf("used stale discussion cache %q %v", calls, err)
 	}
+	threads := []team.GuideThread{{ID: "hours", Path: "hours.py", Start: 1, End: 1}}
+	g, err = cfg.BuildGuide(t.Context(), "", scope, req, Snapshot{Previous: req.Base}, threads)
+	if err != nil || len(g.Chapters) == 0 || g.Chapters[0].ThreadID != "hours" || g.Chapters[0].Screenshots == nil || threads[0].Anchor != nil {
+		t.Fatalf("lost follow-up comparison or changed caller threads: %+v %v", g.Chapters, err)
+	}
 	meta.Discussions = nil
 	if err = os.WriteFile(provider, []byte(strings.Replace(source, `"line":1`, `"line":99`, 1)), 0700); err != nil {
 		t.Fatal(err)

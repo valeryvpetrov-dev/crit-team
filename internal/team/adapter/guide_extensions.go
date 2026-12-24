@@ -51,6 +51,9 @@ func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryS
 		return session.Story{}, story.ErrDrift
 	}
 	run := guideRun{scope: scope, indexed: indexed, input: input, request: request}
+	// Chapter generation anchors comments on this private copy. Visual
+	// comparisons must validate against exactly the same anchors.
+	threads = slices.Clone(threads)
 	result, err := run.chapters(ctx, c, dir, meta, threads, preparing)
 	if err != nil || preparing {
 		return result, err
@@ -120,7 +123,6 @@ func (run *guideRun) transform(ctx context.Context, c Config, guide session.Stor
 	if team.ValidCommit(meta.Previous) {
 		previous = &previousRange{Head: meta.Previous, Replayed: meta.Previous != run.request.Base, Found: threads != nil}
 	}
-	threads = slices.Clone(threads)
 	var details []team.GuideDetail
 	if slices.Contains(steps, "guided-review") || slices.Contains(steps, "incremental-review") {
 		details = guideDetails(run.scope, threads, previous != nil && !previous.Replayed)

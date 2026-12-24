@@ -284,7 +284,12 @@ func (q Queue) Listing(ctx context.Context) Listing {
 			}
 			// Source plugins supply facts, never derived queue decisions.
 			card.EstimateMinutes, card.ActiveSeconds, card.PriorityReason, card.Preparation = 0, 0, "", ""
-			if !q.Followup || card.Followup != "unknown" {
+			if q.Followup && !source.QueueHints && slices.ContainsFunc(recent, func(last Card) bool {
+				return !last.Stack && last.Plugin == source.Name && last.SourceID == card.ID && last.Head == card.Head
+			}) {
+				// A missing activity timestamp is not evidence of silence.
+				card.Followup = "unknown"
+			} else if !q.Followup || card.Followup != "unknown" {
 				card.Followup = ""
 			}
 			card.Plugin = source.Name
