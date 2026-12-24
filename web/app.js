@@ -7139,8 +7139,11 @@
 
     // Keep the chapter address when navigation unmounts a reply editor.
     function rememberReply(text, expanded) {
-      const inChapter = form.closest('.crit-team-notes');
-      activeReplyForms.set(commentId, {text, expanded, page:inChapter ? storyView : null});
+      // A pending upload writes back to this exact textarea, even off-screen.
+      const saved = activeReplyForms.get(commentId);
+      const page = form.closest('.crit-team-feedback')?.dataset.storyRef ||
+        (saved?.form === form ? saved.page : null);
+      activeReplyForms.set(commentId, {text, expanded, page, form:page ? form : null});
     }
 
     // Keep reply form state in sync for surviving re-renders
@@ -7165,6 +7168,11 @@
     submitBtn.addEventListener('click', async function() {
       const body = activeField().value.trim();
       if (!body) { activeField().focus(); return; }
+      if (window.crit.shared.hasPendingImage(body)) {
+        showMiniToast('Wait for the upload.');
+        return;
+      }
+      form.inert = true;
       submitBtn.disabled = true;
       try {
         const payload = { body: body };
@@ -7210,6 +7218,8 @@
         console.error('Failed to add reply:', err);
         showMiniToast('Failed to save reply');
         submitBtn.disabled = false;
+      } finally {
+        form.inert = false;
       }
     });
 

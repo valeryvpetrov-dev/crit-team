@@ -357,6 +357,10 @@ window.crit.team = (() => {
       for (const comment of comments) {
         const card = api.thread(comment);
         card.dataset.teamThread = comment.id;
+        const draft = api.replies.get(comment.id);
+        if (draft?.form && draft.page === area.dataset.storyRef) {
+          card.querySelector('.reply-form')?.replaceWith(draft.form);
+        }
         // Reattach the original editor with its uploads and pending save.
         for (const reply of card.querySelectorAll('[data-reply-id]')) {
           const edit = api.replyEdits.get(reply.dataset.replyId);

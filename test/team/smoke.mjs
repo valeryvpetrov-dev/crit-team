@@ -804,13 +804,34 @@ try {
   const thread = page.locator('.crit-team-notes [data-team-thread="' + posted.id + '"]');
   await thread.locator('.reply-input').click();
   await thread.locator('.reply-textarea').fill('Also check Sundays.');
-  await thread.locator('.comment-collapse-btn').click();
-  await page.locator('[data-story-target="overview"]').first().click();
-  await page.locator('#finishBtn').click();
-  await thread.locator('.reply-textarea:focus').waitFor({timeout:5000});
-  assert.equal(await thread.locator('.reply-textarea').inputValue(), 'Also check Sundays.');
-  await thread.locator('.reply-textarea').press('Control+Enter');
-  await thread.getByText('Also check Sundays.', {exact:true}).waitFor({timeout:5000});
+  let completeAttachment;
+  const attachment = new Promise(resolve => { completeAttachment = resolve; });
+  await page.route('**/api/attachments', async route => {
+    await attachment;
+    await route.fulfill({json:{url:'/attachments/sample.png', original_filename:'note.png'}});
+  }, {times:1});
+  const replyInput = thread.locator('.reply-textarea');
+  try {
+    await replyInput.evaluate(input => {
+      input.setSelectionRange(input.value.length, input.value.length);
+      const data = new DataTransfer();
+      data.items.add(new File(['fixture'], 'note.png', {type:'image/png'}));
+      input.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, cancelable:true}));
+    });
+    await replyInput.press('Control+Enter');
+    await page.getByText('Wait for the upload.', {exact:true}).first().waitFor({timeout:5000});
+    await thread.locator('.comment-collapse-btn').click();
+    await page.locator('[data-story-target="overview"]').first().click();
+    await page.locator('#finishBtn').click();
+    await thread.locator('.reply-textarea:focus').waitFor({timeout:5000});
+    assert.match(await replyInput.inputValue(), /crit-pending/);
+  } finally { completeAttachment(); }
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('.crit-team-notes .reply-textarea'))
+    .some(field => field.value.includes('/attachments/sample.png')), null, {timeout:5000});
+  const replySent = page.waitForRequest(r => r.url().endsWith('/replies') && r.method() === 'POST');
+  await replyInput.press('Control+Enter');
+  assert.equal((await replySent).postDataJSON().body, 'Also check Sundays.![note.png](/attachments/sample.png)');
+  await thread.locator('.reply-body').first().waitFor({timeout:5000});
   await thread.locator('.reply-actions [title="Edit"]').click();
   const edited = thread.locator('.comment-reply .comment-textarea');
   await edited.fill('Preserve the edited reply.');

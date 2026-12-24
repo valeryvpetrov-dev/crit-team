@@ -20,10 +20,13 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 	available := draftAnchors(prologue.ReviewDrafts, scope)
 	seen := map[session.StoryAgentDraft]bool{}
 	for i, d := range prologue.ReviewDrafts {
+		hash, ok := available[anchorOf(d)]
+		if !ok {
+			return fmt.Errorf("review_drafts[%d] must reference an old or new line in the visible diff", i)
+		}
 		// Old lines and range heads are pinned by commit. For local edits,
 		// an identical path and line can refer to new content next round.
 		if scope.HeadSHA == "" && d.Side == "new" {
-			hash := available[anchorOf(d)]
 			if hash == "" || (d.FileHash != "" && d.FileHash != hash) {
 				return fmt.Errorf("review_drafts[%d] needs a fresh file snapshot", i)
 			}
@@ -36,9 +39,6 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 			return fmt.Errorf("review_drafts[%d] needs distinct, nonempty text up to 16 KiB", i)
 		}
 		seen[d] = true
-		if _, ok := available[anchorOf(d)]; !ok {
-			return fmt.Errorf("review_drafts[%d] must reference an old or new line in the visible diff", i)
-		}
 		prologue.ReviewDrafts[i] = d
 	}
 	return nil
