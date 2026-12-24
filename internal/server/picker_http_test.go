@@ -24,7 +24,7 @@ func withPickerForgeHooks(t *testing.T, detect func() forge.Kind, list func(cont
 
 func TestHandlePicker_BasicShape(t *testing.T) {
 	s, sess := newTestServer(t)
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	sess.RepoRoot = dir
 	sess.VCS = &vcs.GitVCS{}
 	s.StoreSessionForTest(sess)
@@ -57,7 +57,7 @@ func TestHandlePicker_MethodNotAllowed(t *testing.T) {
 
 func TestHandlePicker_StackEntriesIncludeDefaultSHA(t *testing.T) {
 	s, sess := newTestServer(t)
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	defaultSHA := vcs.GitRun(t, dir, "rev-parse", "HEAD")
 
 	vcs.GitRun(t, dir, "checkout", "-b", "feat-a")
@@ -93,7 +93,7 @@ func TestHandlePicker_StackEntriesIncludeDefaultSHA(t *testing.T) {
 
 func TestHandlePicker_DefaultSHAIsLiteralDefaultBranch(t *testing.T) {
 	s, sess := newTestServer(t)
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 
 	vcs.GitRun(t, dir, "checkout", "-b", "alpha")
 	vcs.CommitAtForTest(t, dir, "a.txt", "a", "alpha")
@@ -181,7 +181,7 @@ func TestOpenChangesFallsBackToGitHubCache(t *testing.T) {
 
 func TestHandlePickerReturnsGitLabMRsSeparately(t *testing.T) {
 	s, sess := newTestServer(t)
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	sess.RepoRoot = dir
 	sess.VCS = &vcs.GitVCS{}
 	sess.Focus = Focus{Forge: string(forge.GitLab)}

@@ -7,6 +7,9 @@ import (
 
 func TestTopicChainSHAs_Git_ExcludesDefaultTip(t *testing.T) {
 	dir := InitTestRepo(t)
+	t.Chdir(dir)
+	ResetDefaultBranchOnceForTest()
+	t.Cleanup(ResetDefaultBranchOnceForTest)
 	mainSHA := GitRun(t, dir, "rev-parse", "HEAD")
 	GitRun(t, dir, "checkout", "-b", "feat")
 	topicSHA := CommitAtForTest(t, dir, "topic.txt", "topic", "topic commit")

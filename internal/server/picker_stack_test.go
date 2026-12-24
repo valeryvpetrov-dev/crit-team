@@ -8,6 +8,17 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
 
+// DefaultBranch detects origin/HEAD from the working directory and caches
+// it. Run the picker against its own repository, even in a non-main clone.
+func initPickerRepo(t *testing.T) string {
+	t.Helper()
+	dir := vcs.InitTestRepo(t)
+	t.Chdir(dir)
+	vcs.ResetDefaultBranchOnceForTest()
+	t.Cleanup(vcs.ResetDefaultBranchOnceForTest)
+	return dir
+}
+
 func TestClassifyStackSHAUsesMergeRequestShapeForGitLab(t *testing.T) {
 	entry, isBranch := classifyStackSHAForKind("head", 2, map[string]github.PRSummary{
 		"head": {Number: 17, Title: "Feature", BaseRefName: "main"},
@@ -21,7 +32,7 @@ func TestClassifyStackSHAUsesMergeRequestShapeForGitLab(t *testing.T) {
 }
 
 func TestDetectStack_ExcludesStaleBranchesBeforeMergeBase(t *testing.T) {
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	m1 := vcs.CommitAtForTest(t, dir, "m1.txt", "1", "m1")
 	vcs.GitRun(t, dir, "branch", "old", m1)
 	vcs.CommitAtForTest(t, dir, "m2.txt", "2", "m2")
@@ -56,7 +67,7 @@ func TestDetectStack_ExcludesStaleBranchesBeforeMergeBase(t *testing.T) {
 }
 
 func TestDetectStack_IncludesPostMergeBaseBranchTips(t *testing.T) {
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	vcs.CommitAtForTest(t, dir, "m.txt", "m", "m")
 	vcs.GitRun(t, dir, "checkout", "-b", "feat")
 	a := vcs.CommitAtForTest(t, dir, "a.txt", "a", "a")
@@ -82,7 +93,7 @@ func TestDetectStack_IncludesPostMergeBaseBranchTips(t *testing.T) {
 }
 
 func TestDetectStack_DropsNakedCommitsBehindBranch(t *testing.T) {
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	vcs.GitRun(t, dir, "checkout", "-b", "staging")
 	vcs.CommitAtForTest(t, dir, "n1.txt", "n1", "[ABC-100] noise one")
 	vcs.CommitAtForTest(t, dir, "n2.txt", "n2", "[ABC-101] noise two")
@@ -121,7 +132,7 @@ func TestDetectStack_DropsNakedCommitsBehindBranch(t *testing.T) {
 }
 
 func TestDetectStack_KeepsNakedCommitsAheadOfNearestBranch(t *testing.T) {
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	vcs.CommitAtForTest(t, dir, "m.txt", "m", "main")
 	vcs.GitRun(t, dir, "checkout", "-b", "feat")
 	vcs.CommitAtForTest(t, dir, "f.txt", "f", "feat tip")
@@ -152,7 +163,7 @@ func TestDetectStack_KeepsNakedCommitsAheadOfNearestBranch(t *testing.T) {
 }
 
 func TestDetectStack_DefaultBranchAsRoot(t *testing.T) {
-	dir := vcs.InitTestRepo(t)
+	dir := initPickerRepo(t)
 	vcs.CommitAtForTest(t, dir, "m1.txt", "1", "m1")
 	mergeBase := vcs.GitRun(t, dir, "rev-parse", "HEAD")
 	vcs.GitRun(t, dir, "branch", "stale-at-base", mergeBase)
