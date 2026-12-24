@@ -1,6 +1,9 @@
 package adapter
 
 import (
+	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -76,5 +79,46 @@ func TestIndependentSourceBaselines(t *testing.T) {
 	update(8, complete)
 	if count != 2 {
 		t.Fatal("missed remote update after recovery")
+	}
+}
+
+type notificationStore struct{ team.Store }
+
+func (notificationStore) Live(context.Context) ([]team.Card, error) { return nil, nil }
+func (notificationStore) Recent(int) ([]team.Card, error)           { return nil, nil }
+
+type notificationSource struct {
+	card *team.Card
+	err  error
+}
+
+func (s *notificationSource) Call(_ context.Context, _ string, _ any, result any) error {
+	if s.card != nil {
+		*result.(*[]team.Card) = []team.Card{*s.card}
+	}
+	return s.err
+}
+
+func TestSoundFollowsSuccessfulQueuePolls(t *testing.T) {
+	source := &notificationSource{}
+	q := team.Queue{Store: notificationStore{}, Sources: []team.Source{
+		{Name: "docs", Plugin: source},
+		{Name: "other", Plugin: &notificationSource{err: errors.New("offline")}},
+	}}
+	count := 0
+	update := assignmentUpdates(func() { count++ })
+	update(1, q.Listing(t.Context()))
+	source.card = &team.Card{ID: "one", Title: "Schedule", Head: strings.Repeat("a", 40)}
+	update(2, q.Listing(t.Context()))
+	if count != 1 {
+		t.Fatalf("expected one new assignment after an empty result, got %d", count)
+	}
+	finished := team.Card{State: "finished", Plugin: "docs", SourceID: "one", Head: source.card.Head}
+	update(3, team.Listing{Polled: []string{"docs"}, Reviews: []team.Card{finished}})
+	assigned := q.Listing(t.Context())
+	assigned.Reviews = append(assigned.Reviews, finished)
+	update(4, assigned)
+	if count != 2 {
+		t.Fatalf("missed reassignment after Finish, got %d signals", count)
 	}
 }

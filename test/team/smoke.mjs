@@ -149,13 +149,6 @@ try {
   await run(['plugins', 'enable', '--local', 'inbox', '--refresh', '20']);
   assert.match(await run(['plugins', 'status']), /reactions · installed/);
   await run(['doctor']);
-  const inbox = start(['inbox', '--port', '0']);
-  const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
-  const inboxLocation = new URL(inboxLink);
-  inboxAuthorization = 'Bearer ' + inboxLocation.hash.slice('#key='.length);
-  inboxLocation.hash = '';
-  inboxURL = inboxLocation.href;
-  assert.equal((await fetch(inboxURL + 'api/reviews')).status, 401);
   browser = await chromium.launch({executablePath: process.env.CRIT_TEAM_BROWSER || undefined});
   const context = await browser.newContext({locale: 'en-US'});
   const page = await context.newPage();
@@ -211,6 +204,13 @@ try {
     await processes.find(entry => entry.proc === legacy).result;
   }
   await writeFile(profile, originalProfile);
+  const inbox = start(['inbox', '--port', '0']);
+  const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
+  const inboxLocation = new URL(inboxLink);
+  inboxAuthorization = 'Bearer ' + inboxLocation.hash.slice('#key='.length);
+  inboxLocation.hash = '';
+  inboxURL = inboxLocation.href;
+  assert.equal((await fetch(inboxURL + 'api/reviews')).status, 401);
   const sharedUI = () => page.evaluate(() => ({
     css: Array.from(document.styleSheets, sheet => sheet.href && new URL(sheet.href).pathname)
       .filter(path => ['/theme.css','/crit-palette.css','/style.css','/crit-team.css'].includes(path)),

@@ -59,7 +59,7 @@ func assignmentUpdates(notify func()) func(uint64, team.Listing) {
 			}
 			if card.State != "assigned" {
 				// A source card can disappear while its local review is open.
-				if card.SourceID != "" {
+				if card.State == "open" && card.SourceID != "" {
 					current.cards[revision{card.SourceID, card.Head}] = true
 				}
 				continue
