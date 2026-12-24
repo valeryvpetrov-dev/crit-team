@@ -23,6 +23,11 @@ window.crit.team = (() => {
       } catch {
         // Loss of the linked discussion does not block the review.
       }
+      for (const warning of discussions.filter(thread => thread.notice)) {
+        const alert = make('p', 'crit-team-notice', warning.notice);
+        alert.setAttribute('role', 'status');
+        document.querySelector('.header').after(alert);
+      }
       vocabulary = config.reactions || {};
       const inbox = document.getElementById('teamInboxLink');
       inbox.href = config.inbox;
@@ -148,11 +153,6 @@ window.crit.team = (() => {
 
   function renderDiscussions(parent, paths) {
     const threads = discussions.filter(thread => !thread.notice && (!paths || paths.has(thread.path)));
-    for (const warning of discussions.filter(thread => thread.notice)) {
-      const alert = make('p', 'crit-team-notice', warning.notice);
-      alert.setAttribute('role', 'status');
-      parent.prepend(alert);
-    }
     if (!threads.length) return;
     const container = make('section', 'crit-team-discussions');
     container.appendChild(make('h3', '', 'Source discussions · ' + threads.length));

@@ -11,7 +11,6 @@ let seen;
 let loading = false;
 let audio;
 let opening = false;
-const unavailableStacks = new Set();
 let reviews = [];
 let filter = 'all';
 const search = $('search');
@@ -95,7 +94,7 @@ async function open(card, scope, trigger) {
     opening = false;
     trigger.disabled = false;
     if (scope === 'stack' && error.message === 'plugin returned stack_changed') {
-      unavailableStacks.add(cardKey(card));
+      card.has_stack = false;
       trigger.hidden = true;
     }
   }
@@ -129,7 +128,7 @@ function renderCard(card) {
   } else if (card.state === 'assigned' && card.plugin) {
     actions.appendChild(button('Open review', key, e => open(card, 'layer', e.currentTarget)));
     if (card.has_delta) actions.appendChild(button('View changes since review', key + ':delta', e => open(card, 'delta', e.currentTarget)));
-    if (card.has_stack && !unavailableStacks.has(key)) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
+    if (card.has_stack) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
   }
   if (card.state === 'finished' && /^[a-f0-9]{12}$/.test(card.id) &&
       /^[0-9TZ.:+-]+$/.test(card.generation) && Number.isSafeInteger(card.round) && card.round > 0) {

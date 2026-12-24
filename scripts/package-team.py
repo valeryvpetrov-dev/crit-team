@@ -2,6 +2,7 @@
 """Package a local Crit Team binary and the corresponding licence notices."""
 from pathlib import Path
 import json
+import os
 import subprocess
 from tempfile import TemporaryDirectory
 import zipfile
@@ -11,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 NOTICE_NAMES = ("license", "licence", "notice", "copying", "copyright")
 
 
-def command(*args):
-    return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+def command(*args, cwd=ROOT):
+    return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
 
 def add_file(archive, name, source, executable=False):
@@ -74,6 +75,9 @@ def npm_packages():
 
 
 def main():
+    # Build and enumerate exactly the same module graph, independent of an
+    # enclosing go.work, Go defaults or a developer's local file overlays.
+    os.environ.update(GOWORK="off", GOENV="off", GOFLAGS="", CGO_ENABLED="0")
     if command("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Package from a clean Git checkout")
     # Compile a pinned Git export. A clean status alone does not exclude
@@ -89,15 +93,15 @@ def main():
         snapshot.unlink()
         subprocess.run(["make", "team"], cwd=source, check=True)
         binary = source / "dist" / "crit-team"
-        package(binary, tree, destination)
+        package(binary, tree, destination, source)
         binary.replace(destination / "crit-team")
 
 
-def package(binary, tree, output):
-    destination = output / ("crit-team-" + command("go", "env", "GOOS", "GOARCH").replace("\n", "-") + ".zip")
+def package(binary, tree, output, source):
+    destination = output / ("crit-team-" + command("go", "env", "GOOS", "GOARCH", cwd=source).replace("\n", "-") + ".zip")
     modules = command("go", "list", "-deps", "-f",
                       "{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}",
-                      "./cmd/crit")
+                      "./cmd/crit", cwd=source)
     module_paths = dict(line.split("\t", 1) for line in modules.splitlines() if "\t" in line)
     npm_paths = dict(npm_packages())
     # Write the archive only after finding the dependency list. A missing
@@ -121,7 +125,7 @@ def package(binary, tree, output):
                 if kind != "blob" or mode not in ("100644", "100755"):
                     raise SystemExit(f"Expected a regular file: {name}")
                 add_bytes(archive, name, subprocess.check_output(["git", "cat-file", "blob", oid], cwd=ROOT), name == "install.sh")
-            add_file(archive, "licenses/go/stdlib/LICENSE", Path(command("go", "env", "GOROOT")) / "LICENSE")
+            add_file(archive, "licenses/go/stdlib/LICENSE", Path(command("go", "env", "GOROOT", cwd=source)) / "LICENSE")
             add_file(archive, "licenses/fonts/LICENSES.txt", ROOT / "web/fonts/excalidraw/LICENSES.txt")
             for name, folder in sorted(module_paths.items()):
                 add_notices(archive, "go", name, Path(folder))

@@ -39,7 +39,7 @@ class Catalog(unittest.TestCase):
         self.assertIn(operation, command["operations"])
         request = {"version": 1, "id": "test", "operation": operation, "data": data}
         result = json.loads(subprocess.check_output([command["program"], *command["args"]],
-                                                   input=json.dumps(request).encode(), env=self.env))
+                                                   input=json.dumps(request).encode(), env=self.env, stderr=subprocess.PIPE))
         self.assertEqual((result["version"], result["id"]), (1, "test"))
         self.assertEqual(result.get("error", {}).get("code"), error)
         return result.get("data")

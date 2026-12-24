@@ -338,7 +338,13 @@ try {
   await assigned.waitFor();
   // Some browser builds disable bfcache during automation. Exercise pageshow too.
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
-  await assigned.getByRole('button', {name:'View full stack'}).click();
+  const stackAction = assigned.getByRole('button', {name:'View full stack'});
+  await page.route('**/api/open', route => route.fulfill({status:409, body:'plugin returned stack_changed'}), {times:1});
+  await stackAction.click();
+  await page.getByText(/no longer includes the current parent/).waitFor();
+  await stackAction.waitFor({state:'hidden'});
+  await page.getByRole('button', {name:'Refresh'}).click();
+  await stackAction.click();
   await waitSnapshot();
   assert.equal(await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id), layerID);
   const managed = await page.evaluate(async () => {
@@ -458,7 +464,10 @@ try {
   const automatic = await page.evaluate(async () => (await fetch('/api/team/card')).json());
   assert.equal(automatic.base, head);
   assert.equal(automatic.head, next);
-  await page.getByText(/Check the original PR before approving/).first().waitFor();
+  const notice = page.getByText(/Check the original PR before approving/);
+  await notice.waitFor();
+  await page.locator('[data-story-view="diff"]').click();
+  assert.ok(await notice.isVisible());
   await run(['plugins', 'disable', 'file-guide']);
   const demo = await run(['demo']);
   await page.goto(demo);
