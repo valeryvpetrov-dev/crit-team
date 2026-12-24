@@ -301,7 +301,7 @@ window.crit.team = (() => {
   // Server IDs may be reused after a guide is regenerated. Compare the
   // content once per new Story object, including screenshot and hunk changes.
   let editorStory, editorContent, revision = 0;
-  function bindEditor(pid, key, label, prefix, side, trigger) {
+  function bindEditor(pid, key, label, prefix, side, trigger, reference = pid) {
     if (!api) return;
     const story = api.story();
     if (story !== editorStory) {
@@ -319,16 +319,21 @@ window.crit.team = (() => {
     if (editors.has(key)) mount(editors.get(key));
     trigger.onclick = () => {
       if (!api.canAct() || editors.has(key)) return;
-      const editor = createEditor(pid, key, label, prefix);
+      const editor = createEditor(pid, key, label, prefix, reference);
       editors.set(key, editor);
       mount(editor);
       editor.form.focus();
     };
   }
 
+  function screenshotRef(pid) {
+    const pair = api?.story()?.chapters?.find(chapter => chapter.id === pid)?.screenshots;
+    return pair?.revision ? pid + '@' + pair.revision : '';
+  }
+
   function screenshotComment(pid, title, label, side, trigger) {
     bindEditor(pid, JSON.stringify([pid, label]), 'Screenshot comment',
-      label + ' screenshot · ' + title, side, trigger);
+      label + ' screenshot · ' + title, side, trigger, screenshotRef(pid) || pid);
   }
 
   function feedback(parent, pid, title, thread) {
@@ -336,6 +341,7 @@ window.crit.team = (() => {
     const overview = pid === 'overview';
     const area = element('section', null, 'crit-team-feedback');
     area.dataset.storyRef = pid;
+    area.dataset.screenshotRef = screenshotRef(pid);
     area.dataset.original = thread || '';
     const button = ui.button(overview ? 'Comment on overview' : 'Comment on chapter');
     area.append(button, element('div', null, 'crit-team-notes'));
@@ -349,7 +355,8 @@ window.crit.team = (() => {
     for (const area of document.querySelectorAll('#storyPane .crit-team-feedback')) {
       const notes = area.querySelector('.crit-team-notes');
       const comments = api.comments().filter(c => c.id === area.dataset.original ||
-        (!c.carried_forward && c.story_ref === area.dataset.storyRef));
+        (!c.carried_forward && (c.story_ref === area.dataset.storyRef ||
+          (area.dataset.screenshotRef && c.story_ref === area.dataset.screenshotRef))));
       const signature = JSON.stringify(comments);
       if (notes.signature === signature) continue;
       notes.signature = signature;
@@ -373,7 +380,7 @@ window.crit.team = (() => {
     }
   }
 
-  function createEditor(pid, key, label, prefix) {
+  function createEditor(pid, key, label, prefix, reference) {
     let saving = false;
     function close() {
       const {trigger} = editors.get(key);
@@ -404,7 +411,7 @@ window.crit.team = (() => {
         saving = true;
         form.el.inert = true;
         try {
-          if (await save(key, () => api.review(prefix + '\n\n' + body, pid))) close();
+          if (await save(key, () => api.review(prefix + '\n\n' + body, reference))) close();
         } finally {
           saving = false;
           form.el.inert = false;

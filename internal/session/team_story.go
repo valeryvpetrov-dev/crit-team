@@ -11,7 +11,8 @@ type StoryComparison struct {
 }
 
 type StoryScreenshots struct {
-	Before string    `json:"before"`
-	After  string    `json:"after"`
-	Focus  []float64 `json:"focus,omitempty"`
+	Revision string    `json:"revision,omitempty"` // computed at ingest, never supplied by the editor
+	Before   string    `json:"before"`
+	After    string    `json:"after"`
+	Focus    []float64 `json:"focus,omitempty"`
 }

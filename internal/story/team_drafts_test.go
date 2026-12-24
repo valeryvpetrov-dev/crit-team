@@ -63,6 +63,10 @@ func TestRunValidatesProposalScope(t *testing.T) {
 	if _, err := Run(in); err != ErrDrift {
 		t.Fatalf("same hunk at a different base: %v", err)
 	}
+	in.Scope.BaseSHA, in.Scope.HeadSHA = "original", "new-tip"
+	if _, err := Run(in); err != ErrDrift {
+		t.Fatalf("same hunk at a different head: %v", err)
+	}
 }
 
 func TestGuideExportDropsOnlyStaleDrafts(t *testing.T) {

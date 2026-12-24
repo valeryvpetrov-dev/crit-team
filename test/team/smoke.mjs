@@ -394,6 +394,13 @@ try {
   // A reimport can reuse chapter IDs even when the picture and title change.
   await page.getByRole('button', {name:'Comment on before screenshot'}).click();
   const priorDraft = page.getByRole('textbox', {name:'Screenshot comment'});
+  await priorDraft.fill('Saved on the original picture.');
+  const picturePost = page.waitForResponse(r => r.url().endsWith('/api/comments') && r.request().method() === 'POST');
+  await priorDraft.press('Control+Enter');
+  const pictureComment = await (await picturePost).json();
+  const attachedNote = page.locator('.crit-team-notes [data-team-thread="' + pictureComment.id + '"]');
+  await attachedNote.waitFor({timeout:5000});
+  await page.getByRole('button', {name:'Comment on before screenshot'}).click();
   await priorDraft.fill('Keep the original screenshot note.');
   const revised = repeated.story.chapters[0];
   const previousLine = {...proposal, side:'old', body:'Check Saturday hours.'};
@@ -408,6 +415,10 @@ try {
   await unsent.waitFor({timeout:5000});
   assert.equal(await unsent.locator('textarea').inputValue(), 'Keep the original screenshot note.');
   await unsent.getByRole('button', {name:'Discard draft'}).click();
+  assert.equal(await attachedNote.count(), 0);
+  const retained = await (await fetch(first.url + '/api/comments')).json();
+  assert.ok(retained.some(c => c.id === pictureComment.id && c.body.includes('Saved on the original picture.')));
+  assert.ok((await fetch(first.url + '/api/review-comment/' + pictureComment.id, {method:'DELETE'})).ok);
   await page.getByRole('button', {name:'Comment on before screenshot'}).click();
   assert.equal(await priorDraft.inputValue(), '');
   await priorDraft.press('Escape');

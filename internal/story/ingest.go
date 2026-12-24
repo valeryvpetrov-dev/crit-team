@@ -182,6 +182,15 @@ func Run(in Ingest) (Result, error) {
 
 	// 5. ok is true only when the story saved with zero repairs.
 	coverage.OK = !coverage.AutoRepaired
+	// A chapter ID may be reused with different pictures on a later import.
+	// Always derive the reference from the pair, ignoring any imported value.
+	for _, chapter := range in.Story.Chapters {
+		if pair := chapter.Screenshots; pair != nil {
+			hash := sha256.New()
+			fmt.Fprintf(hash, "%d:%s%s", len(pair.Before), pair.Before, pair.After)
+			pair.Revision = hex.EncodeToString(hash.Sum(nil))
+		}
+	}
 	in.Story.Coverage = coverage
 	return Result{Saved: true, Coverage: coverage}, nil
 }
