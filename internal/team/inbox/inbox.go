@@ -2,6 +2,7 @@
 package inbox
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"embed"
 	"encoding/json"
@@ -28,15 +29,11 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 			http.ServeFileFS(w, r, webassets.FS, name)
 		})
 	}
-	mux.HandleFunc("GET /pierre/palettes.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Header().Set("Content-Encoding", "gzip")
-		http.ServeFileFS(w, r, webassets.FS, "pierre/palettes.js.gz")
-	})
+	mux.Handle("GET /pierre/palettes.js", webassets.ServePrecompressed(webassets.FS))
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		data := queue.Listing(r.Context())
 		writeJSON(w, map[string]any{
-			"reviews": data.Reviews, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
+			"reviews": inboxCards(data.Reviews), "errors": data.Errors, "refresh": refresh, "notifications": notifications,
 		})
 	})
 	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
@@ -96,4 +93,24 @@ func writeJSON(w http.ResponseWriter, payload any) {
 	if err := json.NewEncoder(w).Encode(payload); err != nil {
 		fmt.Fprintln(w, "Could not render response")
 	}
+}
+
+// Keep the stored browser preference opaque and stable across revisions.
+// Never include the access key or a private project label in a storage key.
+type inboxCard struct {
+	team.Card
+	PinKey string `json:"pin_key"`
+}
+
+func inboxCards(cards []team.Card) []inboxCard {
+	result := make([]inboxCard, len(cards))
+	for i, card := range cards {
+		id := card.ID
+		if card.Plugin != "" && card.SourceID != "" {
+			id = card.SourceID
+		}
+		digest := sha256.Sum256([]byte(card.Plugin + "\x00" + id))
+		result[i] = inboxCard{card, fmt.Sprintf("%x", digest)}
+	}
+	return result
 }

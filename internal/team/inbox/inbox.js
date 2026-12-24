@@ -128,30 +128,40 @@ async function open(card, scope, trigger) {
   }
 }
 
-const pinStore = 'crit-team-inbox-pins';
-const pins = new Set();
-try {
-  const values = JSON.parse(localStorage.getItem(pinStore));
-  if (Array.isArray(values)) for (const id of values.slice(-256)) if (typeof id === 'string') pins.add(id);
-} catch { /* A damaged preference should not hide reviews. */ }
-
-function pinKey(card) {
-  return JSON.stringify([card.plugin || '', card.source_id || card.id]);
+// A separate storage key per pin prevents concurrent changes in other
+// tabs from overwriting unrelated pins. Never store raw plugin IDs.
+const pinPrefix = 'crit-team-inbox-pin:';
+const memoryPins = new Map();
+function pinned(card) {
+  const key = pinPrefix + card.pin_key;
+  if (memoryPins.has(key)) return memoryPins.get(key);
+  try { return localStorage.getItem(key) === '1'; } catch { return false; }
 }
 
+window.addEventListener('storage', event => {
+  if (event.key === null || event.key.startsWith(pinPrefix)) {
+    if (event.key === null) memoryPins.clear();
+    else memoryPins.delete(event.key);
+    if (!opening && seen) render();
+  }
+});
+
 function pinButton(card) {
-  const id = pinKey(card);
-  const label = pins.has(id) ? t('Unpin', 'Открепить') : t('Pin to top', 'Закрепить наверху');
+  const active = pinned(card);
+  const label = active ? t('Unpin', 'Открепить') : t('Pin to top', 'Закрепить наверху');
   const pin = button('', cardKey(card) + ':pin', () => {
-    if (!pins.delete(id)) pins.add(id);
-    if (pins.size > 256) pins.delete(pins.values().next().value);
-    try { localStorage.setItem(pinStore, JSON.stringify([...pins])); } catch { /* Keep in memory. */ }
+    const key = pinPrefix + card.pin_key;
+    try {
+      if (active) localStorage.removeItem(key);
+      else localStorage.setItem(key, '1');
+      memoryPins.delete(key);
+    } catch { memoryPins.set(key, !active); }
     render();
   });
   pin.className = 'pin ft-toggle';
   pin.title = label;
   pin.setAttribute('aria-label', label + ' · ' + card.title);
-  pin.setAttribute('aria-pressed', String(pins.has(id)));
+  pin.setAttribute('aria-pressed', String(active));
   pin.append($('pinIcon').content.cloneNode(true));
   return pin;
 }
@@ -165,7 +175,7 @@ function timing(card) {
   const minutes = Math.max(0, Math.floor((Date.now() - start) / 60000));
   const elapsed = minutes < 60 ? minutes + t(' min', ' мин') :
     minutes < 1440 ? Math.floor(minutes / 60) + t(' h', ' ч') : Math.floor(minutes / 1440) + t(' d', ' дн.');
-  time.textContent = (card.state === 'open' ? t('Open ', 'Открыто ') : t('Waiting ', 'Ждёт ')) + elapsed;
+  time.textContent = (card.state === 'open' ? t('Open ', 'Открыто ') : t('Updated ', 'Изменено ')) + elapsed + (card.state === 'open' ? '' : t(' ago', ' назад'));
   return time;
 }
 
@@ -173,6 +183,14 @@ const localKinds = new Map([
   ['Document', 'Документ'], ['Merge request', 'Merge request'], ['Watched PR', 'Выбранный PR'],
   ['Watched MR', 'Выбранный MR'], ['files', 'Файлы'], ['git', 'Git'],
 ]);
+
+const verdicts = {
+  approved: t('Approved', 'Одобрено'), changes_requested: t('Changes requested', 'Есть замечания'),
+  discussed: t('Discussed', 'Обсудили'),
+};
+function cardKind(card) {
+  return russian ? localKinds.get(card.kind) || card.kind : card.kind;
+}
 
 function renderCard(card) {
   const row = element('li', '', 'card crit-story-toc__item');
@@ -190,10 +208,6 @@ function renderCard(card) {
   tag.dataset.color = String(color);
   if (finished) {
     info.append(tag);
-    const verdicts = {
-      approved: t('Approved', 'Одобрено'), changes_requested: t('Changes requested', 'Есть замечания'),
-      discussed: t('Discussed', 'Обсудили'),
-    };
     if (Object.hasOwn(verdicts, card.verdict)) info.append(element('span', verdicts[card.verdict], card.verdict));
     if (card.started_at && !card.started_at.startsWith('0001-')) info.append(element('span', new Date(card.started_at).toLocaleString()));
   } else {
@@ -215,7 +229,7 @@ function renderCard(card) {
   } else {
     title.textContent = card.title;
   }
-  const kind = russian ? localKinds.get(card.kind) || card.kind : card.kind;
+  const kind = cardKind(card);
   for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + card.round : '']) {
     if (label) info.append(element('span', label));
   }
@@ -248,7 +262,7 @@ const levels = [
 ];
 
 function levelFor(card) {
-  if (pins.has(pinKey(card))) return 0;
+  if (pinned(card)) return 0;
   if (card.priority === 3) return 1;
   if (card.priority === 1) return 5;
   if (card.has_delta || card.round > 1) return 2;
@@ -286,7 +300,9 @@ function column(id, label, cards) {
 function render() {
   const terms = search.value.toLowerCase().trim().split(/\s+/);
   const matches = reviews.filter(card => {
-    const text = [card.title, card.project, card.kind, card.head, card.plugin, card.verdict?.replaceAll('_', ' ')].join(' ').toLowerCase();
+    const verdict = Object.hasOwn(verdicts, card.verdict) ? verdicts[card.verdict] : '';
+    const text = [card.title, card.project, card.kind, cardKind(card), card.head,
+      card.plugin, verdict, card.verdict?.replaceAll('_', ' ')].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   });
   groups.forEach(([state, title], index) => {
@@ -299,7 +315,8 @@ function render() {
   const active = cards.filter(card => card.state !== 'finished');
   const finished = cards.filter(card => card.state === 'finished');
   const focused = queue.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  const expanded = $('history')?.open ?? false;
+  const previous = $('history');
+  const expanded = previous?.dataset.query === search.value && previous.dataset.filter === filter ? previous.open : null;
   queue.replaceChildren();
   $('count').textContent = active.length;
   $('empty').hidden = cards.length > 0;
@@ -319,7 +336,9 @@ function render() {
   if (finished.length) {
     const history = element('details');
     history.id = 'history';
-    history.open = expanded || !active.length || !!search.value.trim();
+    history.dataset.query = search.value;
+    history.dataset.filter = filter;
+    history.open = expanded ?? (!active.length || !!search.value.trim());
     const summary = element('summary', t('Finished', 'Завершённые') + ' · ' + finished.length);
     summary.dataset.key = 'history';
     const list = element('ul', '', 'crit-story-toc');
@@ -367,7 +386,13 @@ async function reload(manual = false) {
     const response = await fetch('/api/reviews', {headers: {Authorization: sentAuthorization}});
     if (response.status === 401) {
       if (sentAuthorization === authorization()) localStorage.removeItem('crit-team-inbox-key');
-      throw new Error(t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.'));
+      connection('off', t('Access required', 'Нужен ключ'));
+      status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');
+      reviews = [];
+      queue.replaceChildren();
+      $('count').textContent = '0';
+      $('empty').hidden = true;
+      return;
     }
     if (!response.ok) throw new Error(t('Could not load reviews.', 'Не удалось загрузить список ревью.'));
     const data = await response.json();
@@ -449,8 +474,12 @@ document.addEventListener('keydown', event => {
   const stacked = window.matchMedia('(max-width: 850px)').matches;
   const current = event.target.closest('.queue-column');
   const scope = !linear && current && !stacked ? current : queue;
-  const actions = Array.from(scope.querySelectorAll('#rows .primary, #history[open] .primary, #history[open] button'));
-  const anchor = event.target.closest('.card')?.querySelector('.primary') || event.target;
+  const selector = linear ?
+    '#rows .primary, #rows .info button:not([hidden]), #history[open] .primary, #history[open] button' :
+    '#rows .primary, #history[open] .primary, #history[open] li:not(:has(.primary)) button';
+  const actions = Array.from(scope.querySelectorAll(selector));
+  const anchor = actions.includes(event.target) ? event.target :
+    event.target.closest('.card')?.querySelector('.primary') || event.target;
   let index = actions.indexOf(anchor);
   let target;
   if (horizontal) {

@@ -1,4 +1,4 @@
-package server
+package webassets
 
 import (
 	"bytes"
@@ -31,7 +31,7 @@ func TestServePrecompressed(t *testing.T) {
 		"pierre/corrupt.js.gz":      {Data: []byte("invalid gzip bytes")},
 		"app.js":                    {Data: []byte("not served here")},
 	}
-	h := servePrecompressed(assets)
+	h := ServePrecompressed(assets)
 
 	tests := []struct {
 		name         string

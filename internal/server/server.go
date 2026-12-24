@@ -35,6 +35,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
+	webassets "github.com/tomasz-tomczyk/crit/web"
 	"rsc.io/qr"
 )
 
@@ -250,7 +251,7 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 
 	// Static file serving (repo files need session; embedded assets do not)
 	mux.HandleFunc("/files/", s.withReady(s.handleFiles))
-	mux.Handle(precompressedPrefix, servePrecompressed(frontendFS))
+	mux.Handle(webassets.PrecompressedPrefix, webassets.ServePrecompressed(frontendFS))
 	mux.Handle("/", s.serveAssets(frontendFS))
 
 	s.mux = mux

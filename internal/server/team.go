@@ -228,6 +228,8 @@ func (s *Server) NotifyTeamReady() {
 }
 
 func (s *Server) notifyTeam(event team.Event) {
+	// The column hint belongs to Inbox, not the notification protocol.
+	event.Card.Own = false
 	cfg, err := adapter.Load(s.homeDir)
 	if err != nil || cfg.Notifier == "" {
 		return

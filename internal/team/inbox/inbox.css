@@ -73,7 +73,7 @@ ul { list-style: none; }
   text-align: inherit; text-decoration: none; overflow-wrap: anywhere;
 }
 #rows .primary::after { content: ''; position: absolute; inset: 0; border-radius: var(--crit-r-md); }
-.primary:focus-visible { outline: none; }
+#rows .primary:focus-visible { outline: none; }
 .card:has(.primary:focus-visible) { background: var(--crit-l-active); }
 .card:has(.primary:focus-visible)::before {
   content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px;
@@ -120,7 +120,10 @@ code { font: 12px var(--crit-font-mono); }
 }
 @media (max-width: 600px), (pointer: coarse) { .inbox-keys { display: none; } }
 @media (max-width: 460px) {
-  #live { font-size: 0; gap: 0; margin-left: 2px; }
+  #home .header { flex-wrap: wrap; gap: 6px; }
+  .controls { gap: 1px; }
+  #live { margin-left: 3px; font-size: 10px; gap: 4px; }
+  .controls .ft-toggle { padding-inline: 5px; }
   .info { font-size: 11.5px; }
   #filters .btn { padding: 4px; }
 }

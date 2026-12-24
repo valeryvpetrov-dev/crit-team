@@ -156,6 +156,10 @@ try {
   await page.goto(inboxLink);
   await page.waitForFunction(() => document.documentElement.dataset.critPalette);
   assert.equal(await page.locator('.header-logo').count(), 1);
+  const palette = await fetch(inboxURL + 'pierre/palettes.js', {headers: {'Accept-Encoding':'identity'}});
+  assert.equal(palette.status, 200);
+  assert.equal(palette.headers.get('content-encoding'), null);
+  await palette.text();
   assert.equal((await fetch(inboxURL + 'app.js')).status, 404);
   assert.equal((await fetch(inboxURL + 'crit-team.js')).status, 404);
   const theme = async (value, mode) => {
@@ -185,7 +189,11 @@ try {
   await page.locator('#mine .pin').click();
   await page.reload();
   await page.locator('#mine .rank[data-level="0"]').waitFor();
-  await page.locator('#mine .pin').click();
+  const pinnedTab = await context.newPage();
+  await pinnedTab.goto(inboxURL);
+  await pinnedTab.locator('#mine .rank[data-level="0"]').waitFor();
+  await pinnedTab.locator('#mine .pin').click();
+  await pinnedTab.close();
   await page.locator('#mine .rank[data-level="5"]').waitFor();
   await page.keyboard.press('j');
   assert.equal(await page.locator(':focus').innerText(), 'plan.md');
@@ -348,6 +356,10 @@ try {
   const assigned = page.locator('li').filter({hasText:'Library schedule review'});
   await assigned.waitFor();
   await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator(':focus').innerText(), 'Library schedule review');
+  await page.keyboard.press('j');
+  assert.equal(await page.locator(':focus').innerText(), 'View full stack');
+  await page.keyboard.press('k');
   assert.equal(await page.locator(':focus').innerText(), 'Library schedule review');
   await page.getByRole('button', {name:'Search and filter'}).click();
   await page.getByRole('button', {name:/^Incoming/}).click();
@@ -570,8 +582,13 @@ try {
     'assert sys.argv[1:4] == ["api", "--hostname", "gitlab.example.org"]\n' +
     'print(json.dumps(json.loads(' + JSON.stringify(JSON.stringify(responses)) + ')[sys.argv[4]]))\n');
   await run(['plugins', 'enable', 'gitlab', 'gitlab.example.org', '42', project, '--watch', '17']);
+  const localDocs = join(temp, 'local-docs');
+  await mkdir(localDocs);
+  await writeFile(join(localDocs, 'Checklist.md'), '# Review checklist');
+  await run(['plugins', 'enable', 'documents', localDocs]);
   const watchInbox = start(['inbox', '--port', '0']);
   await page.goto(await waitOutput(watchInbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/));
+  const watchURL = new URL(page.url()).origin;
   const watched = page.locator('#mine li').filter({hasText: '!17 Weekend lending'});
   await watched.waitFor();
   await page.getByRole('button', {name:'Search and filter'}).click();
@@ -585,6 +602,22 @@ try {
   assert.equal(watchedCard.own, true);
   assert.equal(watchedCard.head, next);
   assert.equal(watchedCard.base, base);
+  await page.goto(watchURL);
+  await page.locator('#mine').getByRole('button', {name:'Checklist.md', exact:true}).click();
+  await waitSnapshot();
+  const docCard = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  assert.equal(docCard.own, true);
+  const eventDir = join(board, '..');
+  let ready;
+  for (let n = 0; n < 60 && !ready; n++) {
+    for (const file of (await readdir(eventDir)).filter(name => name.startsWith('ready-'))) {
+      const event = JSON.parse(await readFile(join(eventDir, file), 'utf8'));
+      if (event.card.id === docCard.id) ready = event;
+    }
+    if (!ready) await new Promise(done => setTimeout(done, 100));
+  }
+  assert.ok(ready);
+  assert.equal('own' in ready.card, false);
   assert.deepEqual(errors, []);
   console.log('Inbox, Story, Git delta, Finish across restarts and access-key recovery passed.');
 } finally {

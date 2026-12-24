@@ -149,6 +149,7 @@ class Catalog(unittest.TestCase):
         item, = self.call("documents", "reviews.list", {})
         ref = {"id": item["id"], "head": item["head"]}
         target = self.call("documents", "reviews.open", ref)
+        self.assertTrue(item["own"] and target["own"])
         self.assertEqual(target["document"], str(doc))
         doc.write_text("Monday")
         self.call("documents", "reviews.open", ref, "revision_changed")
@@ -248,6 +249,13 @@ print(json.dumps(json.loads(pathlib.Path(__file__).with_suffix('.json').read_tex
         fake.with_suffix(".json").write_text(json.dumps(responses))
         self.call("github", "reviews.open", card, "revision_changed")
         self.manage(*cmd, "--watch", "7")
+        responses[detail] = dict(row, requested_reviewers=[])
+        fake.with_suffix(".json").write_text(json.dumps(responses))
+        other, = self.call("github", "reviews.list", {})
+        self.assertFalse(other["own"])
+        self.assertFalse(self.call("github", "reviews.open", other)["own"])
+        responses[detail] = own
+        fake.with_suffix(".json").write_text(json.dumps(responses))
         watched, = self.call("github", "reviews.list", {})
         self.assertEqual(watched["kind"], "Watched PR")
         self.assertFalse(card["own"])
@@ -328,6 +336,11 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.manage(*cmd, "--watch", "2")
         detail = path + "/2"
         original = api[detail]
+        api[detail] = dict(original, reviewers=[], author={"id": 2})
+        fixture.write_text(json.dumps(api))
+        other, = self.call("gitlab", "reviews.list", {})
+        self.assertFalse(other["own"])
+        self.assertFalse(self.call("gitlab", "reviews.open", other)["own"])
         api[detail] = dict(original, reviewers=[], author={"id": 1})
         fixture.write_text(json.dumps(api))
         watched, = self.call("gitlab", "reviews.list", {})

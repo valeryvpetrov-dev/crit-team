@@ -1,4 +1,4 @@
-package server
+package webassets
 
 import (
 	"compress/gzip"
@@ -10,17 +10,17 @@ import (
 	"strings"
 )
 
-// precompressedPrefix is the URL (and embedded directory) holding the
+// PrecompressedPrefix is the URL (and embedded directory) holding the
 // @pierre/diffs bundle. It is stored as *.js.gz because Go embeds files
 // uncompressed and the Shiki grammar chunks would otherwise add ~6MB to the
 // binary (scripts/build-pierre.mjs).
-const precompressedPrefix = "/pierre/"
+const PrecompressedPrefix = "/pierre/"
 
-// servePrecompressed serves /pierre/<name>.js from the embedded
+// ServePrecompressed serves /pierre/<name>.js from the embedded
 // pierre/<name>.js.gz. Browsers get the gzip bytes as-is with
 // Content-Encoding: gzip; a client that does not accept gzip gets it
 // decompressed on the fly.
-func servePrecompressed(assets fs.FS) http.Handler {
+func ServePrecompressed(assets fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -28,7 +28,7 @@ func servePrecompressed(assets fs.FS) http.Handler {
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/")
-		if path.Ext(name) != ".js" || path.Dir(name) != strings.Trim(precompressedPrefix, "/") || !fs.ValidPath(name) {
+		if path.Ext(name) != ".js" || path.Dir(name) != strings.Trim(PrecompressedPrefix, "/") || !fs.ValidPath(name) {
 			http.NotFound(w, r)
 			return
 		}
