@@ -20,6 +20,8 @@ import (
 const DefaultPort = 47642
 
 type Config struct {
+	Extensions    map[string]bool `json:"extensions,omitempty"`
+	Minimal       bool            `json:"minimal,omitempty"`
 	root          string
 	Port          int                `json:"inbox_port,omitempty"`
 	Refresh       int                `json:"refresh_seconds,omitempty"`
@@ -36,7 +38,7 @@ type Config struct {
 
 func Load(home string) (Config, error) {
 	cfg := Config{Port: DefaultPort, Refresh: 30, UIPlugins: map[string]string{}}
-	configRoot := userdirs.ConfigDir(home)
+	configRoot := userdirs.PluginDir(home)
 	if configRoot == "" {
 		configRoot = userdirs.LegacyDir(home)
 	}
@@ -55,6 +57,9 @@ func Load(home string) (Config, error) {
 	}
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return Config{}, errors.New("team.json must contain one JSON object")
+	}
+	if cfg.Minimal {
+		return Config{root: configRoot, Minimal: true, Port: cfg.Port, Refresh: cfg.Refresh, UIPlugins: map[string]string{"inbox": "off", "reactions": "off"}}, nil
 	}
 	return cfg, cfg.validate()
 }
@@ -76,7 +81,8 @@ func (c Config) validate() error {
 	}
 	for name, revision := range c.UIPlugins {
 		_, err := hex.DecodeString(revision)
-		if (name != "inbox" && name != "reactions") || (revision != "off" && (len(revision) != 64 || err != nil)) {
+		spec, _ := plugins.Lookup(name)
+		if (name != "inbox" && name != "reactions" && !spec.Browser) || (revision != "off" && (len(revision) != 64 || err != nil)) {
 			return fmt.Errorf("invalid UI plugin %q", name)
 		}
 	}
@@ -87,6 +93,9 @@ func (c Config) validate() error {
 		if !team.ValidID(name) {
 			return errors.New("invalid plugin name in team.json")
 		}
+		if _, extension := c.Extensions[name]; extension {
+			continue
+		} // Optional providers are checked on use.
 		if err := plugin.validate(); err != nil {
 			return fmt.Errorf("plugin %s: %w", name, err)
 		}

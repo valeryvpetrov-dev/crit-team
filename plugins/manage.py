@@ -21,6 +21,19 @@ UI_FILES = {
     "inbox": ("inbox.css", "inbox.js", "index.html", "theme.js"),
     "reactions": ("defaults.json", "reactions.js"),
 }
+EXTENSIONS = json.loads((ROOT / "extensions.json").read_text(encoding="utf-8"))
+
+
+def operations(name, spec):
+    if spec["kind"] == "extension":
+        return EXTENSIONS[name]["operations"]
+    return OPERATIONS[spec["kind"]]
+
+
+def browser_extension(name):
+    return EXTENSIONS.get(name, {}).get("browser", False)
+
+
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 
 
@@ -39,14 +52,18 @@ def catalog(root=ROOT):
                 or script.is_symlink()):
             raise ValueError(f"Invalid plugin directory: {name}")
         spec = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-        if (set(spec) != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES)
+        if (set(spec) != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES and spec["kind"] != "extension")
+                or (spec["kind"] == "extension" and (name not in EXTENSIONS
+                    or (operations(name, spec) and not script.is_file())
+                    or spec["arguments"] != (["executable"] if name in ("visual-diff", "ai-review") else [])))
+                or (name in EXTENSIONS and spec["kind"] != "extension")
                 or (spec["kind"] in UI_FILES and (name != spec["kind"] or spec["arguments"]))
                 or (spec["kind"] in OPERATIONS and (name in UI_FILES or not script.is_file()))
                 or (spec["kind"] == "sound" and (spec["arguments"] or name == "off"))
                 or (name == "sound" and spec["kind"] != "sound")
                 or not isinstance(spec["description"], str) or not spec["description"].strip()
                 or not isinstance(spec["arguments"], list)
-                or any(arg not in ("directory", "host", "project_id", "repository") for arg in spec["arguments"])):
+                or any(arg not in ("directory", "host", "project_id", "repository", "executable") for arg in spec["arguments"])):
             raise ValueError(f"Invalid plugin manifest: {name}")
         yield name, spec
 
@@ -61,7 +78,12 @@ def arguments(spec, values):
         raise ValueError("Expected arguments: " + " ".join(spec["arguments"]))
     result = []
     for kind, value in zip(spec["arguments"], values):
-        if kind == "directory":
+        if kind == "executable":
+            executable = Path(value).expanduser()
+            if not executable.is_absolute() or not executable.is_file() or not os.access(executable, os.X_OK):
+                raise ValueError("Provide the absolute path to a trusted executable")
+            value = str(executable)
+        elif kind == "directory":
             folder = Path(value).expanduser().resolve(strict=True)
             if not folder.is_dir():
                 raise ValueError("Choose an existing directory")
@@ -93,8 +115,8 @@ def validate_entry(name, spec, code):
                and any(isinstance(t, ast.Name) and t.id == "OPERATIONS" for t in node.targets)]
     functions = {node.name for node in tree.body if isinstance(node, ast.FunctionDef)}
     if (len(exports) != 1 or not isinstance(exports[0], ast.Dict)
-            or len(exports[0].keys) != len(OPERATIONS[spec["kind"]])
-            or {k.value for k in exports[0].keys if isinstance(k, ast.Constant)} != set(OPERATIONS[spec["kind"]])
+            or len(exports[0].keys) != len(operations(name, spec))
+            or {k.value for k in exports[0].keys if isinstance(k, ast.Constant)} != set(operations(name, spec))
             or not all(isinstance(v, ast.Name) and v.id in functions for v in exports[0].values)):
         raise ValueError(f"{name}: declare OPERATIONS as a map from operation names to handler functions")
 
@@ -141,7 +163,7 @@ def ui_settings(name, options):
 def ui_package(source, name):
     files = {}
     digest = hashlib.sha256()
-    for filename in UI_FILES[name]:
+    for filename in (("plugin.js",) if browser_extension(name) else UI_FILES[name]):
         path = source / name / filename
         if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 2 << 20:
             raise ValueError(f"Check UI file {name}/{filename}")
@@ -184,7 +206,7 @@ def install(folder, name, spec, args, old, source, watch):
     write(dest / "runner.py", runner)
     write(dest / "plugin.py", code)
     command = dict(old or {})
-    command.update(program=sys.executable, operations=OPERATIONS[spec["kind"]],
+    command.update(program=sys.executable, operations=operations(name, spec),
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
     if spec["kind"] == "sound":
         command["environment"] = ["XDG_RUNTIME_DIR", "PULSE_SERVER", "PIPEWIRE_REMOTE"]
@@ -194,6 +216,9 @@ def install(folder, name, spec, args, old, source, watch):
             command["environment"] = [*environment, "XDG_CONFIG_HOME"]
         command.setdefault("timeout_seconds", 45)
         command["include_scope"] = True
+    if spec["kind"] == "extension":
+        command.setdefault("timeout_seconds", 120 if "guide.transform" in command["operations"] else 60)
+        command["environment"] = ["XDG_CONFIG_HOME", "XDG_STATE_HOME"]
     return command
 
 
@@ -217,7 +242,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
         config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("Expected a team.json object")
-        keys = {"reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
+        keys = {"extensions", "minimal", "reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
         config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
         if config.get("plugins") is None:
             config["plugins"] = {}
@@ -241,7 +266,29 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             if (len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
                 raise ValueError("A manual plugin already uses this name")
-        if name in UI_FILES:
+        if action == "profile":
+            config["minimal"] = name == "minimal"
+        elif name in EXTENSIONS:
+            enabled = action == "enable"
+            extensions = config.setdefault("extensions", {})
+            if old and name not in extensions:
+                raise ValueError("Existing plugin has the same name")
+            if enabled:
+                spec = dict(catalog(source)).get(name)
+                if not spec or spec["kind"] != "extension":
+                    raise ValueError("Missing extension package")
+                if name == "agent-workflow" and values:
+                    params = arguments({"kind": "extension", "arguments": ["executable"]}, values)
+                elif name == "agent-workflow" and old:
+                    params = old["args"][5:]
+                else:
+                    params = arguments(spec, values)
+                if operations(name, spec):
+                    plugins[name] = install(folder, name, spec, params, old, source, watch)
+                if browser_extension(name):
+                    config.setdefault("ui_plugins", {})[name] = install_ui(folder, source, name)
+            extensions[name] = enabled
+        elif name in UI_FILES:
             if config.get("ui_plugins") is None:
                 config["ui_plugins"] = {}
             ui = config["ui_plugins"]
@@ -324,6 +371,17 @@ def status():
     cfg = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
     cfg = unique([(key.lower(), v) for key, v in cfg.items()])
     print("Profile", path)
+    if cfg.get("minimal"):
+        print("Minimal profile · all plugins off")
+        return
+    for name, spec in EXTENSIONS.items():
+        enabled = (cfg.get("extensions") or {}).get(name)
+        if enabled is None and spec.get("default"):
+            print(name, "· bundled")
+        elif not enabled:
+            print(name, "· off")
+        elif not spec["operations"]:
+            print(name, "· installed")
     for name in UI_FILES:
         revision = (cfg.get("ui_plugins") or {}).get(name)
         state = "bundled"
@@ -337,9 +395,12 @@ def status():
     print("Sound", cfg.get("sound") or ("browser" if cfg.get("browser_notifications") else "off"))
     for name in cfg.get("sources") or []:
         print("Source", name)
-    print("Guide", cfg.get("story_generator") or "built-in")
+    guide = "guided-review" if (cfg.get("extensions") or {}).get("guided-review", True) else "off"
+    print("Guide", cfg.get("story_generator") or guide)
     print("Notifier", cfg.get("notifier") or "off")
     for name, plugin in (cfg.get("plugins") or {}).items():
+        if (cfg.get("extensions") or {}).get(name) is False:
+            continue
         fields = {k.lower(): v for k, v in plugin.items()}
         program = fields.get("program", "")
         args = fields.get("args") or []
@@ -353,6 +414,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("status")
+    commands.add_parser("profile").add_argument("name", choices=("minimal", "configured"))
     commands.add_parser("disable").add_argument("name")
     new = commands.add_parser("new")
     new.add_argument("name")
@@ -382,10 +444,15 @@ def main():
                     ui_package(source, name)
                     print("OK", name, "· UI package")
                     continue
-                validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
-                print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
+                if browser_extension(name):
+                    ui_package(source, name)
+                if operations(name, spec):
+                    validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
+                print("OK", name, "·", ", ".join(operations(name, spec)) or "UI package")
             else:
                 suffix = ["[VOLUME] [ready|finished|all]"] if spec["kind"] == "sound" else []
+                if name == "agent-workflow":
+                    suffix = ["[LOCAL_LAUNCHER]"]
                 if name == "inbox":
                     suffix = ["[--port PORT] [--refresh SECONDS]"]
                 if name == "reactions":

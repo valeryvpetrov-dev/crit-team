@@ -91,12 +91,53 @@ window.crit.team = (() => {
     });
   }
 
+  let inboxReturn = '';
+  let workflow = false;
+
+  async function callExtension(operation, data) {
+    const activity = operation === 'activity';
+    if (!activity && (!api.canAct() || !await drain())) throw new Error('Review pending');
+    const endpoint = activity ? 'activity' : 'delivery/' + operation;
+    const response = await fetch('/api/team/' + endpoint, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), keepalive:activity,
+    });
+    if (!response.ok) {
+      const code = (await response.text()).trim();
+      throw Object.assign(new Error(code), {code});
+    }
+    return response.json();
+  }
+
+  async function loadExtensions(config) {
+    window.critExtension = callExtension;
+    for (const name of config.packages || []) {
+      try {
+        await import('/api/team/extensions/' + encodeURIComponent(name));
+        if (name === 'review-delivery') {
+          const container = document.createElement('span');
+          document.getElementById('finishBtn').before(container);
+          window.CritReviewDelivery.mount({container, call:callExtension});
+        }
+      } catch {
+        console.warn('Could not load a review extension. Check plugin status.');
+      }
+    }
+  }
+
+  function finished() {
+    window.dispatchEvent(new Event('crit-team-finished'));
+    if (inboxReturn) location.replace(inboxReturn);
+  }
+
   async function init(callbacks) {
     api = callbacks;
     try {
       const response = await fetch('/api/team/config');
       if (!response.ok) return;
       const config = await response.json();
+      workflow = Boolean(config.workflow);
+      if (config.minimal) { api = null; return; }
+      await loadExtensions(config);
       try {
         const threads = await fetch('/api/team/discussions');
         if (threads.ok) discussions = (await threads.json()) || [];
@@ -122,6 +163,10 @@ window.crit.team = (() => {
       const inbox = document.getElementById('teamInboxLink');
       if (config.inbox) {
         inbox.href = config.inbox;
+        if (new URLSearchParams(location.search).get('from-inbox') === '1' ||
+            (document.referrer && new URL(document.referrer).origin === new URL(config.inbox).origin)) {
+          inboxReturn = config.inbox;
+        }
         inbox.hidden = false;
       }
       const guide = document.getElementById('teamGuideButton');
@@ -174,6 +219,7 @@ window.crit.team = (() => {
   }
 
   function proposals(path, keys) {
+    if (!api) return [];
     indexDrafts();
     return (byPath.get(path) || []).filter(d => !skipped.has(d.key) && outstanding(d) &&
       keys.has(d.line + ':' + (d.side === 'old' ? 'old' : '')));
@@ -487,6 +533,6 @@ window.crit.team = (() => {
     parent.appendChild(bar);
   }
 
-  return {init, drain, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
+  return {init, drain, finished, workflow:() => workflow, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
     hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
 })();

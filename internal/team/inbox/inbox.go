@@ -3,6 +3,7 @@ package inbox
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -20,7 +21,7 @@ import (
 	webassets "github.com/tomasz-tomczyk/crit/web"
 )
 
-func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string, assets map[string][]byte, updates func(uint64, team.Listing)) http.Handler {
+func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string, assets map[string][]byte, updates func(uint64, team.Listing), extensions ...func(context.Context, *team.Listing)) http.Handler {
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
 	mux := http.NewServeMux()
 	for name, data := range assets {
@@ -54,11 +55,16 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		poll := sequence.Add(1)
 		data := queue.Listing(r.Context())
+		for _, update := range extensions {
+			if update != nil {
+				update(r.Context(), &data)
+			}
+		}
 		if updates != nil {
 			updates(poll, data)
 		}
 		writeJSON(w, map[string]any{
-			"reviews": inboxCards(data.Reviews), "errors": data.Errors, "refresh": refresh, "notifications": notifications,
+			"reviews": inboxCards(data.Reviews), "analytics": data.Analytics, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
 		})
 	})
 	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {

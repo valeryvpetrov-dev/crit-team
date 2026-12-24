@@ -1,0 +1,5 @@
+{
+  "kind": "extension",
+  "arguments": [],
+  "description": "Prepare incoming Git snapshots in the background without opening a browser."
+}

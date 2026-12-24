@@ -1,0 +1,5 @@
+{
+  "kind": "extension",
+  "arguments": [],
+  "description": "Rank reviews by replies, waiting time and ownership."
+}

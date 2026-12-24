@@ -1,0 +1,5 @@
+{
+  "kind": "extension",
+  "arguments": [],
+  "description": "Track focused reading time and count local Finish decisions."
+}

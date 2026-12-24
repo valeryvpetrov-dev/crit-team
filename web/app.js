@@ -1364,7 +1364,7 @@
         },
       });
       const chat = document.getElementById('teamChatButton');
-      chat.hidden = false;
+      chat.hidden = !window.crit.team.workflow?.();
       chat.addEventListener('click', async () => {
         if (uiState !== 'reviewing' || finishInFlight) return;
         const confirmed = await window.crit.teamUI.confirmAction('Finish review?',
@@ -2872,7 +2872,7 @@
     return true;
   }
 
-  function showPierreFocus() {
+  function showPierreFocus(align) {
     if (!pierreView) return;
     if (!pierreFocus) { pierreView.setSelectedLine(null); return; }
     mouseMovedSinceFocus = false;
@@ -2906,7 +2906,7 @@
       pierreView.setSelectedLine(pierreFocus.path, pierreFocus.line, pierreFocus.side);
     }
     pierreSelectionShown = true;
-    pierreView.scrollToLine(pierreFocus.path, pierreFocus.line, pierreFocus.side, 'nearest');
+    pierreView.scrollToLine(pierreFocus.path, pierreFocus.line, pierreFocus.side, align || 'nearest');
     updateTreeActive(pierreFocus.path);
   }
 
@@ -3192,6 +3192,7 @@
       containerWrapper: container,
     });
     storyFileDiffs.set(container, diff);
+    window.CritReviewShortcuts?.register(container, clone.diffHunks);
     return container;
   }
 
@@ -7851,8 +7852,8 @@
       endpoint,
       dedup: finishDedup,
       checkConsent: function () { return promptChecks.confirmTrust(); },
-      onApproved: function () { waitingNotApproved = false; setUIState('waiting'); },
-      onWaiting: function () { waitingNotApproved = true; setUIState('waiting'); },
+      onApproved: function () { waitingNotApproved = false; setUIState('waiting'); window.crit.team?.finished?.(); },
+      onWaiting: function () { waitingNotApproved = true; setUIState('waiting'); window.crit.team?.finished?.(); },
       onError: function (err) {
         console.error('Error finishing review:', err);
         showMiniToast(err.finishConflict ? err.message : 'Failed to finish review');
@@ -10319,10 +10320,37 @@
     const interactive = e.target && e.target.closest && e.target.closest(
       'button, a[href], summary, [role="button"], [role="link"], [role="radio"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"], [role="option"], [role="slider"]'
     );
-    if (interactive && [' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    if (interactive && [' ', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
+      if (e.key === ' ' && e.shiftKey && window.CritReviewShortcuts && storyActive()) e.preventDefault();
+      return;
+    }
 
     // Story navigation actions (chapter nav / overview / jump / help). Scoped
     // to the active story view. Returns early if consumed.
+    if (window.CritReviewShortcuts?.handle(e, {
+      canAct: () => !finishInFlight && uiState === 'reviewing',
+      mounted: whenMounted,
+      storyDiff: container => storyFileDiffs.get(container),
+      diff: () => !pierreView || pierreVisualAnchor || session?.mode !== 'git' ? null : {
+        files, focus: pierreFocus, renderer: pierreView,
+        hunks: file => pierreIsDocumentView(file) || pierreIsFileView(file) ? [] : pierrePreparedHunks(file),
+        rows: pierreNavRows,
+        select: target => { pierreFocus = target; showPierreFocus('center'); },
+      },
+      story: () => {
+        if (!storyActive()) return null;
+        const pages = storyState.pages;
+        return {
+          pages, current: pages.indexOf(storyPageById(storyView)),
+          show: index => showStory(index < 0 ? 'overview' : storyPageId(pages[index])),
+          mark: index => markPageViewed(pages[index], true),
+          seen: index => {
+            const progress = storyPageProgress(pages[index]);
+            return progress.done === progress.total;
+          },
+        };
+      },
+    })) return;
     if (handleStoryKey(e, shortcutAction)) return;
 
     switch (shortcutAction || e.key) {

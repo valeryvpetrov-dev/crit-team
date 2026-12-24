@@ -33,7 +33,8 @@ func doctor(args []string) error {
 		return err
 	}
 	fmt.Printf("Crit Team %s · %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
-	fmt.Println("Config", userdirs.ConfigDir(home))
+	fmt.Println("Config", userdirs.ConfigFile(home))
+	fmt.Println("Plugins", userdirs.PluginDir(home))
 	fmt.Println("State ", userdirs.StateDir(home))
 	var problems []error
 	if data, err := exec.Command("git", "--version").Output(); err == nil {
@@ -56,11 +57,24 @@ func doctor(args []string) error {
 	}
 	names := make([]string, 0, len(cfg.Plugins))
 	for name := range cfg.Plugins {
+		if active, ok := cfg.Extensions[name]; ok && !active {
+			continue
+		}
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
 		plugin := cfg.Plugins[name]
+		if cfg.Extensions[name] {
+			if _, ok := cfg.Extension(name); !ok {
+				problems = append(problems, fmt.Errorf("%s: check provider and operations", name))
+			}
+			if len(plugin.Args) == 6 && (name == "ai-review" || name == "visual-diff" || name == "agent-workflow") {
+				if _, err := exec.LookPath(plugin.Args[5]); err != nil {
+					problems = append(problems, fmt.Errorf("%s: unavailable executable", name))
+				}
+			}
+		}
 		if _, err := exec.LookPath(plugin.Program); err != nil {
 			problems = append(problems, fmt.Errorf("%s: check the configured executable", name))
 			continue
@@ -95,6 +109,13 @@ func doctor(args []string) error {
 			}
 		}
 		fmt.Printf("Plugin · %s · executable found\n", name)
+	}
+	for name, active := range cfg.Extensions {
+		if spec, ok := plugins.Lookup(name); ok && active && spec.Browser {
+			if _, err := cfg.UI(name); err != nil {
+				problems = append(problems, err)
+			}
+		}
 	}
 	for _, name := range []string{"inbox", "reactions"} {
 		if cfg.UIPlugins[name] == "off" {

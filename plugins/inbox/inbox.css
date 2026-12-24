@@ -24,8 +24,8 @@ h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
 .inbox-keys kbd { font: inherit; margin: 0 2px; padding: 1px 5px; border: 1px solid var(--crit-border); border-radius: var(--crit-r-sm); }
 .inbox-keys > kbd:last-of-type, .column-keys { margin-left: 9px; }
 #count, .total { font-variant-numeric: tabular-nums; }
-#status, #openStatus, details { color: var(--crit-fg-muted); font-size: 13px; overflow-wrap: anywhere; }
-#status:not(:empty), #openStatus:not(:empty) { margin-top: 12px; }
+#analytics, #status, #openStatus, details { color: var(--crit-fg-muted); font-size: 13px; overflow-wrap: anywhere; }
+#analytics, #status:not(:empty), #openStatus:not(:empty) { margin-top: 12px; }
 #tools { flex-wrap: wrap; margin-top: 18px; gap: 14px; justify-content: space-between; }
 #filters { flex-wrap: wrap; gap: 3px; }
 #filters button { display: inline-flex; gap: 6px; align-items: center; color: var(--crit-fg-muted); border-color: transparent; background: none; }
@@ -132,3 +132,5 @@ code { font: 12px var(--crit-font-mono); }
 .plugin-doc code { font: 13px/1.6 var(--crit-font-mono); }
 .plugin-doc pre { padding: 12px 16px; white-space: pre-wrap; background: var(--crit-l-surface-2); border-radius: var(--crit-r-sm); }
 .plugin-doc pre button { float: right; margin-left: 8px; }
+
+.info .followup { color: var(--crit-orange); }

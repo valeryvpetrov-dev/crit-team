@@ -11,13 +11,26 @@ Keep source IDs stable across revisions and unique per project. Team uses the mo
 <a id="rendering"></a>
 ## Rendering plugin output
 
-The host renders every catalog and local plugin using the current Crit palette. Sources supply cards and discussions, Story generators supply the overview and chapters, and notifiers receive events without adding browser controls. Use the existing [fields and comparison example](../plugins/README.md#ui). Card labels and discussion messages are plain text. Review documents and Story Markdown go through their usual renderers. Source, Story and event plugins cannot register browser assets. Two trusted UI packages, `inbox` and `reactions`, use the shared Crit controls. They ship enabled for compatibility. The catalog pins an explicit installation by its content digest in `ui_plugins`. The value `off` disables the package. Only the files listed in `plugins/ui.go` are read. Check the code before installing local UI packages, since their scripts have access to review data.
+The host renders every catalog and local plugin using the current Crit palette. Sources supply cards and discussions, Story generators supply the overview and chapters, and notifiers receive events without adding browser controls. Use the existing [fields and comparison example](../plugins/README.md#ui). Card labels and discussion messages are plain text. Review documents and Story Markdown go through their usual renderers. Source, Story and event plugins cannot register browser assets. The default UI packages are `inbox` and `reactions`. Optional browser packages supply keyboard navigation, the shared activity timer and the publishing dialog. The catalog pins an explicit installation by its content digest in `ui_plugins`. The value `off` disables the package. The host reads only the allowlisted assets in `plugins/ui.go` and the registered browser entry points in `plugins/extensions.json`. Check the code before installing local UI packages, since their scripts have access to review data.
 
 To preview a local change, run `crit-team plugins check --local`, then repeat `enable --local` with the same arguments. Restart Inbox for sources or open a fresh range for a generator. Check the result in light and dark mode and at phone width. Changing a plugin does not require a Crit build.
 
 If a feature needs a new control, add it to the host once. Reuse the controls in `web/style.css`, the shared factories in `web/crit-team-ui.js` and the comment form in `web/crit-comment-form.js`. Put shared layout in `web/crit-team.css` and queue layout in `plugins/inbox/inbox.css`. Use the existing `--crit-*` theme variables. Keep class names and actions in the host and pass labels as text. Host changes require a rebuild.
 
 Run `bash scripts/check-css-vars.sh` and `make test-team` after changing the host. The browser test creates a local source and compares its card with a catalog card. It also checks that a label containing markup stays plain text.
+
+## Extension boundaries
+
+The host owns the diff and session, Git snapshots, validation of visible lines, the local HTTP API, access keys and durable Finish receipts. A minimal profile bypasses Team packages and keeps local diff review available. Changing profiles preserves the installed commands and their data. Restart Inbox and open a fresh review after switching.
+
+[The registry](../plugins/extensions.json) lists each extension's operations, defaults and browser access. A catalog command installs a reviewed copy of a package. For an existing extension point, edit a local copy and run `crit-team plugins enable --local NAME` with its arguments. The manager stores explicit choices in `extensions` in team.json. Adding a new privileged operation or browser entry point requires a host change. For an independent source, generator or notifier use the [authoring guide](../plugins/AUTHORING.md).
+
+- Queue plugins process metadata with titles, project labels and review links removed. They can propose ordering, estimates and background preparation. The host resolves the source and verifies commits before building a snapshot.
+- Guide plugins transform the visible diff and previous discussions into chapters, drafts and image pairs. The host checks returned references. See [AI provider](../plugins/ai-review/README.md) and [screenshot provider](../plugins/visual-diff/README.md). Enabling AI together with preloading allows automatic processing of assigned changes.
+- The [delivery plugin](../plugins/review-delivery/README.md) handles preview and confirmed submission. Finish is local. A completed round cannot be submitted.
+- Agent bookmarks bind a session, generation, round and exact range. Resume with the saved key. A different live round requires a new key. A trusted local CLI adapter can register with `crit-team plugins enable agent-workflow /absolute/path/to/launcher`. Only `crit-team workflow launch ARGS...` runs that command. The host passes arguments directly without a shell.
+
+For existing installations, set `CRIT_TEAM_PROFILE=crit` only in the migration wrapper to keep the original Crit state and hooks. Team plugins use their own configuration directory. An optional agent launcher can pin an alternate browser client with `CRIT_TEAM_AGENT_CLIENT` (absolute ZIP path) and `CRIT_TEAM_AGENT_DIGEST` (SHA-256). Treat this as trusted executable code. It can read the entire review. Keep the bundle outside source repositories. Use a fresh daemon to change the client.
 
 ## Configure a plugin
 

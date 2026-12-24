@@ -71,12 +71,12 @@ func teamInbox(args []string) error {
 		return err
 	}
 	defer unregister()
-	queue := team.Queue{
+	queue := team.Queue{DisableDelta: !cfg.Enabled("incremental-review"),
 		Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(),
-		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities,
+		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities, Followup: cfg.Enabled("review-followup"), SizeHints: cfg.Enabled("review-estimator") || cfg.Enabled("review-priority"),
 	}
 	server := &http.Server{
-		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates()),
+		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates(), adapter.QueueExtensions(home, queue)),
 		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 2 * time.Minute,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -125,7 +125,7 @@ func teamCommand(args []string) error {
 		if err != nil {
 			return err
 		}
-		queue := team.Queue{Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
+		queue := team.Queue{DisableDelta: !cfg.Enabled("incremental-review"), Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
 		listing := queue.Listing(ctx)
 		for i := range listing.Reviews {
 			// Browser handoffs can contain credentials. The agent needs only the round identity.
@@ -242,7 +242,7 @@ func teamGuide(ctx context.Context, home string, args []string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
+	client := &http.Client{Timeout: 130 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	resp, err := teamaccess.Client(client, entry.CWD, entry.Port).Do(req)

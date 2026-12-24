@@ -62,6 +62,8 @@ var AgentScriptFiles = []string{
 type Server struct {
 	session             atomic.Pointer[Session]
 	teamFinishMu        sync.Mutex
+	teamStopping        bool
+	agentClient         bool
 	teamCheckpoint      *session.CritJSON
 	teamResumedFinish   *team.Completion // assigned before readiness
 	teamGuideMu         sync.Mutex
@@ -198,9 +200,18 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 		mux.HandleFunc("/api/team/card", s.withReady(s.handleTeamCard))
 		mux.HandleFunc("/api/team/discussions", s.withReady(s.handleTeamDiscussions))
 		mux.HandleFunc("/api/team/config", s.withReady(s.handleTeamConfig))
+		mux.HandleFunc("GET /api/team/extensions/{package}", s.withReady(s.handleExtensionScript))
+		mux.HandleFunc("POST /api/team/activity", s.withReady(s.handleActivity))
+		mux.HandleFunc("POST /api/team/delivery/{action}", s.withReady(s.handleDelivery))
 		mux.HandleFunc("/api/team/guide", s.withReady(s.handleTeamGuide))
 		mux.HandleFunc("GET /api/team/reactions.js", s.withReady(s.handleTeamReactionScript))
 		mux.HandleFunc("/api/team/reaction", s.withReady(s.handleTeamReaction))
+		if err := s.attachAgentClient(); err != nil {
+			return nil, err
+		}
+		if s.agentClient {
+			mux.HandleFunc("/api/reaction", s.withReady(s.handleTeamReaction))
+		}
 	}
 	mux.HandleFunc("/api/share", s.withReady(s.handleShare))
 	mux.HandleFunc("/api/share-consent", s.withReady(s.handleShareConsent))
@@ -253,7 +264,7 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 	// Static file serving (repo files need session; embedded assets do not)
 	mux.HandleFunc("/files/", s.withReady(s.handleFiles))
 	mux.Handle(webassets.PrecompressedPrefix, webassets.ServePrecompressed(frontendFS))
-	mux.Handle("/", s.serveAssets(frontendFS))
+	mux.Handle("/", s.serveAssets(s.assets))
 
 	s.mux = mux
 	return s, nil
@@ -788,7 +799,7 @@ func (s *Server) serveHTML(name string) http.HandlerFunc {
 
 // serveAssets serves the embedded frontend. The HTML shells go through
 // serveShell so they carry the review page's Content-Security-Policy.
-func (s *Server) serveAssets(frontendFS embed.FS) http.Handler {
+func (s *Server) serveAssets(frontendFS fs.FS) http.Handler {
 	files := http.FileServer(http.FS(frontendFS))
 	index := s.serveHTML("index.html")
 	themes := s.serveHTML("themes.html")
@@ -2655,6 +2666,10 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		s.teamFinishMu.Lock()
 		defer s.teamFinishMu.Unlock()
 	}
+	if s.teamStopping {
+		http.Error(w, "Review is shutting down", http.StatusServiceUnavailable)
+		return
+	}
 	feedbackInChat := userdirs.IsTeam() && r.URL.Query().Get("feedback") == "chat"
 
 	sess := s.session.Load()
@@ -2691,6 +2706,10 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		comments = listUnresolvedComments(sess)
 	}
 	approved := unresolvedComments == 0 && !feedbackInChat
+	if key := r.URL.Query().Get("chat_session"); s.agentClient && key != "" && (key != sess.SessionKey || approved) {
+		http.Error(w, "Chat feedback is no longer pending", http.StatusConflict)
+		return
+	}
 	finish, ok := s.renderFinishPrompt(w, sess, approved, stats, savedSnapshot)
 	if !ok {
 		return
@@ -2750,6 +2769,9 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 	// synchronously after the review file is persisted so scripts can read
 	// $CRIT_REVIEW_PATH; failures/timeouts are logged and never block finish.
 	s.runFinishHooks(sess, approved, stats)
+	if s.agentClient && agentReceiptMatches(sess.SessionKey, approved) {
+		finishResp["return_to_inbox"] = true
+	}
 	// The finish event below lets a waiting client stop the daemon at once, so
 	// the browser's response must be complete on the wire before it is sent.
 	writeJSONComplete(w, finishResp)
@@ -2863,6 +2885,11 @@ func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "shutdown not available", http.StatusServiceUnavailable)
 		return
 	}
+	if userdirs.IsTeam() {
+		s.teamFinishMu.Lock()
+		defer s.teamFinishMu.Unlock()
+		s.teamStopping = true
+	}
 	writeJSON(w, map[string]any{"status": "stopping"})
 	s.stopDaemon()
 }
@@ -2878,8 +2905,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"status":          "ok",
-		"browser_clients": browserClients,
-		"api_version":     APIVersion,
+		"browser_clients": browserClients, "finish_safe_shutdown": userdirs.IsTeam(),
+		"api_version": APIVersion,
 	})
 }
 

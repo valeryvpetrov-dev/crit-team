@@ -1,0 +1,1 @@
+{"kind":"extension","arguments":["executable"],"description":"Ask a trusted local executable for review drafts. It receives the visible diff and commit messages."}

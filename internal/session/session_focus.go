@@ -862,6 +862,26 @@ func (s *Session) ensureRemoteFileCache() *bytesLRU {
 	return c
 }
 
+// PreparedRangeScope collects the same files as a local range review without
+// touching a live session, loading saved comments or writing review state.
+// The caller supplies verified local commits in an isolated Git snapshot.
+func PreparedRangeScope(dir, base, head string, ignore []string) (StoryScope, error) {
+	focus := Focus{Kind: FocusRange, DiffScope: DiffScopeLayer, BaseSHA: base, HeadSHA: head}
+	s := &Session{Mode: "git", VCS: &vcs.GitVCS{}, RepoRoot: dir, BaseRef: base, Focus: focus, IgnorePatterns: ignore}
+	files, _, err := s.buildFilesForFocus(focus, s.VCS, dir)
+	if err != nil {
+		return StoryScope{}, err
+	}
+	s.Files = files
+	scope := s.StoryScope(ignore)
+	for _, file := range files {
+		if file.Lazy {
+			return StoryScope{}, fmt.Errorf("could not load all files in the review range")
+		}
+	}
+	return scope, nil
+}
+
 // buildFilesForFocus returns a fresh []*FileEntry and BaseRef value for the
 // given focus. Working-tree focus rebuilds from the VCS so toggling between
 // modes shows the right file list. Range focus reads files via

@@ -170,7 +170,7 @@ func removeStaleReviewPath(path string) bool {
 }
 
 func cleanupOnApproval(approved bool, reviewPath string, cleanupEnabled bool) {
-	if !(approved && cleanupEnabled && reviewPath != "") {
+	if os.Getenv("CRIT_TEAM_KEEP_REVIEW") == "1" || !(approved && cleanupEnabled && reviewPath != "") {
 		return
 	}
 	kept := pushableViewedReview(reviewPath)

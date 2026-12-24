@@ -16,11 +16,13 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/plugins"
 )
 
 const maxMessage = 8 << 20
 
 type Command struct {
+	bundled, state string
 	IncludeScope   bool     `json:"include_scope,omitempty"`
 	Program        string   `json:"program"`
 	Args           []string `json:"args,omitempty"`
@@ -66,7 +68,24 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 		return err
 	}
 
+	if c.bundled != "" {
+		dir, err := os.MkdirTemp("", "crit-provider-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		if err = plugins.Materialize(c.bundled, dir); err != nil {
+			return err
+		}
+		if err = os.MkdirAll(c.state, 0700); err != nil {
+			return err
+		}
+		c.Args = []string{"-I", "-B", "-X", "utf8", filepath.Join(dir, "runner.py"), c.state}
+	}
 	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
+	if operation == "guide.transform" {
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	}
 	cmd.WaitDelay = time.Second
 	cmd.Env = []string{}
 	for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {

@@ -123,6 +123,11 @@ test-catalog:
 .PHONY: test-team
 test-team: team
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/catalog.py
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/extensions.py
+	python3 -I test/team/delivery.py
+	python3 -I test/team/guides.py
+	python3 -I test/team/queue_extensions.py
+	node --test test/team/shortcuts.mjs
 	sh test/team/install.sh
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs

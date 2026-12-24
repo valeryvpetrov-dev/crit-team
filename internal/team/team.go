@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/tomasz-tomczyk/crit/plugins"
 )
 
 const ProtocolVersion = 1
@@ -31,7 +33,7 @@ func ValidID(value string) bool     { return identifier.MatchString(value) }
 func ValidCommit(value string) bool { return commit.MatchString(value) }
 
 func ValidOperation(operation string) bool {
-	return slices.Contains([]string{ListReviews, OpenReview, BuildStory, Notify}, operation)
+	return plugins.ValidOperation(operation) || slices.Contains([]string{ListReviews, OpenReview, BuildStory, Notify}, operation)
 }
 
 type Request struct {
@@ -58,8 +60,17 @@ type Plugin interface {
 }
 
 type Card struct {
-	Own     bool   `json:"own,omitempty"`
-	Verdict string `json:"verdict,omitempty"`
+	Blocks          int       `json:"blocks,omitempty"`
+	ActivityAt      time.Time `json:"activity_at,omitzero"`
+	Files           int       `json:"files,omitempty"`
+	Lines           int       `json:"lines,omitempty"`
+	EstimateMinutes int       `json:"estimate_minutes,omitempty"`
+	PriorityReason  string    `json:"priority_reason,omitempty"`
+	Followup        string    `json:"followup,omitempty"`
+	Preparation     string    `json:"preparation,omitempty"`
+	ActiveSeconds   int       `json:"active_seconds,omitempty"`
+	Own             bool      `json:"own,omitempty"`
+	Verdict         string    `json:"verdict,omitempty"`
 	// Receipt metadata stays local, including when a card is sent to a notifier.
 	Track      string    `json:"-"`
 	SourceBase string    `json:"-"`
@@ -160,13 +171,17 @@ type Source struct {
 }
 
 type Queue struct {
-	Store      Store
-	Sources    []Source
-	Reopen     Reopening
-	Priorities map[string]int
+	DisableDelta bool
+	SizeHints    bool
+	Followup     bool
+	Store        Store
+	Sources      []Source
+	Reopen       Reopening
+	Priorities   map[string]int
 }
 
 type Listing struct {
+	Analytics map[string]int `json:"analytics,omitempty"`
 	// Successful polls include empty sources. Never treat a failed poll as an empty one.
 	Polled  []string `json:"-"`
 	Reviews []Card   `json:"reviews"`
@@ -225,7 +240,22 @@ func (q Queue) Listing(ctx context.Context) Listing {
 				results[i].err = ctx.Err()
 				return
 			}
-			results[i].err = source.Plugin.Call(ctx, ListReviews, struct{}{}, &results[i].cards)
+			request := map[string]any{}
+			if q.SizeHints && source.IncludeScope {
+				request["size_hints"] = true
+			}
+			if q.Followup {
+				finished := map[string]time.Time{}
+				for _, card := range recent {
+					if !card.Stack && card.Plugin == source.Name && card.SourceID != "" && card.Started.After(finished[card.SourceID]) {
+						finished[card.SourceID] = card.Started
+					}
+				}
+				if len(finished) != 0 {
+					request["followup"] = finished
+				}
+			}
+			results[i].err = source.Plugin.Call(ctx, ListReviews, request, &results[i].cards)
 		}()
 	}
 	group.Wait()
@@ -239,7 +269,7 @@ func (q Queue) Listing(ctx context.Context) Listing {
 		seen := map[string]bool{}
 		for _, card := range cards {
 			_, hasPrior := priorRound(recent, source.Name, card.ID, card.Head)
-			card.HasDelta = card.HasDelta || hasPrior
+			card.HasDelta = !q.DisableDelta && (card.HasDelta || hasPrior)
 			if seen[card.ID] || !ValidID(card.ID) || !ValidCommit(card.Head) || strings.TrimSpace(card.Title) == "" ||
 				(!card.HasDelta && !card.HasStack && slices.ContainsFunc(live, func(active Card) bool {
 					return active.Plugin == source.Name && active.SourceID == card.ID && active.Head == card.Head && active.State == "open"
@@ -250,6 +280,11 @@ func (q Queue) Listing(ctx context.Context) Listing {
 			card.URL, card.Generation, card.SourceID, card.Verdict, card.Round = "", "", "", "", 0
 			if card.Priority < 0 || card.Priority > 3 {
 				card.Priority = 0
+			}
+			// Source plugins supply facts, never derived queue decisions.
+			card.EstimateMinutes, card.ActiveSeconds, card.PriorityReason, card.Preparation = 0, 0, "", ""
+			if !q.Followup || card.Followup != "unknown" {
+				card.Followup = ""
 			}
 			card.Plugin = source.Name
 			card.State = "assigned"
@@ -285,6 +320,9 @@ func (q Queue) Listing(ctx context.Context) Listing {
 }
 
 func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string, error) {
+	if scope == "delta" && q.DisableDelta {
+		return "", errors.New("enable incremental-review first")
+	}
 	if !ValidID(id) || !ValidCommit(head) || !slices.Contains([]string{"layer", "stack", "delta"}, scope) {
 		return "", errors.New("invalid review or revision")
 	}
@@ -296,6 +334,9 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 		request := map[string]string{"id": id, "head": head}
 		if source.IncludeScope {
 			request["scope"] = scope
+			if q.Followup {
+				request["followup"] = "true"
+			}
 		}
 		if err := source.Plugin.Call(ctx, OpenReview, request, &target); err != nil {
 			return "", err

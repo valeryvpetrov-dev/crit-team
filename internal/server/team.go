@@ -13,8 +13,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
@@ -58,9 +56,12 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	}
 	card := team.Card{
 		Plugin: meta.Plugin, SourceID: meta.SourceID, Own: meta.Own,
-		ID: info.SessionKey, Title: title, Kind: kind, Project: project,
+		Files: len(info.Files), ID: info.SessionKey, Title: title, Kind: kind, Project: project,
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
+	}
+	for _, file := range info.Files {
+		card.Lines += file.Additions + file.Deletions
 	}
 	if meta.AgentGuide {
 		card.AgentGuide = "preparing"
@@ -106,7 +107,10 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	response := map[string]any{"can_guide": s.teamCard().Kind != "files"}
+	card := s.teamCard()
+	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || cfg.Enabled("visual-diff")),
+		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
+		"packages": browserPackages(cfg, deliveryTarget(cfg, adapter.ReadSnapshot(s.homeDir, s.projectDir), card) != nil)}
 	if _, err := cfg.UI("inbox"); err == nil {
 		response["inbox"] = fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port))
 	}
@@ -336,36 +340,6 @@ func guideRevision(card team.Card, scope session.StoryScope, prior *session.Stor
 	return fmt.Sprintf("%x", hash.Sum(nil))
 }
 
-func buildLocalGuide(scope session.StoryScope, byFile map[string]string, request team.GuideRequest) (session.Story, error) {
-	request.Details = make(map[team.GuideHunk]team.GuideDetail, len(request.Hunks))
-	for _, file := range scope.Files {
-		if file.Ignored {
-			continue
-		}
-		for _, hunk := range file.Hunks {
-			detail := team.GuideDetail{FollowUp: byFile[file.Path] != ""}
-			for _, line := range hunk.RawLines {
-				switch line.Type {
-				case "add":
-					detail.Added++
-					detail.After = strings.TrimSpace(line.Content)
-				case "del":
-					detail.Removed++
-					detail.Before = strings.TrimSpace(line.Content)
-				}
-			}
-			request.Details[team.GuideHunk{Path: file.Path, OldStart: hunk.OldStart}] = detail
-		}
-	}
-	var guide session.Story
-	data, err := json.Marshal(team.BuildGuide(request))
-	if err != nil {
-		return guide, err
-	}
-	err = json.Unmarshal(data, &guide)
-	return guide, err
-}
-
 func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -388,7 +362,8 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, previous)
 		return
 	}
-	_, byFile := s.teamPreviousThreads()
+	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
+	_, threads := s.teamPreviousThreads()
 	if len(indexed) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -412,7 +387,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		if mode == "export" {
 			draft := previous
 			if draft == nil || draft.BaseSHA != scope.BaseSHA || draft.HeadSHA != scope.HeadSHA || draft.ScopeFingerprint != fingerprint {
-				guide, err = buildLocalGuide(scope, byFile, request)
+				guide, err = cfg.BuildGuide(r.Context(), s.projectDir, scope, request, meta, threads)
 				if err != nil {
 					http.Error(w, "Could not create a draft", http.StatusInternalServerError)
 					return
@@ -438,7 +413,12 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		}
 		guide = *submitted.Story
 	} else if cfg.Story == "" {
-		guide, err = buildLocalGuide(scope, byFile, request)
+		if !cfg.Enabled("guided-review") && !cfg.Enabled("ai-review") && !cfg.Enabled("visual-diff") &&
+			(meta.Previous == "" || (!cfg.Enabled("incremental-review") && !cfg.Enabled("review-history"))) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		guide, err = cfg.BuildGuide(r.Context(), s.projectDir, scope, request, meta, threads)
 		if err != nil {
 			http.Error(w, "Could not build the guide", http.StatusInternalServerError)
 			return
@@ -476,6 +456,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	liveInput, liveIndexed, liveIgnored := story.FromScope(live)
 	liveFingerprint := story.Fingerprint(liveIndexed)
 	if !reflect.DeepEqual(liveInput, input) || liveFingerprint != request.ScopeFingerprint ||
+		!reflect.DeepEqual(meta, adapter.ReadSnapshot(s.homeDir, s.projectDir)) ||
 		(mode == "apply" && (s.session.Load() != sess || guideRevision(s.teamCard(), live, sess.GetStory()) != guideRevision(card, scope, previous))) {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
 		return
@@ -496,18 +477,6 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	used := map[string]bool{}
-	for i := range guide.Chapters {
-		chapter := &guide.Chapters[i]
-		for _, ref := range chapter.HunkRefs {
-			if id := byFile[ref.FilePath]; chapter.ThreadID == "" && id != "" && !used[id] {
-				chapter.ThreadID = id
-				used[id] = true
-				break
-			}
-		}
-	}
-
 	sess.SetStory(&guide)
 	if err := sess.SyncWriteFiles(); err != nil {
 		sess.SetStory(previous)
@@ -541,33 +510,22 @@ func (s *Server) RestoreTeamThreads(sess *Session) error {
 	return session.AtomicWriteFile(marker, []byte("1\n"), 0o600)
 }
 
-func (s *Server) teamPreviousThreads() ([]session.Comment, map[string]string) {
+func (s *Server) teamPreviousThreads() ([]session.Comment, []team.GuideThread) {
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
 	previous, found := (adapter.LocalStore{Home: s.homeDir}).Previous(meta.Track, meta.PreviousBase, meta.Previous)
 	if !found {
 		return nil, nil
 	}
-	var saved struct {
-		Comments []session.Comment               `json:"review_comments"`
-		Files    map[string]session.CritJSONFile `json:"files"`
-	}
-	if err := json.Unmarshal(previous.Review, &saved); err != nil {
+	cfg, err := adapter.Load(s.homeDir)
+	if err != nil || !cfg.Enabled("review-history") {
 		return nil, nil
 	}
-	paths := make([]string, 0, len(saved.Files))
-	for path := range saved.Files {
-		paths = append(paths, path)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	prior, threads, err := cfg.GuideHistory(ctx, previous.Review)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Crit Team could not restore discussions. The previous review is unchanged.")
+		return nil, nil
 	}
-	sort.Strings(paths)
-	byFile := map[string]string{}
-	for _, path := range paths {
-		for _, thread := range saved.Files[path].Comments {
-			if byFile[path] == "" && !thread.Resolved {
-				byFile[path] = thread.ID
-			}
-			thread.Body = fmt.Sprintf("Previous review · %s", path) + "\n\n" + thread.Body
-			saved.Comments = append(saved.Comments, thread)
-		}
-	}
-	return saved.Comments, byFile
+	return prior, threads
 }

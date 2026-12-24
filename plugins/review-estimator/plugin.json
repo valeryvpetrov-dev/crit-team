@@ -1,0 +1,5 @@
+{
+  "kind": "extension",
+  "arguments": [],
+  "description": "Estimate review time from change size and your previous reading speed."
+}

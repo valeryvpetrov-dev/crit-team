@@ -195,8 +195,8 @@ func ValidateShape(st *session.Story) error {
 	prologue := st.Prologue
 	if strings.TrimSpace(prologue.Title) == "" ||
 		strings.TrimSpace(prologue.Overview) == "" ||
-		!hasNonEmptyBullet(prologue.KeyChanges) ||
-		!hasNonEmptyBullet(prologue.Risks) {
+		(strings.TrimSpace(prologue.ReviewScope) == "" && (!hasNonEmptyBullet(prologue.KeyChanges) ||
+			!hasNonEmptyBullet(prologue.Risks))) {
 		return ErrInvalidPrologue
 	}
 	seen := make(map[string]struct{}, len(st.Chapters))
@@ -239,7 +239,11 @@ func normalizeStory(st *session.Story) {
 		return
 	}
 	if st.Prologue != nil {
-		st.Prologue.Title = truncateRunes(strings.TrimSpace(st.Prologue.Title), MaxChapterTitleRunes)
+		limit := MaxChapterTitleRunes
+		if strings.TrimSpace(st.Prologue.ReviewScope) != "" {
+			limit = 240
+		}
+		st.Prologue.Title = truncateRunes(strings.TrimSpace(st.Prologue.Title), limit)
 	}
 	for i := range st.Chapters {
 		st.Chapters[i].Title = truncateRunes(strings.TrimSpace(st.Chapters[i].Title), MaxChapterTitleRunes)

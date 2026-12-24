@@ -34,16 +34,32 @@ func IsTeam() bool { return appName == "crit-team" }
 
 func ProgramName() string { return appName }
 
-func ProjectConfigName() string { return "." + appName + ".config.json" }
+// An explicit launcher opt-in reuses upstream sessions and hooks. Team plugins
+// always live in their own profile and never in repository configuration.
+func profileName() string {
+	if IsTeam() && os.Getenv("CRIT_TEAM_PROFILE") == "crit" {
+		return "crit"
+	}
+	return appName
+}
+func PluginDir(home string) string {
+	path := ConfigDir(home)
+	if path == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(path), appName)
+}
 
-func ProjectSubdir(name string) string { return filepath.Join("."+appName, name) }
+func ProjectConfigName() string { return "." + profileName() + ".config.json" }
+
+func ProjectSubdir(name string) string { return filepath.Join("."+profileName(), name) }
 
 // goos is runtime.GOOS in production; tests replace it to cover Windows.
 var goos = runtime.GOOS
 
 // LegacyDir is the pre-XDG crit directory, ~/.crit.
 func LegacyDir(home string) string {
-	return filepath.Join(home, "."+appName)
+	return filepath.Join(home, "."+profileName())
 }
 
 // ConfigDir is the XDG config directory for crit, or "" when only the legacy
@@ -103,7 +119,7 @@ func StateDirs(home string) []string {
 	if goos != "windows" {
 		// The default XDG location, in case this process sees a custom
 		// XDG_STATE_HOME that another process did not.
-		candidates = append(candidates, filepath.Join(home, ".local", "state", appName))
+		candidates = append(candidates, filepath.Join(home, ".local", "state", profileName()))
 	}
 	for _, dir := range candidates {
 		if dir == "" || !isDir(dir) || containsPath(dirs, dir) {
@@ -143,12 +159,12 @@ func realPath(path string) string {
 
 func xdgDir(home, envVar, defaultRel string) string {
 	if v := os.Getenv(envVar); v != "" && filepath.IsAbs(v) {
-		return filepath.Join(v, appName)
+		return filepath.Join(v, profileName())
 	}
 	if goos == "windows" {
 		return ""
 	}
-	return filepath.Join(home, defaultRel, appName)
+	return filepath.Join(home, defaultRel, profileName())
 }
 
 func join(dir, name string) string {

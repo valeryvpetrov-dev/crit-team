@@ -46,7 +46,16 @@ func (a GitReview) OpenForAgent(ctx context.Context, target team.Target) (team.C
 }
 
 func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 55*time.Second)
+	if target.Previous != "" {
+		cfg, err := Load(a.Home)
+		if err != nil {
+			return "", err
+		}
+		if !cfg.Enabled("incremental-review") {
+			return "", errors.New("enable incremental-review first")
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 140*time.Second)
 	defer cancel()
 	unlock, err := (LocalStore{Home: a.Home}).lockReviewStorage()
 	if err != nil {
@@ -84,7 +93,7 @@ func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card
 		}
 		return "", nil
 	}
-	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
+	client := &http.Client{Timeout: 130 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	client = teamaccess.Client(client, cwd, entry.Port)
@@ -207,7 +216,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 		return "", "", err
 	}
 	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
-	meta := Snapshot{Stack: target.Stack, Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own,
+	meta := Snapshot{Head: target.Head, Stack: target.Stack, Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own,
 		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions,
 		Protected: target.Protected, AgentGuide: target.AgentGuide}
 	if meta.Project == "" {

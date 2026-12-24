@@ -15,7 +15,20 @@ var Help embed.FS
 
 // Keep this allowlist explicit. Local plugins are opt-in, even in a developer build.
 //
-//go:embed manage.py runner.py
+//go:embed manage.py runner.py extensions.json
+//go:embed review-priority/plugin.json review-priority/plugin.py
+//go:embed review-followup/plugin.json review-followup/plugin.py
+//go:embed review-preloader/plugin.json review-preloader/plugin.py
+//go:embed review-estimator/plugin.json review-estimator/plugin.py
+//go:embed review-analytics/plugin.json review-analytics/plugin.py review-analytics/plugin.js
+//go:embed review-delivery/plugin.json review-delivery/plugin.py review-delivery/plugin.js
+//go:embed agent-workflow/plugin.json agent-workflow/plugin.py
+//go:embed review-shortcuts/plugin.json review-shortcuts/plugin.js
+//go:embed guided-review/plugin.json guided-review/plugin.py
+//go:embed incremental-review/plugin.json incremental-review/plugin.py
+//go:embed review-history/plugin.json review-history/plugin.py
+//go:embed ai-review/plugin.json ai-review/plugin.py
+//go:embed visual-diff/plugin.json visual-diff/plugin.py
 //go:embed documents/plugin.json documents/plugin.py
 //go:embed file-guide/plugin.json file-guide/plugin.py
 //go:embed finish-board/plugin.json finish-board/plugin.py

@@ -1,5 +1,6 @@
 """Read assigned MRs with glab. Only open commits available in the selected clone."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import hashlib
 import json
 import re
@@ -30,9 +31,14 @@ class Project:
         self.root = info.get("default_branch")
 
     def get(self, endpoint):
+        timeout = 5
+        if hasattr(self, "discussion_deadline"):
+            timeout = min(timeout, self.discussion_deadline - time.monotonic())
+            if timeout <= 0:
+                raise PluginError("discussion_timeout")
         try:
             return json.loads(subprocess.check_output(
-                ["glab", "api", "--hostname", self.host, endpoint], cwd=self.state, timeout=5))
+                ["glab", "api", "--hostname", self.host, endpoint], cwd=self.state, timeout=timeout))
         except (OSError, ValueError, subprocess.SubprocessError):
             raise PluginError("check_glab")
 
@@ -113,14 +119,77 @@ class Project:
             })
         return result
 
+    def activity(self, iid):
+        for thread in self.pages(f"{self.endpoint}/merge_requests/{iid}/discussions"):
+            for note in thread["notes"]:
+                if not note.get("system") and note["author"]["id"] != self.uid:
+                    yield note["created_at"]
+
 
 def listing(data, state, *args):
+    started = time.monotonic()
     project = Project(state, *args)
     rows = project.reviews()
-    return [{"id": f"{project.prefix}-{row['iid']}", "kind": "Watched MR" if project.watch else "Merge request",
-             "title": f"!{row['iid']} {row['title']}", "project": project.label,
-             "head": row["sha"], "own": row["author"]["id"] == project.uid, "started_at": row["updated_at"],
-             "has_stack": bool(project.stack(row, rows))} for row in rows]
+    cards = [{"id": f"{project.prefix}-{row['iid']}", "kind": "Watched MR" if project.watch else "Merge request",
+              "title": f"!{row['iid']} {row['title']}", "project": project.label,
+              "head": row["sha"], "own": row["author"]["id"] == project.uid, "started_at": row["updated_at"],
+              "files": int(str(row.get("changes_count") or "0").rstrip("+") or "0"),
+              "has_stack": bool(project.stack(row, rows))} for row in rows]
+
+    # Only inspect previously reviewed assignments. An unavailable discussion
+    # must not suppress the assignment or fail the source listing.
+    def check(card):
+        since = data.get("followup", {}).get(card["id"])
+        if not since:
+            return
+
+        def timestamp(value):
+            # Python 3.9 requires exactly 3 or 6 fractional digits.
+            value = re.sub(r"\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"), value)
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+        try:
+            if timestamp(card["started_at"]) >= timestamp(since).replace(microsecond=0):
+                number = int(card["id"].rsplit("-", 1)[1])
+                latest = max(project.activity(number), key=timestamp, default=None)
+                if latest:
+                    card["activity_at"] = latest
+        except (PluginError, KeyError, TypeError, ValueError, AttributeError):
+            card["followup"] = "unknown"
+
+    if data.get("followup") or data.get("size_hints"):
+        # Leave time for the response inside the host's 12-second list budget.
+        project.discussion_deadline = min(started + 10, time.monotonic() + 4)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            if data.get("followup"):
+                list(pool.map(check, cards))
+
+            def enrich(row):
+                try:
+                    detail, _ = project.revision(row["iid"], row["sha"])
+                    if all(row[k] == detail[k] for k in ("source_project_id", "source_branch", "target_branch")):
+                        return detail
+                except (PluginError, KeyError, TypeError, ValueError, AttributeError):
+                    pass
+                return row
+
+            if data.get("size_hints"):
+                details = list(pool.map(enrich, rows[:12])) + rows[12:]
+                by_id = {row["iid"]: card for row, card in zip(rows, cards)}
+                for row, card in zip(details, cards):
+                    size = str(row.get("changes_count") or "").rstrip("+")
+                    if size.isdigit():
+                        card["files"] = int(size)
+                    parents = project.stack(row, details)
+                    if not parents:
+                        continue
+                    refs = row.get("diff_refs") or {}
+                    parent = parents[0]
+                    if (refs.get("head_sha") == row["sha"] and refs.get("base_sha") == parent["sha"]
+                            and (parent.get("diff_refs") or {}).get("head_sha") == parent["sha"]):
+                        blocker = by_id[parent["iid"]]
+                        blocker["blocks"] = blocker.get("blocks", 0) + 1
+    return cards
 
 
 def open_review(data, state, *args):

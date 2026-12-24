@@ -1,0 +1,5 @@
+{
+  "kind": "extension",
+  "arguments": [],
+  "description": "Preview and confirm a GitHub or GitLab review before publishing it."
+}

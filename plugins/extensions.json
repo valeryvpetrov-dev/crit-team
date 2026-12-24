@@ -1,0 +1,77 @@
+{
+  "review-priority": {
+    "operations": [
+      "queue.update"
+    ]
+  },
+  "review-followup": {
+    "operations": [
+      "queue.update"
+    ]
+  },
+  "review-preloader": {
+    "operations": [
+      "queue.update"
+    ]
+  },
+  "review-estimator": {
+    "operations": [
+      "queue.update",
+      "activity.record"
+    ]
+  },
+  "review-analytics": {
+    "operations": [
+      "queue.update",
+      "activity.record",
+      "activity.report"
+    ],
+    "browser": true
+  },
+  "review-delivery": {
+    "operations": [
+      "delivery.preview",
+      "delivery.send"
+    ],
+    "browser": true
+  },
+  "agent-workflow": {
+    "operations": [
+      "workflow.run"
+    ],
+    "default": true
+  },
+  "review-shortcuts": {
+    "operations": [],
+    "browser": true
+  },
+  "guided-review": {
+    "operations": [
+      "guide.transform"
+    ],
+    "default": true
+  },
+  "incremental-review": {
+    "operations": [
+      "guide.transform"
+    ],
+    "default": true
+  },
+  "review-history": {
+    "operations": [
+      "guide.transform",
+      "history.load"
+    ],
+    "default": true
+  },
+  "ai-review": {
+    "operations": [
+      "guide.transform"
+    ]
+  },
+  "visual-diff": {
+    "operations": [
+      "guide.transform"
+    ]
+  }
+}

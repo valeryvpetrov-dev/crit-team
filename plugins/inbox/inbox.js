@@ -72,6 +72,12 @@ if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
 }
 const authorization = () => 'Bearer ' + (localStorage.getItem('crit-team-inbox-key') || '');
 
+function inboxHandoff(value) {
+  const url = new URL(value);
+  url.searchParams.set('from-inbox', '1');
+  return url.href;
+}
+
 function safeLocal(value) {
   try {
     const url = new URL(value);
@@ -108,7 +114,7 @@ async function open(card, scope, trigger) {
     if (!response.ok) throw new Error((await response.text()).trim());
     const url = safeLocal((await response.json()).url);
     if (!url) throw new Error('Review returned an invalid URL.');
-    location.assign(url);
+    location.assign(inboxHandoff(url));
   } catch (error) {
     openStatus.textContent = explain(error.message || t('Could not open the review.', 'Не удалось открыть ревью.'));
     opening = false;
@@ -188,6 +194,53 @@ function cardKind(card) {
   return russian ? localKinds.get(card.kind) || card.kind : card.kind;
 }
 
+function duration(seconds) {
+  if (seconds < 60) return seconds + t(' sec', ' с');
+  return Math.floor(seconds / 60) + t(' min', ' мин');
+}
+
+function extensionInfo(info, card) {
+  const followup = {
+    reply: t('New reply', 'Новый ответ'),
+    revision: t('New revision', 'Новая версия'),
+    unknown: t('Could not check replies', 'Не удалось проверить ответы'),
+  };
+  const reasons = {
+    blocking: t('Dependent MRs · ', 'Зависимых MR · ') + card.blocks,
+    quick: t('Short review', 'Короткое ревью'),
+    waiting: t('Waiting over a day', 'Ждёт больше суток'),
+    assigned: t('Assigned to you', 'Назначено тебе'),
+    revision: t('Follow-up', 'Повторное ревью'),
+    reply: t('New reply', 'Новый ответ'),
+  };
+  const preparation = {
+    preparing: t('Preparing snapshot', 'Готовлю снимок'),
+    ready: t('Snapshot ready', 'Снимок готов'),
+    failed: t('Preload failed. Open to retry.', 'Не удалось подготовить. Открой для повторной попытки.'),
+  };
+  if (Object.hasOwn(followup, card.followup)) {
+    info.append(element('span', followup[card.followup], 'followup'));
+  }
+  if (Object.hasOwn(reasons, card.priority_reason) && card.priority_reason !== card.followup) {
+    info.append(element('span', reasons[card.priority_reason]));
+  }
+  if (Object.hasOwn(preparation, card.preparation)) info.append(element('span', preparation[card.preparation]));
+  if (card.estimate_minutes) info.append(element('span', '≈ ' + card.estimate_minutes + t(' min', ' мин')));
+  if (card.active_seconds) info.append(element('span', t('Active ', 'Активно ') + duration(card.active_seconds)));
+}
+
+function renderAnalytics(stats) {
+  const summary = $('analytics');
+  summary.hidden = !stats;
+  summary.textContent = stats ? [
+    t('Active time ', 'Активное время ') + duration(stats.active_seconds),
+    t('Finished ', 'Завершено ') + stats.finished,
+    t('Approved ', 'Одобрено ') + stats.approved,
+    t('Changes requested ', 'С замечаниями ') + stats.changes_requested,
+    t('Discussed ', 'Обсудили ') + stats.discussed,
+  ].join(' · ') : '';
+}
+
 function renderCard(card) {
   const row = element('li', '', 'card crit-story-toc__item');
   const text = element('div', '', 'text crit-story-toc__main');
@@ -213,7 +266,7 @@ function renderCard(card) {
   let primary;
   if (localURL) {
     primary = element('a', card.title);
-    primary.href = localURL;
+    primary.href = inboxHandoff(localURL);
     primary.dataset.key = key;
   } else if (card.state === 'assigned' && card.plugin) {
     primary = button(card.title, key, e => open(card, 'layer', e.currentTarget));
@@ -228,6 +281,7 @@ function renderCard(card) {
   if (!finished && card.agent_guide === 'preparing') {
     info.append(element('span', t('Preparing guide', 'Подготовка глав')));
   }
+  extensionInfo(info, card);
   const kind = cardKind(card);
   for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + card.round : '']) {
     if (label) info.append(element('span', label));
@@ -263,7 +317,7 @@ function levelFor(card) {
   if (pinned(card)) return 0;
   if (card.priority === 3) return 1;
   if (card.priority === 1) return 5;
-  if (card.has_delta || card.round > 1) return 2;
+  if (card.has_delta || card.round > 1 || card.followup === 'reply' || card.followup === 'revision') return 2;
   if (card.priority === 2) return 3;
   return card.plugin && !card.own ? 4 : 5;
 }
@@ -378,6 +432,7 @@ async function reload(manual = false) {
       connection('off', t('Access required', 'Нужен ключ'));
       status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');
       reviews = [];
+      renderAnalytics(null);
       render();
       $('empty').hidden = true;
       return;
@@ -389,6 +444,7 @@ async function reload(manual = false) {
     status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
     reviews = data.reviews;
+    renderAnalytics(data.analytics);
     if (retry) for (const key of retry) rejectedStacks.delete(key);
     if (!data.errors?.length && rejectedStacks.size) {
       const current = new Set(reviews.filter(card => card.has_stack).map(cardKey));
@@ -402,7 +458,8 @@ async function reload(manual = false) {
   } finally {
     refresh.removeAttribute('aria-disabled');
     loading = false;
-    timer = window.setTimeout(reload, interval);
+    const preparing = reviews.some(card => card.preparation === 'preparing');
+    timer = window.setTimeout(reload, preparing ? Math.min(interval, 5_000) : interval);
   }
 }
 

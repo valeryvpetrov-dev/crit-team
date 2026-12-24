@@ -253,6 +253,7 @@ func init() {
 			{name: "doctor", handler: runDoctor, help: "Usage: crit-team doctor\n\nCheck local tools and configuration without starting plugins."},
 			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
        crit-team plugins status
+       crit-team plugins profile minimal|configured
        crit-team plugins enable [--local] NAME [ARGS...]
        crit-team plugins enable inbox [--port PORT] [--refresh SECONDS]
        crit-team plugins enable reactions [--labels JSON|default]
@@ -265,6 +266,8 @@ Manage trusted local plugins. Use --local for ./plugins instead of the bundled c
 			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
 
 Print a private browser address for local reviews and configured assignments.`},
+			{name: "workflow", handler: runWorkflow, help: workflowHelp},
+			{name: "analytics", handler: runAnalytics, help: "Usage: crit-team analytics"},
 			{name: "team", handler: runTeam, help: `Usage: crit-team team list
        crit team current --session ID
        crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]

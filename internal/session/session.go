@@ -743,6 +743,8 @@ type StoryAgentDraft struct {
 // StoryPrologue is the story's opening overview. Guard rails: it is an
 // explainer, so there is deliberately no verdict field.
 type StoryPrologue struct {
+	ReviewScope  string            `json:"review_scope,omitempty"`
+	Feedback     []json.RawMessage `json:"feedback,omitempty"`
 	ReviewDrafts []StoryAgentDraft `json:"review_drafts,omitempty"`
 	Behavior     []StoryScenario   `json:"behavior,omitempty"`
 	Title        string            `json:"title,omitempty"`       // <= 48 chars
@@ -755,14 +757,17 @@ type StoryPrologue struct {
 // StoryChapter is one thematic grouping of hunks. Chapters array position is
 // the canonical display order — there is intentionally no Order field.
 type StoryChapter struct {
-	Comparison  *StoryComparison  `json:"comparison,omitempty"`
-	Screenshots *StoryScreenshots `json:"screenshots,omitempty"`
-	ThreadID    string            `json:"thread_id,omitempty"`
-	ID          string            `json:"id"`                // "ch1"
-	Title       string            `json:"title"`             // <= 48 chars
-	Summary     string            `json:"summary,omitempty"` // one-liner; must stand alone
-	HunkRefs    []StoryHunkRef    `json:"hunk_refs"`
-	Diagram     string            `json:"diagram,omitempty"` // Mermaid, mostly empty
+	MergeSources []string          `json:"merge_sources,omitempty"`
+	FixSummary   string            `json:"fix_summary,omitempty"`
+	Parts        []json.RawMessage `json:"parts,omitempty"`
+	Comparison   *StoryComparison  `json:"comparison,omitempty"`
+	Screenshots  *StoryScreenshots `json:"screenshots,omitempty"`
+	ThreadID     string            `json:"thread_id,omitempty"`
+	ID           string            `json:"id"`                // "ch1"
+	Title        string            `json:"title"`             // <= 48 chars
+	Summary      string            `json:"summary,omitempty"` // one-liner; must stand alone
+	HunkRefs     []StoryHunkRef    `json:"hunk_refs"`
+	Diagram      string            `json:"diagram,omitempty"` // Mermaid, mostly empty
 }
 
 // StoryHunkRef points at a diff hunk by (file_path, old_start). old_start is 0
@@ -1028,7 +1033,14 @@ func newGitSession(v vcs.VCS, ignorePatterns []string, requireChanges bool) (*Se
 		return nil, fmt.Errorf("not a %s repository: %w", v.Name(), err)
 	}
 
-	branch, baseRef, resolvedBase, changes, initialScopes, err := detectVCSChangesAndScopes(v, root, ignorePatterns)
+	var branch, baseRef, resolvedBase string
+	var changes []vcs.FileChange
+	var initialScopes []string
+	if !requireChanges && os.Getenv("CRIT_TEAM_RANGE_ONLY") == "1" {
+		err = ErrNoChangedFiles
+	} else {
+		branch, baseRef, resolvedBase, changes, initialScopes, err = detectVCSChangesAndScopes(v, root, ignorePatterns)
+	}
 	if errors.Is(err, ErrNoChangedFiles) && !requireChanges {
 		// DetectVCSChanges zeroes its return values on the empty path; recover
 		// the metadata so the session reports the correct branch/base.

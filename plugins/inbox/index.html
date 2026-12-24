@@ -47,6 +47,7 @@
       <nav id="filters" aria-label="Review status"></nav>
       <input id="search" class="settings-text-input" type="search" placeholder="Search reviews, projects or SHA" aria-label="Search reviews" aria-keyshortcuts="/">
     </div>
+    <p id="analytics" hidden></p>
     <p id="status" role="status"></p>
     <p id="openStatus" class="crit-team-notice" role="status"></p>
     <div id="reviews"></div>
@@ -86,6 +87,11 @@
         <dt data-ru="Документы">Local documents</dt><dd><code>mkdir -p "$HOME/Review" &amp;&amp; crit-team plugins enable documents "$HOME/Review"</code></dd>
         <dt data-ru="Главы по файлам">Guide by file</dt><dd><code>crit-team plugins enable file-guide</code></dd>
         <dt data-ru="Журнал решений">Decision log</dt><dd><code>crit-team plugins enable finish-board</code></dd>
+        <dt data-ru="Фоновая подготовка">Prepare snapshots</dt><dd><code>crit-team plugins enable review-preloader</code></dd>
+        <dt data-ru="Приоритеты">Rank reviews</dt><dd><code>crit-team plugins enable review-priority</code></dd>
+        <dt data-ru="Новые ответы и версии">Follow-up reviews</dt><dd><code>crit-team plugins enable review-followup</code></dd>
+        <dt data-ru="Оценка времени">Estimate review time</dt><dd><code>crit-team plugins enable review-estimator</code></dd>
+        <dt data-ru="Время и решения">Track active time and decisions</dt><dd><code>crit-team plugins enable review-analytics</code></dd>
         <dt data-ru="Плагины">Installed plugins</dt><dd><code>crit-team plugins status</code></dd>
         <dt data-ru="Разработка">Local development</dt><dd><span data-ru="Выполни">Run</span> <code>crit-team plugins check --local</code> <span data-ru="в папке с проверенным кодом, затем">in a trusted folder, then</span> <code>crit-team plugins enable --local my-guide</code>.</dd>
       </dl>

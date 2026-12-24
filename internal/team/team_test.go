@@ -47,6 +47,10 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 	if _, err := queue.Open(context.Background(), "example", "change", layer, "layer"); err == nil {
 		t.Fatal("opened a different revision")
 	}
+	queue.DisableDelta = true
+	if _, err := queue.Open(context.Background(), "example", "change", head, "delta"); err == nil {
+		t.Fatal("opened a disabled delta")
+	}
 }
 
 func TestQueueDoesNotSubstituteSingleLayerForUnavailableStack(t *testing.T) {
