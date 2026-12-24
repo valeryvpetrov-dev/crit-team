@@ -3099,6 +3099,18 @@
   // theme changes until cleanUp(), so story re-renders clean up the diffs
   // inside the DOM they are about to drop.
   const storyFileDiffs = new Map();
+  // Update Pierre in place. Replacing the chapter would discard live file,
+  // line and screenshot editors and rebuild Support metadata for each file.
+  function refreshStoryFiles() {
+    if (!storyFileDiffs.size) return;
+    const display = pierreDisplayOptions();
+    const themeType = window.crit.pierreAdapter.themeTypeFor(getSetting('theme', 'system'));
+    storyFileDiffs.forEach(function(diff) {
+      diff.setOptions({ ...diff.options, ...display, themeType, diffStyle: diffMode });
+      diff.rerender();
+    });
+  }
+
   function cleanUpStoryDiffs(root) {
     storyFileDiffs.forEach(function(diff, container) {
       if (root && !root.contains(container)) return;
@@ -12168,28 +12180,16 @@
   }
 
   function renderStoryFileByPath(filePath) {
-    return refreshStoryFiles(filePath);
-  }
-
-  // Refresh only the diff groups when the viewport, mode or palette changes.
-  // Keep the chapter, its discussions and unsent screenshot comments mounted.
-  function refreshStoryFiles(onlyPath) {
     if (!storyState || storyView === 'overview') return false;
     const page = storyPageById(storyView);
-    if (!page || !page.refsByFile) return false;
+    if (!page || !page.refsByFile || !page.refsByFile.has(filePath)) return false;
     const view = document.getElementById('crit-story-view-' + storyPageId(page));
     if (!view) return false;
-    const selector = onlyPath === undefined ? '.crit-story-file-group[data-story-file]' :
-      '.crit-story-file-group[data-story-file="' + CSS.escape(onlyPath) + '"]';
-    const sections = view.querySelectorAll(selector);
-    if (!sections.length) return false;
-    for (const oldSection of sections) {
-      const filePath = oldSection.dataset.storyFile;
-      const replacement = renderStoryFileGroup(page, filePath, page.refsByFile.get(filePath), storySupportReasonForFile(page, filePath));
-      replacement.open = oldSection.open;
-      cleanUpStoryDiffs(oldSection);
-      oldSection.replaceWith(replacement);
-    }
+    const oldSection = view.querySelector('.crit-story-file-group[data-story-file="' + CSS.escape(filePath) + '"]');
+    if (!oldSection) return false;
+    const replacement = renderStoryFileGroup(page, filePath, page.refsByFile.get(filePath), storySupportReasonForFile(page, filePath));
+    cleanUpStoryDiffs(oldSection);
+    oldSection.replaceWith(replacement);
     renderPluggableBlocks();
     rebuildNavList();
     applyHideResolved();

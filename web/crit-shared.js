@@ -880,6 +880,10 @@
   // ===== Image upload (paste + drag-drop) for comment textareas =====
   var pendingImageSeq = 0;
 
+  function hasPendingImage(body) {
+    return /!\[uploading…\]\(crit-pending-\d+\)/.test(body);
+  }
+
   function insertAtCursor(textarea, text) {
     var start = textarea.selectionStart;
     var end = textarea.selectionEnd;
@@ -1317,6 +1321,7 @@
     installSidebarResize,
     computeResizeDelta,
     attachImageUploads,
+    hasPendingImage,
     showDisconnected,
     lockFinishBtnIfStopped,
     startTipRotation,

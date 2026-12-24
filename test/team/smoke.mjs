@@ -280,9 +280,12 @@ try {
   const reviewSize = page.viewportSize();
   for (const width of [375, 768, 900, 1100, 1280]) {
     await page.setViewportSize({width, height:800});
-    assert.ok(await page.locator('#finishBtn').evaluate(button => {
+    const finishButton = page.locator('#finishBtn');
+    await finishButton.click({trial:true});
+    assert.ok(await finishButton.evaluate(button => {
       const rect = button.getBoundingClientRect();
-      return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+      return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= innerWidth &&
+        rect.top >= 0 && rect.bottom <= innerHeight;
     }), 'Finish remains reachable at width ' + width);
   }
   await page.setViewportSize(reviewSize);
@@ -292,6 +295,27 @@ try {
   await page.getByText('Saturday', {exact: true}).first().waitFor();
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
+  const group = page.locator('.crit-story-file-group').first();
+  for (const scope of ['file', 'line']) {
+    if (scope === 'file') await group.getByRole('button', {name:'Add file-level comment'}).click();
+    else {
+      await group.locator('code[data-additions] [data-content] > [data-line="3"]').hover();
+      await group.locator('[data-utility-button]').first().click();
+    }
+    const input = group.locator('.comment-form textarea');
+    await input.fill('Draft for ' + scope);
+    await input.evaluate(node => node.setSelectionRange(1, 4));
+    for (const [width, mode] of [[390,'unified'], [reviewSize.width,'additions']]) {
+      await page.setViewportSize({width,height:reviewSize.height});
+      await group.locator('code[data-' + mode + ']').first().waitFor();
+      assert.equal(await input.inputValue(), 'Draft for ' + scope);
+      assert.deepEqual(await input.evaluate(node =>
+        [node.matches(':focus'), node.selectionStart, node.selectionEnd]), [true,1,4]);
+    }
+    await input.fill('');
+    await input.press('Escape');
+    await input.waitFor({state:'detached'});
+  }
   await page.getByRole('button', {name:'Comment on before screenshot'}).click();
   const resizeDraft = page.getByRole('textbox', {name:'Screenshot comment'});
   await resizeDraft.fill('Keep this draft');
@@ -331,11 +355,32 @@ try {
   await discard.getByRole('button', {name:'Cancel'}).click();
   await discard.waitFor({state:'detached'});
   assert.equal(await draftInput.inputValue(), 'Confirm the Sunday time.');
+  const chapterTitle = await page.locator('.crit-story-chapter__heading h2').innerText();
+  let releaseUpload;
+  const gate = new Promise(resolve => { releaseUpload = resolve; });
+  await page.route('**/api/attachments', async route => {
+    await gate;
+    await route.fulfill({json:{url:'/attachments/sample.png',original_filename:'note.png'}});
+  }, {times:1});
+  try {
+    await draftInput.evaluate(input => {
+      input.setSelectionRange(input.value.length, input.value.length);
+      const data = new DataTransfer();
+      data.items.add(new File(['fixture'], 'note.png', {type:'image/png'}));
+      input.dispatchEvent(new ClipboardEvent('paste', {clipboardData:data, cancelable:true}));
+    });
+    assert.ok(await page.getByRole('button', {name:'Uploading image…'}).isDisabled());
+    await draftInput.press('Control+Enter');
+    assert.equal((await (await fetch(first.url + '/api/comments')).json()).length, 0);
+  } finally { releaseUpload(); }
+  await page.waitForFunction(() => document.querySelector('.crit-visual textarea')?.value.includes('/attachments/sample.png'));
   const sent = page.waitForResponse(response => response.url().endsWith('/api/comments') && response.request().method() === 'POST');
   await page.getByRole('button', {name: 'Add comment', exact: true}).last().click();
   assert.ok((await sent).ok());
   const comments = await (await fetch(first.url + '/api/comments')).json();
   assert.equal(comments.length, 1);
+  assert.equal(comments[0].body, 'After screenshot · ' + chapterTitle +
+    '\n\nConfirm the Sunday time.![note.png](/attachments/sample.png)');
   const reaction = await fetch(first.url + '/api/team/reaction', {
     method: 'PUT', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({id: comments[0].id, reaction: '👍'}),

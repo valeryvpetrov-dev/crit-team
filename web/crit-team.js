@@ -153,6 +153,12 @@ window.crit.team = (() => {
     }
     const form = window.crit.commentForm.createForm({
       submitLabel: 'Add comment',
+      onInput(body) {
+        const pending = window.crit.shared.hasPendingImage(body);
+        const submit = form.el.querySelector('.comment-form-actions .btn-primary');
+        submit.disabled = pending;
+        submit.textContent = pending ? 'Uploading image…' : 'Add comment';
+      },
       // Route the cancel button and Escape through the same themed prompt.
       confirmDiscard: () => true,
       async onCancel() {
@@ -162,7 +168,8 @@ window.crit.team = (() => {
         close();
       },
       async onSubmit(body) {
-        if (saving) return;
+        // Ctrl/Cmd+Enter can submit without clicking the disabled button.
+        if (saving || window.crit.shared.hasPendingImage(body)) return;
         saving = true;
         form.el.inert = true;
         try {
