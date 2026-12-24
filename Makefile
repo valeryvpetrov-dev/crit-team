@@ -121,7 +121,8 @@ test-catalog:
 	python3 -I test/team/catalog.py
 
 .PHONY: test-team
-test-team: team test-catalog
+test-team: team
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/catalog.py
 	sh test/team/install.sh
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs

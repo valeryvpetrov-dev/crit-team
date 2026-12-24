@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
+import {cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -134,6 +134,21 @@ try {
   assert.match(await run(['doctor']), /catalog available/);
   assert.match(await run(['plugins', 'check']), /OK github/);
   await run(['plugins', 'enable', 'finish-board']);
+  assert.match(await run(['plugins', 'status']), /inbox · bundled/);
+  await run(['plugins', 'disable', 'inbox']);
+  await assert.rejects(run(['inbox', '--port', '0']), /plugins enable inbox/);
+  // Load both UI packages from a trusted checkout, using the same binary.
+  for (const name of ['reactions','inbox']) {
+    await cp(resolve('plugins', name), join(project, 'plugins', name), {recursive:true});
+  }
+  const localInbox = join(project, 'plugins', 'inbox', 'index.html');
+  await writeFile(localInbox, (await readFile(localInbox, 'utf8')).replace('Crit Team Inbox', 'Sample Inbox'));
+  const reactionScript = join(project, 'plugins', 'reactions', 'reactions.js');
+  await writeFile(reactionScript, (await readFile(reactionScript, 'utf8')).replace("'React'", "'Choose reaction'"));
+  await run(['plugins', 'enable', '--local', 'reactions', '--labels', '{"👍":"Useful"}']);
+  await run(['plugins', 'enable', '--local', 'inbox', '--refresh', '20']);
+  assert.match(await run(['plugins', 'status']), /reactions · installed/);
+  await run(['doctor']);
   const inbox = start(['inbox', '--port', '0']);
   const inboxLink = await waitOutput(inbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
   const inboxLocation = new URL(inboxLink);
@@ -159,6 +174,7 @@ try {
     components: typeof window.crit?.teamUI?.divider === 'function',
   }));
   await page.goto(inboxLink);
+  assert.equal(await page.title(), 'Sample Inbox');
   const inboxUI = await sharedUI();
   assert.deepEqual(inboxUI, {css:['/theme.css','/crit-palette.css','/style.css','/crit-team.css'], components:true});
   await page.waitForFunction(() => document.documentElement.dataset.critPalette);
@@ -381,6 +397,21 @@ try {
   assert.equal(comments.length, 1);
   assert.equal(comments[0].body, 'After screenshot · ' + chapterTitle +
     '\n\nConfirm the Sunday time.![note.png](/attachments/sample.png)');
+  // Switching packages must also affect a running review after a reload.
+  const teamConfig = async () => (await fetch(first.url + '/api/team/config')).json();
+  assert.deepEqual((await teamConfig()).reactions, {'👍':'Useful'});
+  assert.match(await (await fetch(first.url + '/api/team/reactions.js')).text(), /Choose reaction/);
+  await run(['plugins', 'disable', 'reactions']);
+  assert.equal((await teamConfig()).reactions, undefined);
+  assert.equal((await teamConfig()).inbox, inboxURL);
+  assert.equal((await fetch(first.url + '/api/team/reactions.js')).status, 404);
+  assert.equal((await fetch(first.url + '/api/team/reaction', {
+    method:'PUT', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({id:comments[0].id, reaction:''}),
+  })).status, 404);
+  await run(['plugins', 'enable', 'reactions', '--labels', 'default']);
+  assert.ok(Object.keys((await teamConfig()).reactions).length > 1);
+  assert.equal((await fetch(first.url + '/api/team/reactions.js')).status, 200);
   const reaction = await fetch(first.url + '/api/team/reaction', {
     method: 'PUT', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({id: comments[0].id, reaction: '👍'}),
@@ -391,6 +422,18 @@ try {
     body: JSON.stringify({body: 'Added the time.', author: 'Example Author'}),
   });
   assert.ok(reply.ok, await reply.text());
+  await run(['plugins', 'disable', 'inbox']);
+  assert.equal((await teamConfig()).inbox, undefined);
+  assert.ok((await teamConfig()).reactions['👍']);
+  await page.goto(first.url);
+  await page.locator('.crit-team-reaction').first().waitFor({state:'attached'});
+  assert.equal(await page.locator('#teamInboxLink').isVisible(), false);
+  await run(['plugins', 'disable', 'reactions']);
+  await page.reload();
+  await page.getByRole('button', {name:'Finish Review', exact:true}).waitFor();
+  assert.equal(await page.locator('.crit-team-reaction').count(), 0);
+  await run(['plugins', 'enable', 'inbox']);
+  await run(['plugins', 'enable', 'reactions']);
   const firstReceipt = await finish(page, first.url, first, true);
   assert.equal(firstReceipt.result.approved, false);
   assert.equal(firstReceipt.review.review_comments[0].reaction, '👍');

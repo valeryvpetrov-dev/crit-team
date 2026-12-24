@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 import runpy
@@ -43,6 +44,108 @@ class Catalog(unittest.TestCase):
         self.assertEqual((result["version"], result["id"]), (1, "test"))
         self.assertEqual(result.get("error", {}).get("code"), error)
         return result.get("data")
+
+    def test_ui_packages_are_independent_and_pinned(self):
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text('{"reactions":{"⭐":"Great"},"refresh_seconds":5,"browser_notifications":true}')
+        self.assertIn("Sound browser", self.manage("status"))
+        self.manage("disable", "sound")
+        self.manage("disable", "inbox")
+        self.manage("enable", "reactions")
+        state = self.settings()
+        self.assertEqual(state["sound"], "off")
+        self.assertEqual(state["ui_plugins"]["inbox"], "off")
+        self.assertTrue(state["browser_notifications"])
+        revision = state["ui_plugins"]["reactions"]
+        self.assertEqual(len(revision), 64)
+        self.manage("enable", "inbox")
+        self.manage("disable", "reactions")
+        self.assertEqual(self.settings()["reactions"], {"⭐": "Great"})
+        self.assertEqual(self.settings()["refresh_seconds"], 5)
+        self.assertIn("inbox · installed", self.manage("status"))
+        local = self.catalog / "reactions/reactions.js"
+        local.write_text(local.read_text() + "\n// custom reaction")
+        self.manage("enable", "--local", "reactions")
+        self.assertNotEqual(self.settings()["ui_plugins"]["reactions"], revision)
+        self.assertNotIn("custom reaction", (self.config.parent / "catalog/reactions" / revision / local.name).read_text())
+        previous = self.config.read_bytes()
+        local.unlink()
+        local.symlink_to(self.config)
+        self.manage("check", "--local", fail=True)
+        self.manage("enable", "--local", "reactions", fail=True)
+        self.assertEqual(previous, self.config.read_bytes())
+
+    def test_ui_arguments(self):
+        self.manage("enable", "inbox", "--port", "47800", "--refresh", "9")
+        self.manage("enable", "reactions", "--labels", '{"👍":"Helpful"}')
+        self.assertEqual(self.settings()["inbox_port"], 47800)
+        self.assertEqual(self.settings()["refresh_seconds"], 9)
+        self.assertEqual(self.settings()["reactions"], {"👍": "Helpful"})
+        before = self.config.read_bytes()
+        for args in [("inbox", "--port", "0"), ("inbox", "--refresh", "1"),
+                     ("reactions", "--labels", '{"?":""}'), ("sound", "--labels", "{}"),
+                     ("reactions", "--port", "9000")]:
+            self.manage("enable", *args, fail=True)
+            self.assertEqual(before, self.config.read_bytes())
+        self.manage("enable", "reactions", "--labels", "default")
+        self.assertNotIn("reactions", self.settings())
+
+    def test_native_sound_and_notifier_work_together(self):
+        self.manage("enable", "finish-board")
+        self.manage("disable", "inbox")
+        self.manage("enable", "sound", "45", "finished")
+        self.assertEqual(self.settings()["notifier"], "finish-board")
+        old = self.config.read_bytes()
+        for values in [("0",), ("101",), ("45", "other")]:
+            self.manage("enable", "sound", *values, fail=True)
+            self.assertEqual(old, self.config.read_bytes())
+        wav = self.home / "sample.wav"
+        for name in ("afplay", "pw-play", "paplay", "aplay"):
+            player = self.home / name
+            player.write_text('#!/bin/sh\ncp "$1" "$HOME/sample.wav"\n')
+            player.chmod(0o700)
+        self.call("sound", "events.notify", {"kind": "review.ready"})
+        self.assertFalse(wav.exists())
+        self.call("sound", "events.notify", {"kind": "review.finished"})
+        self.assertEqual(wav.read_bytes()[:4], b"RIFF")
+        self.manage("enable", "sound", "20")
+        wav.unlink()
+        self.call("sound", "events.notify", {"kind": "reviews.updated"})
+        self.assertEqual(wav.read_bytes()[8:12], b"WAVE")
+        self.manage("disable", "sound")
+        self.assertEqual(self.settings()["sound"], "off")
+        self.assertEqual(self.settings()["notifier"], "finish-board")
+        self.manage("new", "my-tone", "--kind", "sound")
+        self.manage("enable", "--local", "my-tone")
+        self.assertEqual(self.settings()["sound"], "my-tone")
+
+    @unittest.skipUnless(os.environ.get("CRIT_TEAM_BINARY"), "requires a built team binary")
+    def test_ready_sound_without_inbox(self):
+        binary = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()
+
+        def run(*args):
+            return subprocess.run([binary, *args], env=self.env, cwd=self.home, text=True,
+                                  capture_output=True, check=True, timeout=30)
+
+        for name in ("afplay", "pw-play", "paplay", "aplay"):
+            player = self.home / name
+            player.write_text('#!/bin/sh\ncp "$1" "$HOME/ready.wav"\n')
+            player.chmod(0o700)
+        run("plugins", "disable", "inbox")
+        run("plugins", "disable", "reactions")
+        run("plugins", "enable", "finish-board")
+        run("plugins", "enable", "sound", "25", "ready")
+        try:
+            run("demo")
+            wav = self.home / "ready.wav"
+            for _ in range(60):
+                if wav.exists() and wav.stat().st_size > 44:
+                    break
+                time.sleep(0.1)
+            self.assertEqual(wav.read_bytes()[:4], b"RIFF")
+            self.assertEqual(self.settings()["notifier"], "finish-board")
+        finally:
+            run("stop", "--all")
 
     def test_scaffold_and_check_without_execution(self):
         for kind in ("story_generator", "source", "notifier"):

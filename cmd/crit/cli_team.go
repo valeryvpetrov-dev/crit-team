@@ -23,6 +23,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/internal/team/inbox"
 	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
+	"github.com/tomasz-tomczyk/crit/plugins"
 )
 
 func runTeamInbox(args []string) { clicmd.Exit(teamInbox(args)) }
@@ -43,6 +44,16 @@ func teamInbox(args []string) error {
 	}
 	if flags.NArg() != 0 || *port < 0 || *port > 65535 {
 		return errors.New("use crit-team inbox [--port PORT]")
+	}
+	assets, err := cfg.UI("inbox")
+	if err != nil {
+		return err
+	}
+	// Keep browser audio only for existing opt-ins until an explicit sound selection.
+	if cfg.Notifications && cfg.Sound == "" {
+		assets["browser.js"] = plugins.BrowserSound()
+	} else {
+		assets["browser.js"] = nil
 	}
 	listener, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 	if err != nil {
@@ -65,7 +76,7 @@ func teamInbox(args []string) error {
 		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities,
 	}
 	server := &http.Server{
-		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token),
+		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates()),
 		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 2 * time.Minute,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

@@ -13,7 +13,6 @@ let interval = 30_000;
 let timer;
 let seen;
 let loading = false;
-let audio;
 let opening = false;
 // A list response can lack parent SHAs. Do not retry a rejected chain on
 // every poll. A manual refresh explicitly asks for another attempt.
@@ -348,25 +347,13 @@ function render() {
   if (focused) queue.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 }
 
-function ping() {
-  if (!audio || audio.state !== 'running') return;
-  const tone = audio.createOscillator();
-  const gain = audio.createGain();
-  tone.frequency.value = 620;
-  gain.gain.setValueAtTime(0.06, audio.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.19);
-  tone.connect(gain).connect(audio.destination);
-  tone.start();
-  tone.stop(audio.currentTime + 0.20);
-}
-
 function signal(cards, enabled) {
   const open = cards.filter(card => card.state !== 'finished');
   const newCards = seen ? open.filter(card => !seen.has(cardKey(card))) : [];
   seen = new Set(open.map(cardKey));
   notifications.hidden = !enabled || !('Notification' in window);
   if (newCards.length && enabled) {
-    ping();
+    window.dispatchEvent(new Event('crit-inbox-update'));
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(newCards.length === 1 ? newCards[0].title : t('New reviews in Crit Team', 'Новые ревью в Crit Team'));
     }
@@ -425,8 +412,7 @@ window.addEventListener('pageshow', event => {
 });
 refresh.addEventListener('click', () => reload(true));
 notifications.addEventListener('click', async () => {
-  audio ??= new AudioContext();
-  await audio.resume();
+  window.dispatchEvent(new Event('crit-notifications-enabled'));
   const permission = await Notification.requestPermission();
   status.textContent = permission === 'granted' ? t('Notifications enabled.', 'Уведомления включены.') : t('Desktop notifications are unavailable.', 'Уведомления недоступны.');
 });

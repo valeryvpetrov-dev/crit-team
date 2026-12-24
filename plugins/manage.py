@@ -15,6 +15,11 @@ OPERATIONS = {
     "source": ["reviews.list", "reviews.open"],
     "story_generator": ["story.build"],
     "notifier": ["events.notify"],
+    "sound": ["events.notify"],
+}
+UI_FILES = {
+    "inbox": ("inbox.css", "inbox.js", "index.html", "theme.js"),
+    "reactions": ("defaults.json", "reactions.js"),
 }
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
 
@@ -31,10 +36,14 @@ def catalog(root=ROOT):
         name = path.parent.name
         script = path.with_name("plugin.py")
         if (not NAME.fullmatch(name) or path.parent.is_symlink() or path.is_symlink()
-                or script.is_symlink() or not script.is_file()):
+                or script.is_symlink()):
             raise ValueError(f"Invalid plugin directory: {name}")
         spec = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-        if (set(spec) != {"description", "kind", "arguments"} or spec["kind"] not in OPERATIONS
+        if (set(spec) != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES)
+                or (spec["kind"] in UI_FILES and (name != spec["kind"] or spec["arguments"]))
+                or (spec["kind"] in OPERATIONS and (name in UI_FILES or not script.is_file()))
+                or (spec["kind"] == "sound" and (spec["arguments"] or name == "off"))
+                or (name == "sound" and spec["kind"] != "sound")
                 or not isinstance(spec["description"], str) or not spec["description"].strip()
                 or not isinstance(spec["arguments"], list)
                 or any(arg not in ("directory", "host", "project_id", "repository") for arg in spec["arguments"])):
@@ -43,6 +52,11 @@ def catalog(root=ROOT):
 
 
 def arguments(spec, values):
+    if spec["kind"] == "sound":
+        if (len(values) > 2 or (values and not re.fullmatch(r"[1-9][0-9]?|100", values[0]))
+                or (len(values) == 2 and values[1] not in ("ready", "finished", "all"))):
+            raise ValueError("Use sound [VOLUME 1–100] [ready|finished|all]")
+        return list(values)
     if len(values) != len(spec["arguments"]):
         raise ValueError("Expected arguments: " + " ".join(spec["arguments"]))
     result = []
@@ -97,6 +111,61 @@ def supports_watch(name, code):
                for node in tree.body)
 
 
+def reaction_labels(text):
+    labels = json.loads(text, object_pairs_hook=unique)
+    if (not isinstance(labels, dict) or len(labels) > 24 or
+            any(not 1 <= len(k) <= 8 or not isinstance(v, str) or not 1 <= len(v) <= 80
+                for k, v in labels.items())):
+        raise ValueError("Expected up to 24 reaction symbols and their labels")
+    return labels
+
+
+def ui_settings(name, options):
+    settings = {}
+    if name == "inbox":
+        for key, value, low, high in (("inbox_port", options.port, 1, 65535),
+                                      ("refresh_seconds", options.refresh, 2, 600)):
+            if value is not None:
+                if not low <= value <= high:
+                    raise ValueError(f"{key} must be between {low} and {high}")
+                settings[key] = value
+    elif options.port is not None or options.refresh is not None:
+        raise ValueError("--port and --refresh require inbox")
+    if options.labels is not None:
+        if name != "reactions":
+            raise ValueError("--labels requires reactions")
+        settings["reactions"] = None if options.labels == "default" else reaction_labels(options.labels)
+    return settings
+
+
+def ui_package(source, name):
+    files = {}
+    digest = hashlib.sha256()
+    for filename in UI_FILES[name]:
+        path = source / name / filename
+        if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size <= 2 << 20:
+            raise ValueError(f"Check UI file {name}/{filename}")
+        content = path.read_bytes()
+        text = content.decode("utf-8")
+        if filename == "defaults.json":
+            reaction_labels(text)
+        digest.update(f"{filename}:{len(content)}:".encode())
+        digest.update(content)
+        files[filename] = content
+    return digest.hexdigest(), files
+
+
+def install_ui(folder, source, name):
+    revision, files = ui_package(source, name)
+    dest = folder / revision
+    if dest.is_symlink():
+        raise ValueError("Unexpected symbolic link for UI revision")
+    dest.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for filename, content in files.items():
+        write(dest / filename, content)
+    return revision
+
+
 def install(folder, name, spec, args, old, source, watch):
     runner = (ROOT / "runner.py").read_bytes()
     code = (source / name / "plugin.py").read_bytes()
@@ -117,6 +186,8 @@ def install(folder, name, spec, args, old, source, watch):
     command = dict(old or {})
     command.update(program=sys.executable, operations=OPERATIONS[spec["kind"]],
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
+    if spec["kind"] == "sound":
+        command["environment"] = ["XDG_RUNTIME_DIR", "PULSE_SERVER", "PIPEWIRE_REMOTE"]
     if name in ("gitlab", "github"):
         environment = command.get("environment") or []
         if "XDG_CONFIG_HOME" not in environment:
@@ -129,11 +200,11 @@ def install(folder, name, spec, args, old, source, watch):
 def unique(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
-        raise ValueError("Duplicate JSON keys in team.json")
+        raise ValueError("Duplicate JSON keys")
     return obj
 
 
-def update(action, name, values, source=ROOT, watch=None):
+def update(action, name, values, source=ROOT, watch=None, settings=None):
     if watch is not None and (name not in ("github", "gitlab") or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
         raise ValueError("Use --watch with a positive PR or MR number for github or gitlab")
     root = profile()
@@ -146,7 +217,7 @@ def update(action, name, values, source=ROOT, watch=None):
         config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("Expected a team.json object")
-        keys = {"sources", "plugins", "story_generator", "notifier"}
+        keys = {"reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
         config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
         if config.get("plugins") is None:
             config["plugins"] = {}
@@ -167,11 +238,31 @@ def update(action, name, values, source=ROOT, watch=None):
             if (len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
                 raise ValueError("A manual plugin already uses this name")
-        if action == "enable":
+        if name in UI_FILES and not old:
+            if config.get("ui_plugins") is None:
+                config["ui_plugins"] = {}
+            ui = config["ui_plugins"]
+            if action == "enable":
+                spec = dict(catalog(source)).get(name)
+                if not spec or spec["kind"] != name or values:
+                    raise ValueError(f"Expected a {name} UI package without arguments")
+                ui[name] = install_ui(folder, source, name)
+                for key, value in (settings or {}).items():
+                    if value is None:
+                        config.pop(key, None)
+                    else:
+                        config[key] = value
+            else:
+                ui[name] = "off"
+        elif action == "enable":
             spec = dict(catalog(source)).get(name)
             if not spec:
                 raise ValueError(f"Unknown plugin {name}. Run plugins list or use --local for ./plugins.")
             kind = spec["kind"]
+            if kind in UI_FILES:
+                raise ValueError("A command plugin already uses this name")
+            if kind == "sound" and config.get("sound") == "off":
+                del config["sound"]
             if kind != "source" and config.get(kind) not in (None, "", name):
                 raise ValueError(f"Disable the current {kind} first")
             if old and old["operations"] != OPERATIONS[kind]:
@@ -185,21 +276,25 @@ def update(action, name, values, source=ROOT, watch=None):
                 config[kind] = name
         elif old:
             del plugins[name]
+            if config.get("sound") == name:
+                config["sound"] = "off"
             if name in sources:
                 config["sources"] = [s for s in sources if s != name]
             for kind in ("story_generator", "notifier"):
                 if config.get(kind) == name:
                     del config[kind]
+        elif name == "sound" and not config.get("sound") and config.get("browser_notifications"):
+            config["sound"] = "off"
         else:
             raise ValueError("Plugin is not enabled")
         write(path, (json.dumps(config, indent=2, allow_nan=False) + "\n").encode())
-    print(f"Updated {path}. Restart Inbox to apply the change.")
+    print(f"Updated {path}. Reload review pages and restart any running Inbox.")
 
 
 def scaffold(name, kind):
-    example = {"source": "documents", "notifier": "finish-board", "story_generator": "file-guide"}[kind]
+    example = {"source": "documents", "notifier": "finish-board", "story_generator": "file-guide", "sound": "sound"}[kind]
     local = Path.cwd() / "plugins"
-    if local.is_symlink() or name in dict(catalog()):
+    if local.is_symlink() or name in dict(catalog()) or (kind == "sound" and name == "off"):
         raise ValueError("Choose a local directory and an unused plugin name")
     local.mkdir(exist_ok=True)
     spec = dict(catalog())[example]
@@ -210,7 +305,7 @@ def scaffold(name, kind):
     write(target / "plugin.json", (json.dumps(spec, indent=2) + "\n").encode())
     write(target / "plugin.py", code)
     print(f"Created {target}. Edit both files, then run crit-team plugins check --local.")
-    if kind != "notifier":
+    if kind not in ("notifier", "sound"):
         print("Crit renders your JSON with the active theme. See plugins/README.md for UI examples.")
 
 
@@ -219,6 +314,17 @@ def status():
     cfg = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
     cfg = unique([(key.lower(), v) for key, v in cfg.items()])
     print("Profile", path)
+    for name in UI_FILES:
+        revision = (cfg.get("ui_plugins") or {}).get(name)
+        state = "bundled"
+        if revision == "off":
+            state = "off"
+        elif revision:
+            state = "installed" if (isinstance(revision, str) and re.fullmatch("[a-f0-9]{64}", revision)
+                                    and all((path.parent / "catalog" / name / revision / f).is_file()
+                                            for f in UI_FILES[name])) else "check files"
+        print(name, "·", state)
+    print("Sound", cfg.get("sound") or ("browser" if cfg.get("browser_notifications") else "off"))
     for name in cfg.get("sources") or []:
         print("Source", name)
     print("Guide", cfg.get("story_generator") or "built-in")
@@ -245,6 +351,9 @@ def main():
         sub = commands.add_parser(action)
         sub.add_argument("--local", action="store_true", help="use plugins under the current directory")
         if action == "enable":
+            sub.add_argument("--port", type=int, help="Inbox port (1–65535)")
+            sub.add_argument("--refresh", type=int, help="Inbox refresh interval in seconds (2–600)")
+            sub.add_argument("--labels", help='reaction JSON, e.g. {"👍":"Helpful"}, or default')
             sub.add_argument("--watch", metavar="NUMBER",
                              help="show only this open GitHub PR or GitLab MR instead of assignments")
             sub.add_argument("name")
@@ -259,10 +368,18 @@ def main():
             raise ValueError("No plugins found")
         for name, spec in specs.items():
             if args.action == "check":
+                if spec["kind"] in UI_FILES:
+                    ui_package(source, name)
+                    print("OK", name, "· UI package")
+                    continue
                 validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
                 print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
             else:
-                suffix = []
+                suffix = ["[VOLUME] [ready|finished|all]"] if spec["kind"] == "sound" else []
+                if name == "inbox":
+                    suffix = ["[--port PORT] [--refresh SECONDS]"]
+                if name == "reactions":
+                    suffix = ["[--labels JSON|default]"]
                 if name in ("github", "gitlab"):
                     try:
                         if supports_watch(name, (source / name / "plugin.py").read_bytes()):
@@ -276,7 +393,8 @@ def main():
         raise ValueError("Invalid plugin name")
     if args.action == "new":
         return scaffold(args.name, args.kind)
-    update(args.action, args.name, getattr(args, "values", []), source, getattr(args, "watch", None))
+    settings = ui_settings(args.name, args) if args.action == "enable" else {}
+    update(args.action, args.name, getattr(args, "values", []), source, getattr(args, "watch", None), settings)
 
 
 if __name__ == "__main__":

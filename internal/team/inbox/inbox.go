@@ -2,27 +2,33 @@
 package inbox
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
 	webassets "github.com/tomasz-tomczyk/crit/web"
 )
 
-//go:embed index.html inbox.css inbox.js theme.js
-var assets embed.FS
-
-func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string) http.Handler {
+func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string, assets map[string][]byte, updates func(team.Listing)) http.Handler {
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServer(http.FS(assets)))
+	for name, data := range assets {
+		path := "/" + name
+		if name == "index.html" {
+			path = "/{$}"
+		}
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+		})
+	}
 	// Expose only Crit's shared design assets, not the review application.
 	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-team.css", "crit-team-ui.js", "crit-theme-palette.js", "favicon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +38,9 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 	mux.Handle("GET /pierre/palettes.js", webassets.ServePrecompressed(webassets.FS))
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		data := queue.Listing(r.Context())
+		if updates != nil {
+			updates(data)
+		}
 		writeJSON(w, map[string]any{
 			"reviews": inboxCards(data.Reviews), "errors": data.Errors, "refresh": refresh, "notifications": notifications,
 		})

@@ -1,0 +1,5 @@
+{
+  "description": "React to comments and replies with a configurable vocabulary.",
+  "kind": "reactions",
+  "arguments": []
+}

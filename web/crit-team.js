@@ -2,7 +2,7 @@
 
 window.crit = window.crit || {};
 window.crit.team = (() => {
-  let vocabulary = {};
+  let reaction = () => {};
   let discussions = [];
 
   const ui = window.crit.teamUI;
@@ -26,10 +26,19 @@ window.crit.team = (() => {
         header.classList.add('has-team-notice');
         header.appendChild(alert);
       }
-      vocabulary = config.reactions || {};
+      if (config.reactions) {
+        try {
+          const plugin = await import('/api/team/reactions.js');
+          reaction = plugin.reaction.bind(null, config.reactions);
+        } catch {
+          console.warn('Could not load reactions. Run crit-team doctor.');
+        }
+      }
       const inbox = document.getElementById('teamInboxLink');
-      inbox.href = config.inbox;
-      inbox.hidden = false;
+      if (config.inbox) {
+        inbox.href = config.inbox;
+        inbox.hidden = false;
+      }
       const guide = document.getElementById('teamGuideButton');
       guide.hidden = config.can_guide === false;
       guide.addEventListener('click', async () => {
@@ -49,39 +58,6 @@ window.crit.team = (() => {
     } catch {
       // The review UI still works without the team configuration.
     }
-  }
-
-  function reaction(actions, comment, path, reply) {
-    const labels = Object.entries(vocabulary);
-    const target = reply || comment;
-    if (!labels.length && !target.reaction) return;
-    const select = element('select', null, 'settings-select crit-team-reaction');
-    select.setAttribute('aria-label', reply ? 'Reaction to reply' : 'Reaction to comment');
-    select.appendChild(new Option('React', ''));
-    for (const [symbol, label] of labels) select.appendChild(new Option(symbol + ' ' + label, symbol));
-    if (target.reaction && !Object.hasOwn(vocabulary, target.reaction)) {
-      select.appendChild(new Option(target.reaction, target.reaction));
-    }
-    select.value = target.reaction || '';
-    select.addEventListener('click', event => event.stopPropagation());
-    select.addEventListener('change', async () => {
-      select.disabled = true;
-      try {
-        const response = await fetch('/api/team/reaction', {
-          method: 'PUT',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({path: path || '', id: comment.id, reply_id: reply?.id, reaction: select.value}),
-        });
-        if (!response.ok) throw new Error('Could not save reaction.');
-        target.reaction = (await response.json()).reaction;
-      } catch (error) {
-        select.value = target.reaction || '';
-        window.dispatchEvent(new CustomEvent('crit-team-error', {detail: error.message}));
-      } finally {
-        select.disabled = false;
-      }
-    });
-    actions.prepend(select);
   }
 
   function renderVisuals(parent, behavior, comparison, screenshots, onComment) {
@@ -241,5 +217,5 @@ window.crit.team = (() => {
     parent.appendChild(bar);
   }
 
-  return {init, reaction, renderVisuals, screenshotComment, renderDiscussions, guideProgress};
+  return {init, reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
 })();

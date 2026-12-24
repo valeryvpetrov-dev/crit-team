@@ -1,0 +1,5 @@
+{
+  "description": "Play a local tone for review updates, Finish, or both.",
+  "kind": "sound",
+  "arguments": []
+}

@@ -14,6 +14,7 @@
   <script src="/crit-theme-palette.js"></script>
   <script src="/theme.js"></script>
   <script defer src="/crit-team-ui.js"></script>
+  <script defer src="/browser.js"></script>
   <script defer src="/inbox.js"></script>
 </head>
 <body id="home">
@@ -70,6 +71,9 @@
       <summary data-ru="Подключить плагины">Connect plugins</summary>
       <p data-ru="Запусти команды в терминале. Подставь свои репозиторий, сервер, ID проекта и пути. После настройки перезапусти Inbox.">Run these commands in a terminal. Use your own repository, host, project ID and paths. Restart Inbox after changing sources.</p>
       <dl>
+        <dt data-ru="Обновление Inbox">Inbox refresh</dt><dd><code>crit-team plugins enable inbox --refresh 30</code></dd>
+        <dt data-ru="Реакции">Reactions</dt><dd><code>crit-team plugins enable reactions</code></dd>
+        <dt data-ru="Звук уведомлений">Notification sound</dt><dd><code>crit-team plugins enable sound 30 ready</code></dd>
         <dt data-ru="Назначенные PR">GitHub assignments</dt><dd><code>crit-team plugins enable github demo/library "$HOME/code/library"</code></dd>
         <dt data-ru="Назначенные MR">GitLab assignments</dt><dd><code>crit-team plugins enable gitlab gitlab.example.org 42 "$HOME/code/library"</code></dd>
         <dt data-ru="Один PR или MR">One PR or MR</dt><dd><span data-ru="Добавь к команде флаг">Append</span> <code>--watch 17</code> <span data-ru="с нужным номером.">to follow just that number.</span></dd>

@@ -72,6 +72,22 @@ func doctor(args []string) error {
 					break
 				}
 			}
+			if name == "sound" && name == cfg.Sound {
+				tools := []string{"pw-play", "paplay", "aplay"}
+				if runtime.GOOS == "darwin" {
+					tools = []string{"afplay"}
+				}
+				available := false
+				for _, player := range tools {
+					if _, err := exec.LookPath(player); err == nil {
+						available = true
+						break
+					}
+				}
+				if !available {
+					problems = append(problems, fmt.Errorf("sound: install one of %v", tools))
+				}
+			}
 			if tool := map[string]string{"github": "gh", "gitlab": "glab"}[name]; tool != "" {
 				if _, err := exec.LookPath(tool); err != nil {
 					problems = append(problems, fmt.Errorf("%s: install %s and sign in", name, tool))
@@ -80,7 +96,26 @@ func doctor(args []string) error {
 		}
 		fmt.Printf("Plugin · %s · executable found\n", name)
 	}
-	fmt.Printf("Inbox · port %d · %d sources\n", cfg.Port, len(cfg.Sources))
+	for _, name := range []string{"inbox", "reactions"} {
+		if cfg.UIPlugins[name] == "off" {
+			fmt.Println(name, "· off")
+			continue
+		}
+		var checkErr error
+		if name == "inbox" {
+			_, checkErr = cfg.UI(name)
+		} else {
+			_, _, checkErr = cfg.ReactionPlugin()
+		}
+		if checkErr != nil {
+			problems = append(problems, checkErr)
+			continue
+		}
+		fmt.Println(name, "· available")
+	}
+	if cfg.UIPlugins["inbox"] != "off" {
+		fmt.Printf("Inbox · port %d · %d sources\n", cfg.Port, len(cfg.Sources))
+	}
 	fmt.Println("No plugins or remote connections were started.")
 	return errors.Join(problems...)
 }

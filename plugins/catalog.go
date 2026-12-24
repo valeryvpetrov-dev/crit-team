@@ -16,6 +16,9 @@ import (
 //go:embed finish-board/plugin.json finish-board/plugin.py
 //go:embed github/plugin.json github/plugin.py
 //go:embed gitlab/plugin.json gitlab/plugin.py
+//go:embed inbox/plugin.json inbox/index.html inbox/inbox.css inbox/inbox.js inbox/theme.js
+//go:embed reactions/plugin.json reactions/reactions.js reactions/defaults.json
+//go:embed sound/plugin.json sound/plugin.py sound/browser.js
 var catalog embed.FS
 
 // Run uses an isolated Python interpreter. Never discover an executable

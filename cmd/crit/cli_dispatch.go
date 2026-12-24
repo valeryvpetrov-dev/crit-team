@@ -253,8 +253,11 @@ func init() {
 			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
        crit-team plugins status
        crit-team plugins enable [--local] NAME [ARGS...]
+       crit-team plugins enable inbox [--port PORT] [--refresh SECONDS]
+       crit-team plugins enable reactions [--labels JSON|default]
+       crit-team plugins enable sound [VOLUME] [ready|finished|all]
        crit-team plugins disable NAME
-       crit-team plugins new NAME [--kind source|story_generator|notifier]
+       crit-team plugins new NAME [--kind source|story_generator|notifier|sound]
        crit-team plugins check [--local]
 
 Manage trusted local plugins. Use --local for ./plugins instead of the bundled catalog.`},

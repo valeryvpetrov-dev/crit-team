@@ -199,6 +199,7 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 		mux.HandleFunc("/api/team/discussions", s.withReady(s.handleTeamDiscussions))
 		mux.HandleFunc("/api/team/config", s.withReady(s.handleTeamConfig))
 		mux.HandleFunc("/api/team/guide", s.withReady(s.handleTeamGuide))
+		mux.HandleFunc("GET /api/team/reactions.js", s.withReady(s.handleTeamReactionScript))
 		mux.HandleFunc("/api/team/reaction", s.withReady(s.handleTeamReaction))
 	}
 	mux.HandleFunc("/api/share", s.withReady(s.handleShare))

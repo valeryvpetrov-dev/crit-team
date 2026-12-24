@@ -100,10 +100,30 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{
-		"can_guide": s.teamCard().Kind != "files",
-		"inbox":     fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port)), "reactions": cfg.Reactions,
-	})
+	response := map[string]any{"can_guide": s.teamCard().Kind != "files"}
+	if _, err := cfg.UI("inbox"); err == nil {
+		response["inbox"] = fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port))
+	}
+	if labels, _, err := cfg.ReactionPlugin(); err == nil {
+		response["reactions"] = labels
+	}
+	writeJSON(w, response)
+}
+
+func (s *Server) handleTeamReactionScript(w http.ResponseWriter, r *http.Request) {
+	cfg, err := adapter.Load(s.homeDir)
+	if err != nil {
+		http.Error(w, "Check team.json", http.StatusInternalServerError)
+		return
+	}
+	_, script, err := cfg.ReactionPlugin()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Write(script)
 }
 
 func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, result map[string]any) (team.Card, bool, error) {
@@ -231,7 +251,13 @@ func (s *Server) notifyTeam(event team.Event) {
 	// The column hint belongs to Inbox, not the notification protocol.
 	event.Card.Own = false
 	cfg, err := adapter.Load(s.homeDir)
-	if err != nil || cfg.Notifier == "" {
+	if err != nil {
+		return
+	}
+	if cfg.Sound != "" && cfg.Sound != "off" {
+		s.bgWG.Go(func() { cfg.PlaySound(event.Kind) })
+	}
+	if cfg.Notifier == "" {
 		return
 	}
 	s.bgWG.Add(1)
@@ -267,7 +293,12 @@ func (s *Server) handleTeamReaction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Check team.json", http.StatusInternalServerError)
 		return
 	}
-	if _, ok := cfg.Reactions[*req.Reaction]; !ok && *req.Reaction != "" {
+	labels, _, err := cfg.ReactionPlugin()
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if _, ok := labels[*req.Reaction]; !ok && *req.Reaction != "" {
 		http.Error(w, "Unsupported reaction", http.StatusBadRequest)
 		return
 	}
