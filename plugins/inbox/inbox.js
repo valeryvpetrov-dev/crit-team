@@ -225,6 +225,9 @@ function renderCard(card) {
   } else {
     title.textContent = card.title;
   }
+  if (!finished && card.agent_guide === 'preparing') {
+    info.append(element('span', t('Preparing guide', 'Подготовка глав')));
+  }
   const kind = cardKind(card);
   for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + card.round : '']) {
     if (label) info.append(element('span', label));
@@ -348,7 +351,7 @@ function render() {
 }
 
 function signal(cards, enabled) {
-  const open = cards.filter(card => card.state !== 'finished');
+  const open = cards.filter(card => card.state !== 'finished' && card.agent_guide !== 'preparing');
   const newCards = seen ? open.filter(card => !seen.has(cardKey(card))) : [];
   seen = new Set(open.map(cardKey));
   notifications.hidden = !enabled || !('Notification' in window);

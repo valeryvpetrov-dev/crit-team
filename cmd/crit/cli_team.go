@@ -99,7 +99,7 @@ func runTeam(args []string) { clicmd.Exit(teamCommand(args)) }
 
 func teamCommand(args []string) error {
 	if len(args) == 0 {
-		return errors.New("use crit-team team list, open, guide, result or cleanup")
+		return errors.New("use crit-team team list, current, open, guide, result or cleanup")
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -108,17 +108,24 @@ func teamCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	switch args[0] {
-	case "list":
-		queue := team.Queue{Store: adapter.LocalStore{Home: home}}
-		if len(args) == 1 {
-			cfg, err := adapter.Load(home)
-			if err != nil {
-				return err
-			}
-			queue.Sources, queue.Priorities = cfg.ReviewSources(), cfg.Priorities
-		} else if len(args) != 2 || args[1] != "--local" {
-			return errors.New("use crit-team team list [--local]")
+	case "current":
+		if len(args) != 3 || args[1] != "--session" {
+			return errors.New("use crit-team team current --session ID")
 		}
+		card, err := (adapter.GitReview{Home: home}).Current(ctx, args[2])
+		if err != nil {
+			return err
+		}
+		return writeRound(card)
+	case "list":
+		if len(args) != 1 {
+			return errors.New("use crit-team team list")
+		}
+		cfg, err := adapter.Load(home)
+		if err != nil {
+			return err
+		}
+		queue := team.Queue{Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(), Priorities: cfg.Priorities}
 		listing := queue.Listing(ctx)
 		for i := range listing.Reviews {
 			// Browser handoffs can contain credentials. The agent needs only the round identity.

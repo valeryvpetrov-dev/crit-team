@@ -40,6 +40,7 @@ func (a GitReview) OpenForAgent(ctx context.Context, target team.Target) (team.C
 		return card, errors.New("expected a Git range")
 	}
 	target.Protected = true
+	target.AgentGuide = true
 	_, err := a.open(ctx, target, &card)
 	return card, err
 }
@@ -74,28 +75,22 @@ func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card
 	if err != nil {
 		return "", errors.New("could not start the local review")
 	}
+	if card != nil {
+		if err := a.agentCard(ctx, key, entry, card); err != nil {
+			return "", err
+		}
+		if card.Head != target.Head || card.Base != base {
+			return "", errors.New("review range changed while opening")
+		}
+		return "", nil
+	}
 	client := &http.Client{Timeout: 45 * time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	client = teamaccess.Client(client, cwd, entry.Port)
 	url := entry.ConnURL()
-	if err := waitReady(ctx, client, url+"/api/team/card", card); err != nil {
+	if err := waitReady(ctx, client, url+"/api/team/card", nil); err != nil {
 		return "", err
-	}
-	if card != nil {
-		if card.ID != key || card.Head != target.Head || card.Base != base || card.Started.Format(time.RFC3339Nano) != entry.StartedAt {
-			return "", errors.New("review identity changed while opening")
-		}
-		receipt, err := (LocalStore{Home: a.Home}).Read(card.ID, card.Generation, card.Round)
-		if err == nil {
-			if receipt.Base != base || receipt.Head != target.Head {
-				return "", errors.New("saved Finish belongs to another range")
-			}
-			card.State = "finished"
-		} else if !errors.Is(err, os.ErrNotExist) || card.State != "open" {
-			return "", errors.New("could not verify review state")
-		}
-		return "", nil
 	}
 	unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/api/team/guide", strings.NewReader("{}"))
@@ -113,6 +108,45 @@ func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card
 	}
 	// The range and comments remain available if a story provider fails.
 	return access.BrowserURL(url, ""), nil
+}
+
+// Current returns one local round without querying other sessions or sources.
+func (a GitReview) Current(ctx context.Context, key string) (team.Card, error) {
+	var card team.Card
+	if !daemon.ValidSessionKey(key) {
+		return card, errors.New("invalid session ID")
+	}
+	entry, alive := daemon.FindAliveSession(key)
+	if !alive {
+		return card, errors.New("session unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	err := a.agentCard(ctx, key, entry, &card)
+	return card, err
+}
+
+func (a GitReview) agentCard(ctx context.Context, key string, entry daemon.SessionEntry, card *team.Card) error {
+	client := &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer client.CloseIdleConnections()
+	client = teamaccess.Client(client, entry.CWD, entry.Port)
+	url := fmt.Sprintf("http://127.0.0.1:%d/api/team/card", entry.Port)
+	if err := waitReady(ctx, client, url, card); err != nil {
+		return err
+	}
+	if card.ID != key || card.Started.Format(time.RFC3339Nano) != entry.StartedAt {
+		return errors.New("review identity changed while opening")
+	}
+	receipt, err := (LocalStore{Home: a.Home}).Read(card.ID, card.Generation, card.Round)
+	if err == nil {
+		if receipt.Session != key || receipt.Generation != card.Generation || receipt.Round != card.Round || receipt.Base != card.Base || receipt.Head != card.Head {
+			return errors.New("saved Finish belongs to another review")
+		}
+		card.State = "finished"
+	} else if !errors.Is(err, os.ErrNotExist) || card.State != "open" {
+		return errors.New("could not verify review state")
+	}
+	return nil
 }
 
 func waitReady(ctx context.Context, client *http.Client, url string, card *team.Card) error {
@@ -171,7 +205,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
 	meta := Snapshot{Stack: target.Stack, Title: target.Label, Project: target.Project, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own,
 		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions,
-		Protected: target.Protected}
+		Protected: target.Protected, AgentGuide: target.AgentGuide}
 	if meta.Project == "" {
 		meta.Project = filepath.Base(target.Repository)
 	}
@@ -219,6 +253,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 type Snapshot struct {
 	Own          bool              `json:"own,omitempty"`
 	Stack        bool              `json:"stack,omitempty"`
+	AgentGuide   bool              `json:"agent_guide,omitempty"`
 	Protected    bool              `json:"protected,omitempty"`
 	Track        string            `json:"track,omitempty"`
 	Plugin       string            `json:"plugin,omitempty"`

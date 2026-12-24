@@ -60,7 +60,11 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 			card.Started.Format(time.RFC3339Nano) != entry.StartedAt {
 			continue
 		}
-		card.URL = teamaccess.Find(s.Home, entry.CWD).BrowserURL(base, "")
+		view := ""
+		if card.AgentGuide == "ready" {
+			view = "/#story"
+		}
+		card.URL = teamaccess.Find(s.Home, entry.CWD).BrowserURL(base, view)
 		receipt, err := s.Read(card.ID, card.Generation, card.Round)
 		if err == nil && receipt.Base == card.Base && receipt.Head == card.Head {
 			card.State = "finished"

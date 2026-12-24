@@ -74,6 +74,7 @@ type Card struct {
 	Head       string    `json:"head,omitempty"`
 	Generation string    `json:"generation,omitempty"`
 	State      string    `json:"state"`
+	AgentGuide string    `json:"agent_guide,omitempty"`
 	Priority   int       `json:"priority,omitempty"`
 	Started    time.Time `json:"started_at"`
 	Round      int       `json:"round,omitempty"`
@@ -96,6 +97,7 @@ type Target struct {
 	Track         string       `json:"-"`
 	Plugin        string       `json:"-"`
 	SourceID      string       `json:"-"`
+	AgentGuide    bool         `json:"-"`
 	Protected     bool         `json:"-"`
 	Label         string       `json:"title,omitempty"`
 	Project       string       `json:"project,omitempty"`

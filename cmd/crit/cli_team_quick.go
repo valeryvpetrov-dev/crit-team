@@ -74,10 +74,7 @@ func quickReview(args []string, demo bool) error {
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(os.Stdout).Encode(map[string]any{
-			"id": card.ID, "generation": card.Generation, "round": card.Round,
-			"base": card.Base, "head": card.Head, "state": card.State,
-		})
+		return writeRound(card)
 	}
 	url, err := review.Open(ctx, target)
 	if err != nil {
@@ -88,6 +85,13 @@ func quickReview(args []string, demo bool) error {
 	}
 	fmt.Println(url)
 	return nil
+}
+
+func writeRound(card team.Card) error {
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{
+		"id": card.ID, "generation": card.Generation, "round": card.Round,
+		"base": card.Base, "head": card.Head, "state": card.State,
+	})
 }
 
 func printTeamHelp() {

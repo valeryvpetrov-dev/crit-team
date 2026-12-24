@@ -265,13 +265,14 @@ Manage trusted local plugins. Use --local for ./plugins instead of the bundled c
 			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
 
 Print a private browser address for local reviews and configured assignments.`},
-			{name: "team", handler: runTeam, help: `Usage: crit-team team list [--local]
+			{name: "team", handler: runTeam, help: `Usage: crit-team team list
+       crit team current --session ID
        crit team open --repo PATH --base SHA --head SHA [--previous SHA --previous-base SHA]
        crit team guide --session ID [--export | --apply FILE]
        crit team result --session ID --generation TIME --round NUMBER [--wait DURATION]
        crit team cleanup [--days DAYS] [--force]
 
-List review cards (--local skips external sources), open a pinned Git range, generate its guide, or read a saved Finish result.`},
+List review cards, inspect one local round with current, open a pinned Git range, generate its guide, or read a saved Finish result.`},
 		}...)
 	}
 }

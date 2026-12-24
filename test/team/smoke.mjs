@@ -120,6 +120,7 @@ try {
   await writeFile(provider, `
     const fs = require('node:fs');
     const req = JSON.parse(fs.readFileSync(0,'utf8'));
+    if (process.argv[3]) fs.appendFileSync(process.argv[3], 'x');
     const target = JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
     const card = {id:'sample-review', title:'Library schedule review', head:target.head, has_stack:true};
     const data = req.operation === 'reviews.list' ? (target.head ? [card] : []) : target;
@@ -273,8 +274,18 @@ try {
   const document = start(['review', '--no-open', 'plan.md']);
   await waitOutput(document.stderr, /Started crit daemon/);
   const doc = await waitCard(card => card.title === 'plan.md');
-  const localList = JSON.parse(await run(['team','list','--local']));
-  assert.ok(localList.reviews.some(c => c.id === doc.id && c.generation === doc.generation && c.round === doc.round && !c.url));
+  // Only a new CLI process sees the probe. The running Inbox keeps its original source.
+  const sourceProbe = join(temp, 'list-probe');
+  const probedProfile = JSON.parse(originalProfile);
+  probedProfile.plugins.sample.args.push(sourceProbe);
+  await writeFile(profile, JSON.stringify(probedProfile));
+  await run(['team','list']);
+  assert.equal(await readFile(sourceProbe,'utf8'),'x');
+  const docRound = JSON.parse(await run(['team','current','--session',doc.id]));
+  assert.deepEqual(docRound,{id:doc.id,generation:doc.generation,round:doc.round,base:doc.base || '',head:doc.head || '',state:'open'});
+  await assert.rejects(run(['team','current','--session','../unknown']));
+  assert.equal(await readFile(sourceProbe,'utf8'),'x');
+  await writeFile(profile, originalProfile);
   await page.reload();
   await page.getByRole('link', {name: 'plan.md', exact:true}).waitFor();
   await page.locator('#mine .pin').click();
@@ -1014,20 +1025,26 @@ try {
   assert.equal(agentCard.base,base);
   assert.equal(agentCard.head,head);
   assert.equal(agentCard.state,'open');
+  await page.goto(inboxURL);
+  await page.getByText('Preparing guide',{exact:true}).first().waitFor();
   const agentGuide = ['team','guide','--session',agentCard.id];
   const exported = JSON.parse(await run([...agentGuide,'--export']));
   assert.ok(exported.context.hunks.length);
   exported.story.prologue.title = 'Agent review of Sunday hours';
   await writeFile(draftFile, JSON.stringify({revision:exported.revision,story:exported.story}));
   await run([...agentGuide,'--apply',draftFile]);
-  const protectedURL = await run(['open', 'trunk', 'other']);
-  await page.goto(protectedURL);
+  await page.reload();
+  await page.getByRole('link',{name:'other → trunk',exact:true}).click();
   await waitSnapshot();
   const other = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  await page.getByText(exported.story.prologue.title,{exact:true}).first().waitFor();
   assert.equal(other.head, head);
   for (const [key,value] of Object.entries(agentCard)) assert.equal(other[key],value);
   assert.equal(await page.evaluate(async () => (await (await fetch('/api/story')).json()).prologue.title),
     exported.story.prologue.title);
+  const lateDraft = JSON.parse(await run([...agentGuide,'--export']));
+  lateDraft.story.prologue.title = 'Unreviewed late guide';
+  await writeFile(draftFile, JSON.stringify({revision:lateDraft.revision,story:lateDraft.story}));
   const waiting = run([...resultArgs(agentCard),'--wait','45s']);
   const agentFinish = await page.evaluate(async () => (await fetch('/api/finish', {method:'POST'})).status);
   assert.equal(agentFinish,200);
@@ -1036,6 +1053,10 @@ try {
   assert.equal(agentResult.session,agentCard.id);
   assert.equal(agentResult.generation,agentCard.generation);
   assert.equal(agentResult.round,agentCard.round);
+  assert.equal(agentResult.result.approved,true);
+  await assert.rejects(run([...agentGuide,'--apply',draftFile]), /Round already finished/);
+  assert.equal(await page.evaluate(async () => (await (await fetch('/api/story')).json()).prologue.title),
+    exported.story.prologue.title);
   const savedCard = JSON.parse(await run(agentRange));
   assert.deepEqual(savedCard,{...agentCard,state:'finished'});
   assert.equal(await git('rev-parse', 'HEAD'), next);

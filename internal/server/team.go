@@ -62,6 +62,12 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
 	}
+	if meta.AgentGuide {
+		card.AgentGuide = "preparing"
+		if info.Story != nil {
+			card.AgentGuide = "ready"
+		}
+	}
 	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
 		prior.Base == card.Base && prior.Head == card.Head {
 		card.Generation = prior.Generation
@@ -246,7 +252,10 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 }
 
 func (s *Server) NotifyTeamReady() {
-	s.notifyTeam(team.Event{Kind: "review.ready", Card: s.teamCard()})
+	card := s.teamCard()
+	if card.AgentGuide != "preparing" {
+		s.notifyTeam(team.Event{Kind: "review.ready", Card: card})
+	}
 }
 
 func (s *Server) notifyTeam(event team.Event) {
@@ -443,6 +452,24 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Serialize the final state check and write with Finish, without holding
+	// the lock while waiting for an external guide provider or a request body.
+	s.teamFinishMu.Lock()
+	defer s.teamFinishMu.Unlock()
+	current := s.teamCard()
+	if current.ID != card.ID || current.Generation != card.Generation || current.Round != card.Round {
+		http.Error(w, "Round changed. Check the current review", http.StatusConflict)
+		return
+	}
+	_, finishErr := (adapter.LocalStore{Home: s.homeDir}).Read(card.ID, card.Generation, card.Round)
+	if finishErr == nil || current.State == "finished" {
+		http.Error(w, "Round already finished. This guide was not reviewed", http.StatusConflict)
+		return
+	}
+	if !errors.Is(finishErr, os.ErrNotExist) {
+		http.Error(w, "Could not verify review state", http.StatusInternalServerError)
+		return
+	}
 	// Recompute the scope after the plugin returns. This also covers a user
 	// switching ranges or an agent changing the working tree while it runs.
 	live := sess.StoryScope(sess.IgnorePatterns)
@@ -488,6 +515,9 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notifyStoryUpdated(sess, &guide)
+	if current.AgentGuide == "preparing" {
+		s.NotifyTeamReady()
+	}
 	writeJSON(w, &guide)
 }
 
