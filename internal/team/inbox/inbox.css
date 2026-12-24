@@ -13,7 +13,7 @@ body { margin: 0; background: var(--canvas); color: var(--ink); }
 main { width: min(100% - 32px, 860px); margin: clamp(24px, 7vw, 72px) auto; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 h1 { margin: 0; font-size: clamp(25px, 5vw, 34px); font-weight: 650; letter-spacing: -.025em; }
-#status { color: var(--muted); line-height: 1.5; }
+#status, #openStatus { color: var(--muted); line-height: 1.5; }
 h2 { font-size: 15px; color: var(--muted); margin: 26px 0 8px; }
 ul { padding: 0; list-style: none; display: grid; gap: 6px; margin: 0; }
 li {
@@ -56,8 +56,8 @@ li .entry { flex: 1 1 40%; }
 .badge { display: inline-block; margin-right: 8px; padding: 3px 7px; font-size: 12px; font-weight: 550; color: var(--muted); border-radius: 5px; background: var(--canvas); }
 .badge.approved { color: var(--accent); background: color-mix(in srgb, currentColor 10%, transparent); }
 .badge.changes_requested { color: light-dark(#8a4706,#ffbf87); background: color-mix(in srgb, currentColor 10%, transparent); }
-#status, .empty, details, footer { font-size: 14px; overflow-wrap: anywhere; color: var(--muted); }
-#status:not(:empty) { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
+#status, #openStatus, .empty, details, footer { font-size: 14px; overflow-wrap: anywhere; color: var(--muted); }
+#status:not(:empty), #openStatus:not(:empty) { background: var(--surface); padding: 12px; border-left: 3px solid var(--accent); }
 details { margin-top: 32px; border-top: 1px solid var(--border); padding-top: 16px; }
 summary { color: var(--accent); font-weight: 600; cursor: pointer; }
 dl { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 12px 24px; }

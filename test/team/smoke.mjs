@@ -336,18 +336,33 @@ try {
   const layerID = await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id);
   await page.goBack();
   await assigned.waitFor();
-  // Some browser builds disable bfcache during automation. Exercise pageshow too.
+  // Hold a background list response until after the open request fails.
+  const waitRefresh = () => page.waitForFunction(() => !document.getElementById('refresh').hasAttribute('aria-disabled'));
+  await waitRefresh();
+  let resumeList;
+  const gate = new Promise(resolve => { resumeList = resolve; });
+  await page.route('**/api/reviews', async route => {
+    await gate;
+    await route.continue();
+  }, {times:1});
+  const pendingList = page.waitForRequest(request => request.url().endsWith('/api/reviews'));
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
+  await pendingList;
   const stackAction = assigned.getByRole('button', {name:'View full stack'});
+  const explanation = page.getByText(/no longer includes the current parent/);
   await page.route('**/api/open', route => route.fulfill({status:409, body:'plugin returned stack_changed'}), {times:1});
-  await stackAction.click();
-  await page.getByText(/no longer includes the current parent/).waitFor();
-  await stackAction.waitFor({state:'hidden'});
-  // A background reload still sees the same optimistic source listing.
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
-  await page.waitForFunction(() => !document.getElementById('refresh').hasAttribute('aria-disabled'));
+  try {
+    await stackAction.click();
+    await explanation.waitFor();
+    await stackAction.waitFor({state:'hidden'});
+  } finally {
+    resumeList();
+  }
+  await waitRefresh();
+  assert.ok(await explanation.isVisible());
   assert.equal(await stackAction.count(), 0);
   await page.getByRole('button', {name:'Refresh'}).click();
+  await explanation.waitFor({state:'hidden'});
   await stackAction.click();
   await waitSnapshot();
   assert.equal(await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id), layerID);

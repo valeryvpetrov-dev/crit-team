@@ -3,6 +3,8 @@
 const $ = id => document.getElementById(id);
 const queue = $('reviews');
 const status = $('status');
+// A delayed list response must never erase the result of a user action.
+const openStatus = $('openStatus');
 const refresh = $('refresh');
 const notifications = $('notifications');
 let interval = 30_000;
@@ -81,7 +83,7 @@ async function open(card, scope, trigger) {
   if (opening) return;
   opening = true;
   trigger.disabled = true;
-  status.textContent = 'Opening review…';
+  openStatus.textContent = 'Opening review…';
   try {
     const response = await fetch('/api/open', {
       method: 'POST',
@@ -93,7 +95,7 @@ async function open(card, scope, trigger) {
     if (!url) throw new Error('Review returned an invalid URL.');
     location.assign(url);
   } catch (error) {
-    status.textContent = explain(error.message || 'Could not open the review.');
+    openStatus.textContent = explain(error.message || 'Could not open the review.');
     opening = false;
     trigger.disabled = false;
     if (scope === 'stack' && error.message === 'plugin returned stack_changed') {
@@ -204,6 +206,8 @@ function signal(cards, enabled) {
 
 async function reload(manual = false) {
   if (loading) return;
+  const retry = manual ? new Set(rejectedStacks) : null;
+  if (manual && !opening) openStatus.textContent = '';
   loading = true;
   window.clearTimeout(timer);
   refresh.setAttribute('aria-disabled', 'true');
@@ -217,10 +221,10 @@ async function reload(manual = false) {
     if (!response.ok) throw new Error('Could not load reviews.');
     const data = await response.json();
     interval = data.refresh * 1000;
-    if (!opening) status.textContent = explain(data.errors?.join(' ') || '');
+    status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
     reviews = data.reviews;
-    if (manual) rejectedStacks.clear();
+    if (retry) for (const key of retry) rejectedStacks.delete(key);
     if (!data.errors?.length && rejectedStacks.size) {
       const current = new Set(reviews.filter(card => card.has_stack).map(cardKey));
       for (const key of rejectedStacks) if (!current.has(key)) rejectedStacks.delete(key);
@@ -238,6 +242,7 @@ async function reload(manual = false) {
 
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
+  if (opening) openStatus.textContent = '';
   opening = false;
   render();
   reload();
