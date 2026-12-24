@@ -42,7 +42,15 @@ func TestRunValidatesProposalScope(t *testing.T) {
 		t.Fatal("proposal accepted without line data")
 	}
 	in.Scope.Files = []session.StoryScopeFile{{Path: "hours.go", Hunks: []session.StoryScopeHunk{{OldStart: 3, RawLines: []session.StoryScopeLine{{Type: "add", NewNum: 3}}}}}}
+	in.Scope.BaseSHA, in.Scope.HeadSHA = "original", "tip"
 	if _, err := Run(in); err != nil {
 		t.Fatal(err)
+	}
+	if st.BaseSHA != "original" || st.HeadSHA != "tip" {
+		t.Fatal("proposal is missing revision information")
+	}
+	in.Scope.BaseSHA = "intermediate"
+	if _, err := Run(in); err != ErrDrift {
+		t.Fatalf("same hunk at a different base: %v", err)
 	}
 }

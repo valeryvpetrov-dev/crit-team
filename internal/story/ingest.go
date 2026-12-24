@@ -132,6 +132,15 @@ func Run(in Ingest) (Result, error) {
 		return Result{Coverage: coverage}, err
 	}
 
+	if len(in.Story.Prologue.ReviewDrafts) > 0 {
+		// Identical hunk numbers do not imply identical lines across revisions.
+		if (in.Story.BaseSHA != "" && in.Story.BaseSHA != in.Scope.BaseSHA) ||
+			(in.Story.HeadSHA != "" && in.Story.HeadSHA != in.Scope.HeadSHA) {
+			return Result{Coverage: coverage}, ErrDrift
+		}
+		in.Story.BaseSHA, in.Story.HeadSHA = in.Scope.BaseSHA, in.Scope.HeadSHA
+	}
+
 	indexedSet := make(map[HunkID]struct{}, len(in.Indexed))
 	for _, h := range in.Indexed {
 		indexedSet[h] = struct{}{}

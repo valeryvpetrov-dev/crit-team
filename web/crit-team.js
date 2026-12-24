@@ -56,6 +56,12 @@ window.crit.team = (() => {
       else recoverDraft(editor.form.getBody(), editor.discard);
       return false;
     }
+    for (const [id, edit] of api?.replyEdits || []) {
+      if (!edit.field.getClientRects().length) await api.show(edit.page);
+      if (edit.field.isConnected) focusDraft(edit.field);
+      else recoverDraft(edit.field.value, () => api.replyEdits.delete(id));
+      return false;
+    }
     for (const [id, draft] of api?.replies || []) {
       if (!draft.page || !draft.text.trim()) continue;
       const selector = '.crit-team-notes [data-team-thread="' + CSS.escape(id) + '"] .reply-textarea';
@@ -152,7 +158,7 @@ window.crit.team = (() => {
     byPath.clear();
     for (const [index, item] of (story?.prologue?.review_drafts || []).entries()) {
       const draft = {...item, id:'team-proposal-' + index, end_line:item.line,
-        key:JSON.stringify([story.head_sha, story.scope_fingerprint, item.path, item.side, item.line, item.body])};
+        key:JSON.stringify([story.base_sha, story.head_sha, story.scope_fingerprint, item.path, item.side, item.line, item.body])};
       byId.set(draft.id, draft);
       if (!byPath.has(draft.path)) byPath.set(draft.path, []);
       byPath.get(draft.path).push(draft);
@@ -348,6 +354,13 @@ window.crit.team = (() => {
       for (const comment of comments) {
         const card = api.thread(comment);
         card.dataset.teamThread = comment.id;
+        // Reattach the original editor with its uploads and pending save.
+        for (const reply of card.querySelectorAll('[data-reply-id]')) {
+          const edit = api.replyEdits.get(reply.dataset.replyId);
+          if (!edit || edit.page !== area.dataset.storyRef) continue;
+          reply.querySelector('.reply-body').replaceWith(edit.field);
+          reply.append(edit.actions);
+        }
         notes.append(card);
       }
     }

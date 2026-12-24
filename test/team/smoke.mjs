@@ -375,6 +375,41 @@ try {
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
   const group = page.locator('.crit-story-file-group').first();
   const suggestion = group.locator('.crit-team-proposal');
+  await suggestion.waitFor({timeout:5000});
+  // Switching the base can keep the same path, side and line number.
+  const changedBase = await context.newPage();
+  await changedBase.route('**/api/session*', async route => {
+    const response = await route.fetch();
+    const data = await response.json();
+    await route.fulfill({response, json:{...data, base_ref:head}});
+  });
+  await changedBase.goto(page.url());
+  await changedBase.locator('.crit-story-file-group code[data-additions]').first().waitFor();
+  assert.equal(await changedBase.locator('.crit-team-proposal').count(), 0);
+  await changedBase.unroute('**/api/session*');
+  await changedBase.reload();
+  await changedBase.locator('.crit-team-proposal').first().waitFor({timeout:5000});
+  await changedBase.close();
+
+  // A reimport can reuse chapter IDs even when the picture and title change.
+  await page.getByRole('button', {name:'Comment on before screenshot'}).click();
+  const priorDraft = page.getByRole('textbox', {name:'Screenshot comment'});
+  await priorDraft.fill('Keep the original screenshot note.');
+  const revised = repeated.story.chapters[0];
+  revised.title = 'Revised library hours';
+  revised.screenshots = {before:after, after:before};
+  await writeFile(draftFile, JSON.stringify(repeated));
+  await run(apply);
+  await page.getByText(revised.title, {exact:true}).first().waitFor({state:'attached', timeout:7000});
+  await page.locator('#finishBtn').click();
+  const unsent = page.getByRole('dialog', {name:'Unsent comment'});
+  await unsent.waitFor({timeout:5000});
+  assert.equal(await unsent.locator('textarea').inputValue(), 'Keep the original screenshot note.');
+  await unsent.getByRole('button', {name:'Discard draft'}).click();
+  await page.getByRole('button', {name:'Comment on before screenshot'}).click();
+  assert.equal(await priorDraft.inputValue(), '');
+  await priorDraft.press('Escape');
+  await priorDraft.waitFor({state:'detached'});
   await suggestion.getByRole('button', {name:'Skip'}).click({timeout:5000});
   await suggestion.waitFor({state:'detached'});
   await page.locator('[data-story-target="overview"]').first().click();
@@ -476,7 +511,7 @@ try {
   await resizeDraft.fill('');
   await resizeDraft.press('Escape');
   await resizeDraft.waitFor({state:'detached'});
-  for (const [label, expected] of [['before',before], ['after',after]]) {
+  for (const [label, expected] of Object.entries(revised.screenshots)) {
     await page.getByRole('button', {name:'Enlarge ' + label + ' screenshot'}).click();
     const enlarged = page.locator('.crit-visual__dialog img');
     await enlarged.waitFor();
@@ -762,6 +797,20 @@ try {
   assert.equal(await thread.locator('.reply-textarea').inputValue(), 'Also check Sundays.');
   await thread.locator('.reply-textarea').press('Control+Enter');
   await thread.getByText('Also check Sundays.', {exact:true}).waitFor({timeout:5000});
+  await thread.locator('.reply-actions [title="Edit"]').click();
+  const edited = thread.locator('.comment-reply .comment-textarea');
+  await edited.fill('Preserve the edited reply.');
+  await page.locator('[data-story-target="overview"]').first().click();
+  await page.locator('#teamGuideButton').click();
+  await edited.waitFor({timeout:5000});
+  assert.equal(await edited.inputValue(), 'Preserve the edited reply.');
+  await page.route('**/api/review-comment/*/replies/*', route => route.fulfill({status:503}), {times:1});
+  await edited.press('Control+Enter');
+  await page.getByText('Failed to edit reply', {exact:true}).first().waitFor({timeout:5000});
+  await page.locator('#teamGuideButton').click();
+  assert.equal(await edited.inputValue(), 'Preserve the edited reply.');
+  await edited.press('Control+Enter');
+  await thread.getByText('Preserve the edited reply.', {exact:true}).waitFor({timeout:5000});
   const direct = new URL(page.url());
   direct.hostname = '127.0.0.1';
   direct.hash = '';

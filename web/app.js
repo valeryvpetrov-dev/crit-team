@@ -701,6 +701,7 @@
 
   // Track active reply form state so it survives DOM re-renders (commentId → { text })
   const activeReplyForms = new Map();
+  const storyReplyEdits = new Map();
 
   // Track manually toggled collapse state (comment ID → boolean, true = collapsed)
   const commentCollapseOverrides = {};
@@ -1332,7 +1333,10 @@
         review: addReviewComment,
         comments: () => reviewComments,
         replies: activeReplyForms,
-        fullDiff: () => !diffCommit && currentFileDataScope() === 'all',
+        replyEdits: storyReplyEdits,
+        fullDiff: () => !diffCommit && currentFileDataScope() === 'all' &&
+          (session.story?.base_sha || '') === (session.base_ref || '') &&
+          (session.story?.head_sha || '') === (session.focus?.head_sha || ''),
         thread: comment => createPanelCommentCard(comment, '', true),
         show: async id => {
           if (storyHidden) await showStoryView();
@@ -3367,8 +3371,7 @@
   }
 
   function pierreLineEnter(props, path) {
-    const gutter = props.numberElement || props.event.composedPath?.().find(node => node.hasAttribute?.('data-column-number'));
-    window.crit.team?.hover(props, path, gutter);
+    window.crit.team?.hover(props, path, props.numberElement);
     if (props.event.pointerType === 'mouse' && !pierreVisualAnchor) hidePierreSelection();
   }
 
@@ -6187,7 +6190,7 @@
       const replyEditBtn = document.createElement('button');
       replyEditBtn.title = 'Edit';
       replyEditBtn.innerHTML = ICON_EDIT;
-      replyEditBtn.addEventListener('click', function(e) { e.stopPropagation(); editReply(comment.id, reply.id, filePath); });
+      replyEditBtn.addEventListener('click', function(e) { e.stopPropagation(); editReply(comment.id, reply.id, filePath, replyEl); });
       const replyDeleteBtn = document.createElement('button');
       replyDeleteBtn.className = 'delete-btn';
       replyDeleteBtn.title = 'Delete';
@@ -6960,10 +6963,12 @@
     }
   }
 
-  async function editReply(commentId, replyId, filePath) {
-    const selector = '[data-reply-id="' + CSS.escape(replyId) + '"]';
-    const replyEl = Array.from(document.querySelectorAll(selector)).find(el => el.getClientRects().length);
-    if (!replyEl) return;
+  function editReply(commentId, replyId, filePath, replyEl) {
+    const previous = storyReplyEdits.get(replyId);
+    if (previous) {
+      previous.field.focus();
+      return;
+    }
     const bodyEl = replyEl.querySelector('.reply-body');
     if (!bodyEl) return;
     // Use raw markdown if available, fall back to textContent
@@ -6991,10 +6996,21 @@
     btnRow.appendChild(cancelBtn);
     replyEl.appendChild(btnRow);
 
-    cancelBtn.addEventListener('click', () => refreshAfterReplyChange(filePath));
+    const inStory = !!replyEl.closest('.crit-team-notes');
+    if (inStory) storyReplyEdits.set(replyId, {page:storyView, field:textarea, actions:btnRow});
+    function closeEdit() {
+      if (inStory) {
+        storyReplyEdits.delete(replyId);
+        textarea.replaceWith(bodyEl);
+        btnRow.remove();
+      }
+      refreshAfterReplyChange(filePath);
+    }
+    cancelBtn.addEventListener('click', closeEdit);
     saveBtn.addEventListener('click', async () => {
       const newBody = textarea.value.trim();
-      if (!newBody) return;
+      if (!newBody || saveBtn.disabled || window.crit.shared.hasPendingImage(newBody)) return;
+      saveBtn.disabled = cancelBtn.disabled = textarea.readOnly = true;
       try {
         const res = await fetch(replyMutationUrl(commentId, replyId, filePath), {
           method: 'PUT',
@@ -7005,10 +7021,11 @@
       } catch (err) {
         console.error('Error editing reply:', err);
         showMiniToast('Failed to edit reply');
+        saveBtn.disabled = cancelBtn.disabled = textarea.readOnly = false;
         return;
       }
       userActedThisRound = true;
-      refreshAfterReplyChange(filePath);
+      closeEdit();
     });
 
     bindSubmitCancelKeys(textarea, function() { saveBtn.click(); }, function() { cancelBtn.click(); });
