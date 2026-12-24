@@ -168,6 +168,49 @@ try {
     return ['127.0.0.1', 'localhost'].includes(host) || /^review-[a-f0-9]{24}\.localhost$/.test(host)
       ? route.continue() : route.abort();
   });
+  // Legacy audio opt-in survives upgrades. Explicit disable keeps desktop alerts.
+  const profile = join(config, 'crit-team', 'team.json');
+  const originalProfile = await readFile(profile, 'utf8');
+  await writeFile(profile, JSON.stringify({...JSON.parse(originalProfile), browser_notifications:true}));
+  for (const enabled of [true, false]) {
+    if (!enabled) await run(['plugins', 'disable', 'sound']);
+    const legacy = start(['inbox', '--port', '0']);
+    const link = await waitOutput(legacy.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/);
+    const tab = await context.newPage();
+    await tab.addInitScript(() => {
+      window.tones = 0;
+      window.alerts = 0;
+      window.Notification = class {
+        static permission = 'granted';
+        static async requestPermission() { return 'granted'; }
+        constructor() { window.alerts++; }
+      };
+      window.AudioContext = class {
+        state = 'running';
+        currentTime = 0;
+        resume() {}
+        createGain() {return {gain:{setValueAtTime(){}, exponentialRampToValueAtTime(){}},connect(){}};}
+        createOscillator() {return {frequency:{},connect:x=>x,start(){window.tones++;},stop(){}};}
+      };
+    });
+    let updated = false;
+    await tab.route('**/api/reviews', async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.reviews = updated ? [{id:'item',title:'New document',kind:'Document',state:'assigned',plugin:'sample'}] : [];
+      await route.fulfill({response, json:data});
+    });
+    await tab.goto(link);
+    await tab.locator('#notifications').click();
+    updated = true;
+    await tab.locator('#refresh').click();
+    await tab.getByText('New document', {exact:true}).waitFor();
+    assert.deepEqual(await tab.evaluate(() => [window.alerts, window.tones]), [1, enabled ? 1 : 0]);
+    await tab.close();
+    legacy.kill('SIGINT');
+    await processes.find(entry => entry.proc === legacy).result;
+  }
+  await writeFile(profile, originalProfile);
   const sharedUI = () => page.evaluate(() => ({
     css: Array.from(document.styleSheets, sheet => sheet.href && new URL(sheet.href).pathname)
       .filter(path => ['/theme.css','/crit-palette.css','/style.css','/crit-team.css'].includes(path)),

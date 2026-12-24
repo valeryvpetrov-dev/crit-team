@@ -231,14 +231,17 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
         if (root / "catalog").is_symlink() or folder.is_symlink() or (folder / "data").is_symlink():
             raise ValueError("Use a local catalog folder without symbolic links")
         old = plugins.get(name)
-        if name in plugins:
+        # These names were available to custom commands in older catalogs.
+        # Disabling the UI or browser tone must never unregister those commands.
+        legacy_sound = name == "sound" and config.get("sound") != name
+        if name in plugins and name not in UI_FILES and not legacy_sound:
             # Go matches command fields case-insensitively. Keep plugin IDs case-sensitive.
             old = unique([(key.lower(), value) for key, value in old.items()])
             args = old.get("args", [])
             if (len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
                 raise ValueError("A manual plugin already uses this name")
-        if name in UI_FILES and not old:
+        if name in UI_FILES:
             if config.get("ui_plugins") is None:
                 config["ui_plugins"] = {}
             ui = config["ui_plugins"]
@@ -254,13 +257,20 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                         config[key] = value
             else:
                 ui[name] = "off"
+        elif legacy_sound and name in plugins:
+            if action == "enable" or config.get("sound") not in (None, "", "off"):
+                raise ValueError("A different command already uses sound. Rename it in team.json first.")
+            config["sound"] = "off"
         elif action == "enable":
             spec = dict(catalog(source)).get(name)
             if not spec:
                 raise ValueError(f"Unknown plugin {name}. Run plugins list or use --local for ./plugins.")
             kind = spec["kind"]
-            if kind in UI_FILES:
-                raise ValueError("A command plugin already uses this name")
+            # A notifier and a sound player both implement events.notify.
+            # Comparing only operations would allow overwriting the other role.
+            if ((kind == "sound" and config.get("notifier") == name) or
+                    (kind == "notifier" and name != "off" and config.get("sound") == name)):
+                raise ValueError("Disable the old plugin before changing its kind")
             if kind == "sound" and config.get("sound") == "off":
                 del config["sound"]
             if kind != "source" and config.get(kind) not in (None, "", name):

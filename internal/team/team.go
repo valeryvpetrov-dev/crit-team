@@ -165,6 +165,8 @@ type Queue struct {
 }
 
 type Listing struct {
+	// Successful polls include empty sources. Never treat a failed poll as an empty one.
+	Polled  []string `json:"-"`
 	Reviews []Card   `json:"reviews"`
 	Errors  []string `json:"errors,omitempty"`
 }
@@ -231,6 +233,7 @@ func (q Queue) Listing(ctx context.Context) Listing {
 			out.Errors = append(out.Errors, source.Name+": "+err.Error())
 			continue
 		}
+		out.Polled = append(out.Polled, source.Name)
 		seen := map[string]bool{}
 		for _, card := range cards {
 			_, hasPrior := priorRound(recent, source.Name, card.ID, card.Head)

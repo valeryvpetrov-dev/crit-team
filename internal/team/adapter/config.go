@@ -71,7 +71,7 @@ func (c Config) validate() error {
 	if c.Sound != "" && c.Sound != "off" && !slices.Contains(c.Plugins[c.Sound].Operations, team.Notify) {
 		return errors.New("sound must provide events.notify")
 	}
-	if c.Sound != "" && c.Sound == c.Notifier {
+	if c.Sound != "" && c.Sound != "off" && c.Sound == c.Notifier {
 		return errors.New("use separate sound and notifier plugins")
 	}
 	for name, revision := range c.UIPlugins {

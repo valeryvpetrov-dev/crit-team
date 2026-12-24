@@ -11,13 +11,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
 	webassets "github.com/tomasz-tomczyk/crit/web"
 )
 
-func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string, assets map[string][]byte, updates func(team.Listing)) http.Handler {
+func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string, assets map[string][]byte, updates func(uint64, team.Listing)) http.Handler {
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
 	mux := http.NewServeMux()
 	for name, data := range assets {
@@ -36,10 +37,12 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 		})
 	}
 	mux.Handle("GET /pierre/palettes.js", webassets.ServePrecompressed(webassets.FS))
+	var sequence atomic.Uint64
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
+		poll := sequence.Add(1)
 		data := queue.Listing(r.Context())
 		if updates != nil {
-			updates(data)
+			updates(poll, data)
 		}
 		writeJSON(w, map[string]any{
 			"reviews": inboxCards(data.Reviews), "errors": data.Errors, "refresh": refresh, "notifications": notifications,

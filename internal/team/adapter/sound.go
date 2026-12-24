@@ -25,46 +25,54 @@ func (c Config) PlaySound(kind string) {
 
 // AssignmentUpdates shares a baseline between tabs. Local rounds already emit
 // review.ready from the review server, even when Inbox isn't running.
-func (c Config) AssignmentUpdates() func(team.Listing) {
+func (c Config) AssignmentUpdates() func(uint64, team.Listing) {
 	if c.Sound == "" || c.Sound == "off" {
 		return nil
 	}
 	return assignmentUpdates(func() { go c.PlaySound("reviews.updated") })
 }
 
-func assignmentUpdates(notify func()) func(team.Listing) {
+func assignmentUpdates(notify func()) func(uint64, team.Listing) {
+	type revision struct{ id, head string }
+	type baseline struct {
+		poll  uint64
+		cards map[revision]bool
+	}
 	var mu sync.Mutex
-	var seen map[[3]string]bool
-	return func(list team.Listing) {
+	seen := make(map[string]baseline)
+	return func(poll uint64, list team.Listing) {
 		mu.Lock()
 		defer mu.Unlock()
-		next := map[[3]string]bool{}
+		next := make(map[string]baseline)
+		// Different tabs may finish out of order. Keep the latest successful
+		// response for each source, even if a different source failed.
+		for _, name := range list.Polled {
+			if poll > seen[name].poll {
+				next[name] = baseline{poll, make(map[revision]bool)}
+			}
+		}
 		changed := false
 		for _, card := range list.Reviews {
+			current, ok := next[card.Plugin]
+			if !ok {
+				continue
+			}
 			if card.State != "assigned" {
 				// A source card can disappear while its local review is open.
-				// Keep its revision so finishing does not sound like a new assignment.
-				if card.SourceID != "" && card.Plugin != "" {
-					next[[3]string{card.Plugin, card.SourceID, card.Head}] = true
+				if card.SourceID != "" {
+					current.cards[revision{card.SourceID, card.Head}] = true
 				}
 				continue
 			}
-			key := [3]string{card.Plugin, card.ID, card.Head}
-			next[key] = true
-			if seen != nil && !seen[key] {
+			key := revision{card.ID, card.Head}
+			current.cards[key] = true
+			if previous, ok := seen[card.Plugin]; ok && !previous.cards[key] {
 				changed = true
 			}
 		}
-		if len(list.Errors) > 0 {
-			// A partial response must not make all assignments look new on recovery.
-			for key := range seen {
-				next[key] = true
-			}
+		for name, state := range next {
+			seen[name] = state
 		}
-		if seen == nil && len(list.Errors) > 0 {
-			return
-		}
-		seen = next
 		if changed {
 			notify()
 		}

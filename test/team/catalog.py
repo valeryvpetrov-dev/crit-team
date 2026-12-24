@@ -90,6 +90,52 @@ class Catalog(unittest.TestCase):
         self.manage("enable", "reactions", "--labels", "default")
         self.assertNotIn("reactions", self.settings())
 
+    def test_legacy_plugin_names_and_role_changes(self):
+        for name in ("inbox", "reactions", "sound"):
+            # Earlier catalogs allowed custom commands with these names.
+            self.manage("enable", "finish-board")
+            cfg = self.settings()
+            plugin = cfg["plugins"].pop("finish-board")
+            plugin["args"] = [arg.replace("/finish-board/", "/" + name + "/") for arg in plugin["args"]]
+            cfg["plugins"][name] = plugin
+            cfg["notifier"] = name
+            self.config.write_text(json.dumps(cfg))
+            before = self.config.read_bytes()
+            if name == "sound":
+                self.manage("enable", name, fail=True)
+                self.assertEqual(self.config.read_bytes(), before)
+            else:
+                self.manage("enable", name)
+            self.manage("disable", name)
+            state = self.settings()
+            self.assertEqual(state["plugins"], cfg["plugins"])
+            self.assertEqual(state["notifier"], name)
+            self.assertEqual(state["sound"] if name == "sound" else state["ui_plugins"][name], "off")
+            self.config.unlink()
+
+        self.manage("new", "custom", "--kind", "notifier")
+        self.manage("enable", "--local", "custom")
+        manifest = self.catalog / "custom/plugin.json"
+        for kind in ("sound", "notifier"):
+            before = self.config.read_bytes()
+            spec = json.loads(manifest.read_text())
+            spec["kind"] = kind
+            manifest.write_text(json.dumps(spec))
+            self.manage("enable", "--local", "custom", fail=True)
+            self.assertEqual(self.config.read_bytes(), before)
+            self.manage("disable", "custom")
+            self.manage("enable", "--local", "custom")
+
+    def test_off_can_still_be_a_notifier_name(self):
+        self.manage("new", "off", "--kind", "notifier")
+        self.manage("enable", "--local", "off")
+        self.manage("enable", "sound")
+        self.manage("disable", "sound")
+        self.assertEqual(self.settings()["notifier"], "off")
+        if os.environ.get("CRIT_TEAM_BINARY"):
+            cli = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()
+            subprocess.run([cli, "team", "list"], env=self.env, cwd=self.home, check=True, capture_output=True)
+
     def test_native_sound_and_notifier_work_together(self):
         self.manage("enable", "finish-board")
         self.manage("disable", "inbox")
@@ -138,12 +184,18 @@ class Catalog(unittest.TestCase):
         try:
             run("demo")
             wav = self.home / "ready.wav"
+            board = self.config.parent / "catalog/finish-board/data"
             for _ in range(60):
-                if wav.exists() and wav.stat().st_size > 44:
+                if wav.exists() and wav.stat().st_size > 44 and list(board.glob("ready-*.json")):
                     break
                 time.sleep(0.1)
             self.assertEqual(wav.read_bytes()[:4], b"RIFF")
             self.assertEqual(self.settings()["notifier"], "finish-board")
+            ready, = board.glob("ready-*.json")
+            event = json.loads(ready.read_text())
+            self.assertEqual(event["kind"], "review.ready")
+            self.assertTrue(event["card"]["id"])
+            self.assertGreaterEqual(event["card"]["round"], 1)
         finally:
             run("stop", "--all")
 
