@@ -41,6 +41,7 @@ window.crit.team = (() => {
   }
 
   function focusDraft(field) {
+    field.closest('.comment-card.collapsed')?.querySelector('.comment-collapse-btn')?.click();
     field.focus();
     window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft first.'}));
   }

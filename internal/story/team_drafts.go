@@ -17,23 +17,13 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 	if len(prologue.ReviewDrafts) > 200 {
 		return errors.New("review_drafts accepts at most 200 suggestions")
 	}
-	type anchor struct {
-		path, side string
-		line       int
-	}
-	available := map[anchor]bool{}
-	hashes := make(map[string]string)
-	for _, f := range scope.Files {
-		if !f.Ignored {
-			hashes[f.Path] = f.FileHash
-		}
-	}
+	available := draftAnchors(prologue.ReviewDrafts, scope)
 	seen := map[session.StoryAgentDraft]bool{}
 	for i, d := range prologue.ReviewDrafts {
 		// Old lines and range heads are pinned by commit. For local edits,
 		// an identical path and line can refer to new content next round.
 		if scope.HeadSHA == "" && d.Side == "new" {
-			hash := hashes[d.Path]
+			hash := available[anchorOf(d)]
 			if hash == "" || (d.FileHash != "" && d.FileHash != hash) {
 				return fmt.Errorf("review_drafts[%d] needs a fresh file snapshot", i)
 			}
@@ -46,12 +36,33 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 			return fmt.Errorf("review_drafts[%d] needs distinct, nonempty text up to 16 KiB", i)
 		}
 		seen[d] = true
-		available[anchor{d.Path, d.Side, d.Line}] = false
+		if _, ok := available[anchorOf(d)]; !ok {
+			return fmt.Errorf("review_drafts[%d] must reference an old or new line in the visible diff", i)
+		}
 		prologue.ReviewDrafts[i] = d
 	}
-	mark := func(key anchor) {
-		if _, needed := available[key]; needed && key.line > 0 {
-			available[key] = true
+	return nil
+}
+
+type draftAnchor struct {
+	path, side string
+	line       int
+}
+
+func anchorOf(d session.StoryAgentDraft) draftAnchor {
+	return draftAnchor{d.Path, d.Side, d.Line}
+}
+
+// Only index requested anchors, even when the diff is very large.
+func draftAnchors(drafts []session.StoryAgentDraft, scope session.StoryScope) map[draftAnchor]string {
+	needed := make(map[draftAnchor]bool, len(drafts))
+	for _, d := range drafts {
+		needed[anchorOf(d)] = true
+	}
+	available := make(map[draftAnchor]string, len(drafts))
+	mark := func(key draftAnchor, hash string) {
+		if needed[key] && key.line > 0 {
+			available[key] = hash
 		}
 	}
 	for _, file := range scope.Files {
@@ -61,18 +72,34 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 		for _, hunk := range file.Hunks {
 			for _, line := range hunk.RawLines {
 				if line.Type != "del" {
-					mark(anchor{file.Path, "new", line.NewNum})
+					mark(draftAnchor{file.Path, "new", line.NewNum}, file.FileHash)
 				}
 				if line.Type != "add" {
-					mark(anchor{file.Path, "old", line.OldNum})
+					mark(draftAnchor{file.Path, "old", line.OldNum}, "")
 				}
 			}
 		}
 	}
-	for i, d := range prologue.ReviewDrafts {
-		if !available[anchor{d.Path, d.Side, d.Line}] {
-			return fmt.Errorf("review_drafts[%d] must reference an old or new line in the visible diff", i)
-		}
+	return available
+}
+
+// ForGuideExport omits stale proposals without mutating the saved Story or
+// rebinding an old proposal to the contents of a newly edited file.
+func ForGuideExport(previous *session.Story, scope session.StoryScope) *session.Story {
+	if previous.Prologue == nil || len(previous.Prologue.ReviewDrafts) == 0 {
+		return previous
 	}
-	return nil
+	copyStory, prologue := *previous, *previous.Prologue
+	copyStory.Prologue = &prologue
+	drafts := prologue.ReviewDrafts
+	prologue.ReviewDrafts = nil
+	available := draftAnchors(drafts, scope)
+	for _, d := range drafts {
+		hash, ok := available[anchorOf(d)]
+		if !ok || (scope.HeadSHA == "" && d.Side == "new" && (hash == "" || d.FileHash != hash)) {
+			continue
+		}
+		prologue.ReviewDrafts = append(prologue.ReviewDrafts, d)
+	}
+	return &copyStory
 }

@@ -374,7 +374,7 @@ try {
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
   const group = page.locator('.crit-story-file-group').first();
-  const suggestion = group.locator('.crit-team-proposal');
+  const suggestion = group.locator('.crit-team-proposal').filter({hasText:proposal.body});
   await suggestion.waitFor({timeout:5000});
   // Switching the base can keep the same path, side and line number.
   const changedBase = await context.newPage();
@@ -396,6 +396,8 @@ try {
   const priorDraft = page.getByRole('textbox', {name:'Screenshot comment'});
   await priorDraft.fill('Keep the original screenshot note.');
   const revised = repeated.story.chapters[0];
+  const previousLine = {...proposal, side:'old', body:'Check Saturday hours.'};
+  repeated.story.prologue.review_drafts.push(previousLine);
   revised.title = 'Revised library hours';
   revised.screenshots = {before:after, after:before};
   await writeFile(draftFile, JSON.stringify(repeated));
@@ -432,6 +434,14 @@ try {
   const acceptedComment = await (await accepted).json();
   assert.equal(acceptedComment.body, proposal.body);
   assert.equal(acceptedComment.agent_only, undefined);
+  const oldProposal = group.locator('.crit-team-proposal').filter({hasText:previousLine.body});
+  const oldSaved = savedComment();
+  await oldProposal.getByRole('button', {name:'Add to review'}).click();
+  const originalLine = await (await oldSaved).json();
+  assert.equal(originalLine.body, previousLine.body);
+  assert.equal(originalLine.side, 'old');
+  assert.equal(originalLine.start_line, 3);
+  assert.equal(originalLine.end_line, 3);
   await suggestion.waitFor({state:'detached'});
   const menu = page.locator('.crit-team-menu');
   const trigger = group.locator('summary .crit-team-request').first();
@@ -794,6 +804,7 @@ try {
   const thread = page.locator('.crit-team-notes [data-team-thread="' + posted.id + '"]');
   await thread.locator('.reply-input').click();
   await thread.locator('.reply-textarea').fill('Also check Sundays.');
+  await thread.locator('.comment-collapse-btn').click();
   await page.locator('[data-story-target="overview"]').first().click();
   await page.locator('#finishBtn').click();
   await thread.locator('.reply-textarea:focus').waitFor({timeout:5000});

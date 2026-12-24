@@ -409,6 +409,8 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				draft = &guide
+			} else {
+				draft = story.ForGuideExport(previous, scope)
 			}
 			request.Diff = story.BuildPrep(input).Text
 			w.Header().Set("Cache-Control", "no-store")

@@ -35,8 +35,10 @@ func TestTeamDraftAnchors(t *testing.T) {
 	if err := validateReviewDrafts(p, scope); err == nil {
 		t.Fatal("stale proposal accepted after replacing the same line")
 	}
-	d.Path = "local.log"
+	d.Path, d.Side, d.Line = "local.log", "old", 8
 	check(false, d)
+	scope.Files[1].Ignored = false
+	check(true, d)
 	d.Path = "hours.go"
 	d.Body = " "
 	check(false, d)
@@ -60,5 +62,27 @@ func TestRunValidatesProposalScope(t *testing.T) {
 	in.Scope.BaseSHA = "intermediate"
 	if _, err := Run(in); err != ErrDrift {
 		t.Fatalf("same hunk at a different base: %v", err)
+	}
+}
+
+func TestGuideExportDropsOnlyStaleDrafts(t *testing.T) {
+	h := []session.StoryScopeHunk{{RawLines: []session.StoryScopeLine{{Type: "add", NewNum: 3}}}}
+	scope := session.StoryScope{Files: []session.StoryScopeFile{
+		{Path: "a.go", FileHash: "changed", Hunks: h},
+		{Path: "b.go", FileHash: "same", Hunks: h},
+	}}
+	original := &session.Story{Prologue: &session.StoryPrologue{ReviewDrafts: []session.StoryAgentDraft{
+		{Path: "a.go", Side: "new", Line: 3, Body: "Before", FileHash: "original"},
+		{Path: "b.go", Side: "new", Line: 3, Body: "Keep", FileHash: "same"},
+	}}}
+	exported := ForGuideExport(original, scope)
+	if got := exported.Prologue.ReviewDrafts; len(got) != 1 || got[0].Body != "Keep" {
+		t.Fatalf("exported proposals: %+v", got)
+	}
+	if err := validateReviewDrafts(exported.Prologue, scope); err != nil {
+		t.Fatal(err)
+	}
+	if got := original.Prologue.ReviewDrafts; len(got) != 2 || got[0].FileHash != "original" {
+		t.Fatal("export modified the saved story")
 	}
 }
