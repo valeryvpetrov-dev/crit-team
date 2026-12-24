@@ -130,7 +130,11 @@ func (a GitReview) agentCard(ctx context.Context, key string, entry daemon.Sessi
 	client := &http.Client{Transport: &http.Transport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	client = teamaccess.Client(client, entry.CWD, entry.Port)
-	url := fmt.Sprintf("http://127.0.0.1:%d/api/team/card", entry.Port)
+	base := localReviewURL(entry.Host, entry.Port)
+	if base == "" {
+		return errors.New("expected a local review address")
+	}
+	url := base + "/api/team/card"
 	if err := waitReady(ctx, client, url, card); err != nil {
 		return err
 	}

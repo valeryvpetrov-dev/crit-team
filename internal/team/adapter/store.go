@@ -29,6 +29,17 @@ type LocalStore struct {
 	Home string
 }
 
+// Only connect to loopback addresses from the local daemon registry.
+func localReviewURL(host string, port int) string {
+	if host == "" || host == "localhost" {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || port < 1 || port > 65535 {
+		return ""
+	}
+	return "http://" + net.JoinHostPort(host, strconv.Itoa(port))
+}
+
 func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -36,15 +47,10 @@ func (s LocalStore) Live(ctx context.Context) ([]team.Card, error) {
 	var cards []team.Card
 	for _, live := range daemon.LiveSessions(s.Home) {
 		entry := live.Entry
-		host := net.ParseIP(entry.Host)
-		if (host == nil || !host.IsLoopback()) && entry.Host != "" && entry.Host != "localhost" {
+		base := localReviewURL(entry.Host, entry.Port)
+		if base == "" {
 			continue
 		}
-		ip := "127.0.0.1"
-		if host != nil {
-			ip = host.String()
-		}
-		base := "http://" + net.JoinHostPort(ip, strconv.Itoa(entry.Port))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/team/card", nil)
 		if err != nil {
 			continue

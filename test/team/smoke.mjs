@@ -315,6 +315,20 @@ try {
   for (let n = 0; n < 60 && !(await readFile(board, 'utf8').catch(() => '')); n++) {
     await new Promise(done => setTimeout(done, 100));
   }
+  const readyEvent = async card => {
+    const eventDir = join(board, '..');
+    for (let n = 0; n < 60; n++) {
+      for (const file of (await readdir(eventDir)).filter(name => name.startsWith('ready-'))) {
+        const event = JSON.parse(await readFile(join(eventDir, file), 'utf8'));
+        if (event.card.id === card.id && event.card.generation === card.generation && event.card.round === card.round) {
+          assert.equal(event.kind,'review.ready');
+          return event;
+        }
+      }
+      await new Promise(done => setTimeout(done, 100));
+    }
+    throw Error('Missing ready event for the requested round');
+  };
   const decisions = await readFile(board, 'utf8');
   assert.match(decisions, /approved/);
   assert.ok(decisions.includes('round ' + docReceipt.round + '  plan.md'));
@@ -1033,6 +1047,7 @@ try {
   exported.story.prologue.title = 'Agent review of Sunday hours';
   await writeFile(draftFile, JSON.stringify({revision:exported.revision,story:exported.story}));
   await run([...agentGuide,'--apply',draftFile]);
+  assert.equal((await readyEvent(agentCard)).card.agent_guide, 'ready');
   await page.reload();
   await page.getByRole('link',{name:'other → trunk',exact:true}).click();
   await waitSnapshot();
@@ -1139,16 +1154,7 @@ try {
   const docCard = await page.evaluate(async () => (await fetch('/api/team/card')).json());
   assert.equal(docCard.own, true);
   assert.equal(docCard.plugin, 'my-docs');
-  const eventDir = join(board, '..');
-  let ready;
-  for (let n = 0; n < 60 && !ready; n++) {
-    for (const file of (await readdir(eventDir)).filter(name => name.startsWith('ready-'))) {
-      const event = JSON.parse(await readFile(join(eventDir, file), 'utf8'));
-      if (event.card.id === docCard.id) ready = event;
-    }
-    if (!ready) await new Promise(done => setTimeout(done, 100));
-  }
-  assert.ok(ready);
+  const ready = await readyEvent(docCard);
   assert.equal('own' in ready.card, false);
   await page.goto(watchURL);
   await watched.waitFor();

@@ -38,3 +38,15 @@ func TestDemoAndLocalRange(t *testing.T) {
 		t.Fatal("reused a finish from a different clone")
 	}
 }
+
+func TestLocalReviewURL(t *testing.T) {
+	for host, want := range map[string]string{
+		"": "http://127.0.0.1:8000", "localhost": "http://127.0.0.1:8000",
+		"127.0.0.2": "http://127.0.0.2:8000", "::1": "http://[::1]:8000",
+		"0.0.0.0": "", "::": "", "example.org": "", "192.0.2.1": "",
+	} {
+		if got := localReviewURL(host, 8000); got != want {
+			t.Errorf("%q: got %q, want %q", host, got, want)
+		}
+	}
+}
