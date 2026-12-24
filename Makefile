@@ -110,9 +110,8 @@ team:
 team-dist:
 	@changes=$$(git status --porcelain --untracked-files=normal) && { \
 		test -z "$$changes" || { echo "Package from a clean Git checkout" >&2; exit 1; }; }
-	$(MAKE) team
 	npm run verify-assets:installed
-	python3 scripts/package-team.py dist/crit-team
+	python3 scripts/package-team.py
 
 .PHONY: install-team test-catalog
 install-team:

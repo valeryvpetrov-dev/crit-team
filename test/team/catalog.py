@@ -8,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import runpy
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -116,6 +118,24 @@ class Catalog(unittest.TestCase):
         doc.write_text("Monday")
         self.call("documents", "reviews.open", ref, "revision_changed")
 
+    def test_document_index_reuses_hashes_only_for_listing(self):
+        docs = self.home / "Large docs"
+        docs.mkdir()
+        doc = docs / "spec.md"
+        doc.write_bytes(b"a" * (2 << 20))
+        handlers = runpy.run_path(str(self.catalog / "documents/plugin.py"), init_globals={"PluginError": ValueError})
+        with patch("os.open", wraps=os.open) as opened:
+            listing = handlers["listing"]
+            item, = listing({}, self.home, str(docs))
+            self.assertTrue(any(c.args[0] == doc for c in opened.call_args_list))
+            opened.reset_mock()
+            self.assertEqual(listing({}, self.home, str(docs)), [item])
+            self.assertFalse(any(c.args[0] == doc for c in opened.call_args_list))
+        doc.write_text("changed")
+        self.assertNotEqual(listing({}, self.home, str(docs))[0]["head"], item["head"])
+        with self.assertRaisesRegex(ValueError, "revision_changed"):
+            handlers["open_review"](item, self.home, str(docs))
+
     def test_board_and_guide(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda name: self.manage("enable", name), ["finish-board", "file-guide"]))
@@ -184,6 +204,11 @@ print(json.dumps(json.loads(pathlib.Path(__file__).with_suffix('.json').read_tex
         self.assertEqual((thread["line"], stale["line"]), (3, 0))
         self.call("github", "reviews.open", dict(card, id="42-7"), "wrong_target")
         self.call("github", "reviews.open", dict(card, head="b"*40), "revision_changed")
+        del responses["repos/demo/library/pulls/7/comments?per_page=100&page=1"]
+        fake.with_suffix(".json").write_text(json.dumps(responses))
+        fallback = self.call("github", "reviews.open", card)
+        self.assertEqual(fallback["head"], card["head"])
+        self.assertIn("notice", fallback["discussions"][0])
         row["base"]["sha"] = "b"*40
         fake.with_suffix(".json").write_text(json.dumps(responses))
         self.call("github", "reviews.open", card, "fetch_commits")
@@ -259,13 +284,24 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.assertEqual((current["path"], current["line"]), ("hours.md", 6))
         api[path + "/1"]["sha"] = "e"*40
         fixture.write_text(json.dumps(api))
-        self.call("gitlab", "reviews.open", second, "revision_changed")
+        self.call("gitlab", "reviews.open", second, "stack_changed")
         layer = dict(second, scope="layer")
         self.assertEqual(self.call("gitlab", "reviews.open", layer)["base"], "b"*40)
+        api[path + "/1"]["sha"] = "b"*40
+        child["diff_refs"] = {"base_sha": "d"*40}
+        fixture.write_text(json.dumps(api))
+        self.assertFalse(self.call("gitlab", "reviews.list", {})[1]["has_stack"])
+        child["diff_refs"] = {"base_sha": "b"*40}
+        del api[path + "/2/discussions?per_page=100&page=1"]
+        fixture.write_text(json.dumps(api))
+        self.assertTrue(self.call("gitlab", "reviews.list", {})[1]["has_stack"])
+        fallback = self.call("gitlab", "reviews.open", second)
+        self.assertEqual(fallback["full_base"], "a"*40)
+        self.assertIn("notice", fallback["discussions"][0])
         parent["target_branch"] = "not-assigned"
         fixture.write_text(json.dumps(api))
         self.assertFalse(self.call("gitlab", "reviews.list", {})[1]["has_stack"])
-        self.assertNotIn("full_base", self.call("gitlab", "reviews.open", second))
+        self.call("gitlab", "reviews.open", second, "stack_changed")
         api[path + "/2"]["diff_refs"]["head_sha"] = "f"*40
         fixture.write_text(json.dumps(api))
         self.call("gitlab", "reviews.open", layer, "revision_changed")

@@ -8,7 +8,14 @@ import (
 	"os/exec"
 )
 
-//go:embed manage.py runner.py */plugin.json */plugin.py
+// Keep this allowlist explicit. Local plugins are opt-in, even in a developer build.
+//
+//go:embed manage.py runner.py
+//go:embed documents/plugin.json documents/plugin.py
+//go:embed file-guide/plugin.json file-guide/plugin.py
+//go:embed finish-board/plugin.json finish-board/plugin.py
+//go:embed github/plugin.json github/plugin.py
+//go:embed gitlab/plugin.json gitlab/plugin.py
 var catalog embed.FS
 
 // Run uses an isolated Python interpreter. Never discover an executable

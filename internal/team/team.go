@@ -101,6 +101,7 @@ type Target struct {
 }
 
 type Discussion struct {
+	Notice   string    `json:"notice,omitempty"`
 	Path     string    `json:"path,omitempty"`
 	Line     int       `json:"line,omitempty"`
 	Resolved bool      `json:"resolved,omitempty"`
@@ -304,7 +305,8 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			if target.FullBase == "" {
 				return "", errors.New("full stack unavailable for this revision; refresh Inbox or open the single review")
 			}
-			target.Stack = true
+			// Equal ranges represent one review, regardless of which button opened it.
+			target.Stack = target.FullBase != target.Base
 			target.Base = target.FullBase
 			target.Previous = ""
 		case "layer":

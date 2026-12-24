@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import subprocess
+import time
 
 SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 
@@ -35,7 +36,10 @@ class Project:
 
     def pages(self, endpoint):
         joiner = "&" if "?" in endpoint else "?"
+        started = time.monotonic()
         for page in range(1, 21):
+            if time.monotonic() - started > 8:
+                raise PluginError("too_many_results")
             rows = self.get(f"{endpoint}{joiner}per_page=100&page={page}")
             yield from rows
             if len(rows) < 100:
@@ -60,6 +64,9 @@ class Project:
             matches = [item for item in rows if item["source_project_id"] == self.project
                        and item["source_branch"] == row["target_branch"]]
             if len(matches) != 1 or matches[0]["iid"] in seen:
+                return []
+            refs = row.get("diff_refs") or {}
+            if refs.get("base_sha") and refs["base_sha"] != matches[0]["sha"]:
                 return []
             row = matches[0]
             seen.add(row["iid"])
@@ -111,19 +118,30 @@ def open_review(data, state, *args):
     if not match:
         raise PluginError("wrong_target")
     row, base = project.revision(int(match[1]), data["head"])
+    try:
+        discussions = project.discussions(row)
+    except (PluginError, KeyError, TypeError, ValueError, AttributeError):
+        discussions = [{"notice": "GitLab discussions could not be loaded. Check the original MR before approving."}]
     target = {"repository": project.repo, "base": base, "head": data["head"],
-              "project": project.label, "title": row["title"], "discussions": project.discussions(row)}
+              "project": project.label, "title": row["title"], "discussions": discussions}
     if data.get("scope") in ("layer", "delta"):
         return target
     parents = project.stack(row, project.reviews())
+    if not parents and data.get("scope") == "stack":
+        raise PluginError("stack_changed")
     if parents:
         current = base
         for parent in parents:
             if current != parent["sha"]:
-                break
-            verified, current = project.revision(parent["iid"], current)
+                raise PluginError("stack_changed")
+            try:
+                verified, current = project.revision(parent["iid"], current)
+            except PluginError as error:
+                if str(error) == "revision_changed":
+                    raise PluginError("stack_changed")
+                raise
             if any(verified[k] != parent[k] for k in ("source_project_id", "source_branch", "target_branch")):
-                raise PluginError("revision_changed")
+                raise PluginError("stack_changed")
         else:
             target["full_base"] = current
     return target

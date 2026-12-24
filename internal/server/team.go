@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -415,6 +416,11 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
 		return
 	}
+	// Ingest rebuilds ignored support from the current scope. An exported
+	// Story may already contain that generated section.
+	guide.Support = slices.DeleteFunc(guide.Support, func(entry session.StorySupportEntry) bool {
+		return entry.Reason == story.ReasonIgnored
+	})
 	guide.BaseSHA = scope.BaseSHA
 	guide.HeadSHA = scope.HeadSHA
 	guide.ScopeFingerprint = request.ScopeFingerprint

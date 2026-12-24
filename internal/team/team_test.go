@@ -94,3 +94,19 @@ func TestDeltaFromLocalFinish(t *testing.T) {
 		t.Fatalf("wrong previous range: %+v", reopen.target)
 	}
 }
+
+func TestEqualStackAndLayerShareSingleLayerHistory(t *testing.T) {
+	base := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	head := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	target := Target{Base: base, Head: head, FullBase: base}
+	reopen := &testReopen{}
+	q := Queue{Sources: []Source{{Name: "example", Plugin: testSource{target}}}, Reopen: reopen}
+	for _, scope := range []string{"stack", "layer", "stack"} {
+		if _, err := q.Open(context.Background(), "example", "change", head, scope); err != nil {
+			t.Fatal(err)
+		}
+		if reopen.target.Stack || reopen.target.Track != "example:change" {
+			t.Fatal("equal stack replaced layer")
+		}
+	}
+}

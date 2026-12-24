@@ -1,6 +1,8 @@
 """Surface regular text documents immediately inside the selected directory."""
 from datetime import datetime, timezone
 import hashlib
+import json
+import tempfile
 import os
 from pathlib import Path
 import stat
@@ -36,14 +38,41 @@ def card(key, path):
 
 
 def listing(data, state, folder):
-    result = []
+    # Only reuse a digest for the list. Open always rereads and verifies the
+    # actual bytes, even on filesystems with coarse timestamps.
+    cache = state / "index.json"
+    try:
+        index = json.loads(cache.read_text(encoding="utf-8"))
+        if not isinstance(index, dict):
+            index = {}
+    except (OSError, ValueError):
+        index = {}
+    current, result = {}, []
     for key, path in entries(folder):
         try:
-            item = card(key, path)
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
+                continue
+            signature = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+            cached = index.get(key)
+            if isinstance(cached, dict) and cached.get("signature") == signature:
+                item = cached.get("card")
+            else:
+                item = card(key, path)
         except (OSError, UnicodeError):
             continue
         if item:
+            current[key] = {"signature": signature, "card": item}
             result.append(item)
+    if current != index:
+        try:
+            with tempfile.TemporaryDirectory(dir=state) as temp:
+                staged = Path(temp) / "index.json"
+                staged.write_text(json.dumps(current), encoding="utf-8")
+                staged.chmod(0o600)
+                staged.replace(cache)
+        except OSError:
+            pass  # The index is optional.
     return result
 
 

@@ -147,7 +147,12 @@ window.crit.team = (() => {
   }
 
   function renderDiscussions(parent, paths) {
-    const threads = paths ? discussions.filter(thread => paths.has(thread.path)) : discussions;
+    const threads = discussions.filter(thread => !thread.notice && (!paths || paths.has(thread.path)));
+    for (const warning of discussions.filter(thread => thread.notice)) {
+      const alert = make('p', 'crit-team-notice', warning.notice);
+      alert.setAttribute('role', 'status');
+      parent.prepend(alert);
+    }
     if (!threads.length) return;
     const container = make('section', 'crit-team-discussions');
     container.appendChild(make('h3', '', 'Source discussions · ' + threads.length));
@@ -180,22 +185,24 @@ window.crit.team = (() => {
     parent.appendChild(container);
   }
 
-  function guideProgress(parent, pages, state, show) {
+  function guideProgress(parent, pages, progress, show) {
     if (!pages.length || !document.body.classList.contains('crit-team-enabled')) return;
-    const remaining = pages.filter(page => state(page) !== 'done');
-    const done = pages.length - remaining.length;
+    const markable = pages.map(page => ({page, ...progress(page)})).filter(item => item.total > 0);
+    if (!markable.length) return;
+    const remaining = markable.filter(item => item.done < item.total);
+    const done = markable.length - remaining.length;
     const bar = make('div', 'crit-guide-progress');
     const meter = make('progress');
     meter.setAttribute('aria-label', 'Review progress');
-    meter.max = pages.length;
+    meter.max = markable.length;
     meter.value = done;
     if (remaining.length) {
-      const start = make('button', 'btn btn-primary', done || state(remaining[0]) === 'partial' ? 'Continue review' : 'Start review');
+      const start = make('button', 'btn btn-primary', done || remaining[0].done ? 'Continue review' : 'Start review');
       start.type = 'button';
-      start.addEventListener('click', () => show(remaining[0]));
+      start.addEventListener('click', () => show(remaining[0].page));
       bar.appendChild(start);
     }
-    bar.append(meter, make('span', '', done + ' of ' + pages.length + ' sections reviewed'));
+    bar.append(meter, make('span', '', done + ' of ' + markable.length + ' sections reviewed'));
     parent.appendChild(bar);
   }
 

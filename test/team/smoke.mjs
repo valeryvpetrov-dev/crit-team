@@ -187,6 +187,7 @@ try {
   await run(['stop', '--all']);
   await processes.find(({proc}) => proc === afterApproval).result;
 
+  await writeFile(join(config, 'crit-team', 'config.json'), JSON.stringify({ignore_patterns:['ignored.log']}));
   await git('init', '-q', '--initial-branch=main');
   await git('config', 'user.name', 'Example Author');
   await git('config', 'user.email', 'author@example.invalid');
@@ -194,11 +195,19 @@ try {
   await git('commit', '-qm', 'Add library hours');
   const base = await git('rev-parse', 'HEAD');
   await writeFile(join(project, 'plan.md'), '# Library opening hours\n\nThe library opens on Sunday.\n');
+  await writeFile(join(project,'ignored.log'), 'Local log');
+  await git('add', 'ignored.log');
   await git('commit', '-qam', 'Move opening to Sunday');
   const head = await git('rev-parse', 'HEAD');
   const url = await run(['team', 'open', '--repo', project, '--base', base, '--head', head]);
   const first = await waitCard(card => card.head === head);
   const before = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=';
+  const after = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 2;
+    return canvas.toDataURL('image/png');
+  });
+  assert.notEqual(before, after);
   const author = ['team','guide','--session',first.id];
   const draft = JSON.parse(await run([...author,'--export']));
   assert.ok(draft.context.diff.includes('Sunday'));
@@ -209,13 +218,20 @@ try {
   await assert.rejects(run(apply), /prologue/);
   story.prologue.diagram = 'flowchart LR\n  A[Check] --> B[Open]';
   story.chapters[0].comparison = {before: 'Saturday', after: 'Sunday'};
-  story.chapters[0].screenshots = {before, after: before, focus: [10, 10, 50, 50]};
+  story.chapters[0].screenshots = {before, after, focus: [10, 10, 50, 50]};
+  story.chapters.push({id:'visual', title:'Screens only', hunk_refs:[],
+    comparison:story.chapters[0].comparison, screenshots:story.chapters[0].screenshots});
   await writeFile(draftFile, JSON.stringify({revision:draft.revision,story}));
   await run(apply);
   await assert.rejects(run(apply), /Export a fresh draft/);
   const updated = JSON.parse(await run([...author,'--export']));
   assert.notEqual(updated.revision, draft.revision);
   assert.equal(updated.story.chapters[0].comparison.after, 'Sunday');
+  await writeFile(draftFile, JSON.stringify(updated));
+  await run(apply);
+  const repeated = JSON.parse(await run([...author,'--export']));
+  assert.equal(repeated.story.support.filter(group => group.reason === 'ignored').length, 1);
+  assert.equal(repeated.story.support[0].hunk_refs.length, 1);
   await page.goto(url);
   await page.getByRole('button', {name: /Documentation · plan.md/}).first().waitFor();
   await page.locator('.crit-story-prologue .crit-render svg').first().waitFor();
@@ -224,10 +240,25 @@ try {
   await page.getByText('Saturday', {exact: true}).first().waitFor();
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
-  await page.getByRole('button', {name:'Enlarge before screenshot'}).click();
-  await page.getByRole('button', {name:'Close image'}).waitFor();
-  await page.keyboard.press('Escape');
-  await page.locator('.crit-visual__dialog').waitFor({state:'detached'});
+  for (const [label, expected] of [['before',before], ['after',after]]) {
+    await page.getByRole('button', {name:'Enlarge ' + label + ' screenshot'}).click();
+    const enlarged = page.locator('.crit-visual__dialog img');
+    await enlarged.waitFor();
+    assert.equal(await enlarged.getAttribute('src'), expected);
+    await enlarged.evaluate(image => image.decode());
+    await page.keyboard.press('Escape');
+    await page.locator('.crit-visual__dialog').waitFor({state:'detached'});
+  }
+  await page.getByRole('button',{name:'Mark chapter viewed', exact:true}).click();
+  await page.locator('[data-story-target="overview"]').first().click();
+  await page.getByText('1 of 1 sections reviewed', {exact:true}).waitFor();
+  assert.equal(await page.locator('.crit-guide-progress button').count(), 0);
+  for (const id of ['visual', 'support']) {
+    await page.locator('.crit-story-toc [data-story-target="' + id + '"]').click();
+    await page.locator('#crit-story-view-' + id).waitFor();
+    await page.locator('[data-story-target="overview"]').first().click();
+  }
+  await page.keyboard.press('Shift+J');
   await page.getByRole('button', {name: 'Comment on after screenshot'}).click();
   await page.getByRole('textbox', {name: 'Screenshot comment'}).fill('Confirm the Sunday time.');
   const sent = page.waitForResponse(response => response.url().endsWith('/api/comments') && response.request().method() === 'POST');
@@ -302,6 +333,14 @@ try {
   await page.setViewportSize({width:1280,height:800});
   await assigned.getByRole('button', {name:'Open review'}).click();
   await waitSnapshot();
+  const layerID = await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id);
+  await page.goBack();
+  await assigned.waitFor();
+  // Some browser builds disable bfcache during automation. Exercise pageshow too.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
+  await assigned.getByRole('button', {name:'View full stack'}).click();
+  await waitSnapshot();
+  assert.equal(await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id), layerID);
   const managed = await page.evaluate(async () => {
     const response = await fetch('/api/team/card');
     if (!response.ok) throw Error(await response.text());
@@ -409,7 +448,8 @@ try {
   await waitSnapshot();
   assert.notEqual(new URL(page.url()).origin, authenticatedOrigin);
   assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).ok), true);
-  await writeFile(sourceCard, JSON.stringify({repository:project, base, head:next}));
+  await writeFile(sourceCard, JSON.stringify({repository:project, base, head:next,
+    discussions:[{notice:'GitHub comments could not be loaded. Check the original PR before approving.'}]}));
   await page.goto(inboxURL);
   await page.getByText('Discussed', {exact:true}).first().waitFor();
   await page.getByRole('button', {name:'Copy result command'}).first().waitFor();
@@ -418,6 +458,7 @@ try {
   const automatic = await page.evaluate(async () => (await fetch('/api/team/card')).json());
   assert.equal(automatic.base, head);
   assert.equal(automatic.head, next);
+  await page.getByText(/Check the original PR before approving/).first().waitFor();
   await run(['plugins', 'disable', 'file-guide']);
   const demo = await run(['demo']);
   await page.goto(demo);

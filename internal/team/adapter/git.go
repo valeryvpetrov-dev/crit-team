@@ -121,7 +121,11 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 	if err != nil || (format != "sha1" && format != "sha256") {
 		return "", "", errors.New("unsupported Git object format")
 	}
-	track := sha256.Sum256([]byte(objects + "\x00" + target.Track))
+	identity := target.Track
+	if target.Stack {
+		identity += "\x00stack"
+	}
+	track := sha256.Sum256([]byte(objects + "\x00" + identity))
 	if target.PreviousTrack != "" && target.PreviousTrack != hex.EncodeToString(track[:]) {
 		return "", "", errors.New("the local repository changed since the last review. Open the full review")
 	}

@@ -11761,7 +11761,7 @@
       prologueEl.appendChild(dia);
     }
     view.appendChild(prologueEl);
-    window.crit.team?.guideProgress(view, storyState.pages, storyStatusClass, page => showStory(storyPageId(page)));
+    window.crit.team?.guideProgress(view, storyState.pages, storyPageProgress, page => showStory(storyPageId(page)));
 
     const divider = document.createElement('div');
     divider.className = 'crit-story-divider';

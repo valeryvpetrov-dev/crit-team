@@ -3,7 +3,6 @@
 from pathlib import Path
 import json
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
@@ -77,8 +76,25 @@ def npm_packages():
 def main():
     if command("git", "status", "--porcelain", "--untracked-files=normal"):
         raise SystemExit("Package from a clean Git checkout")
-    binary = Path(sys.argv[1]).resolve()
-    destination = binary.with_name("crit-team-" + command("go", "env", "GOOS", "GOARCH").replace("\n", "-") + ".zip")
+    # Compile a pinned Git export. A clean status alone does not exclude
+    # ignored sources, build hooks or assets matched by go:embed.
+    tree = command("git", "rev-parse", "HEAD^{tree}")
+    destination = ROOT / "dist"
+    destination.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="crit-team-source-", dir=destination) as folder:
+        source = Path(folder)
+        snapshot = source / "source.tar"
+        subprocess.run(["git", "archive", "--format=tar", "-o", snapshot, tree], cwd=ROOT, check=True)
+        subprocess.run(["tar", "-xf", snapshot], cwd=source, check=True)
+        snapshot.unlink()
+        subprocess.run(["make", "team"], cwd=source, check=True)
+        binary = source / "dist" / "crit-team"
+        package(binary, tree, destination)
+        binary.replace(destination / "crit-team")
+
+
+def package(binary, tree, output):
+    destination = output / ("crit-team-" + command("go", "env", "GOOS", "GOARCH").replace("\n", "-") + ".zip")
     modules = command("go", "list", "-deps", "-f",
                       "{{with .Module}}{{if not .Main}}{{.Path}}@{{.Version}}\t{{.Dir}}{{end}}{{end}}",
                       "./cmd/crit")
@@ -91,7 +107,6 @@ def main():
         with zipfile.ZipFile(temporary, "w") as archive:
             add_file(archive, binary.name, binary, executable=True)
             # Read docs and plugins from one committed tree.
-            tree = command("git", "rev-parse", "HEAD^{tree}")
             entries = command("git", "ls-tree", "-rz", tree, "--", "plugins", "README.md", "LICENSE", "install.sh",
                               "ASSETS-PROVENANCE.txt", "docs/team-plugins.md", "examples/team-plugin/notify.py",
                               "docs/frontend-js.md", "docs/images/team-guide.png", "docs/team-guide.md")

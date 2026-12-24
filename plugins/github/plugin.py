@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 
@@ -38,7 +39,10 @@ class Project:
             raise PluginError("check_gh")
 
     def pages(self, path, query=""):
+        started = time.monotonic()
         for page in range(1, 21):
+            if time.monotonic() - started > 8:
+                raise PluginError("too_many_results")
             rows = self.get(f"{self.endpoint}/{path}?{query}per_page=100&page={page}")
             yield from rows
             if len(rows) < 100:
@@ -93,8 +97,12 @@ def open_review(data, state, *args):
     ancestor = project.git("merge-base", base, head, error="fetch_commits")
     if not SHA.fullmatch(ancestor):
         raise PluginError("fetch_commits")
+    try:
+        discussions = project.discussions(number, head)
+    except (PluginError, KeyError, TypeError, ValueError, AttributeError):
+        discussions = [{"notice": "GitHub comments could not be loaded. Check the original PR before approving."}]
     return {"repository": project.repo, "base": ancestor, "head": head, "project": project.label,
-            "title": f"#{number} {row['title']}", "discussions": project.discussions(number, head)}
+            "title": f"#{number} {row['title']}", "discussions": discussions}
 
 
 OPERATIONS = {"reviews.list": listing, "reviews.open": open_review}
