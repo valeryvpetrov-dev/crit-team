@@ -57,7 +57,7 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		head = meta.Head
 	}
 	card := team.Card{
-		Plugin: meta.Plugin, SourceID: meta.SourceID,
+		Plugin: meta.Plugin, SourceID: meta.SourceID, Own: meta.Own,
 		ID: info.SessionKey, Title: title, Kind: kind, Project: project,
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",

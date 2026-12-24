@@ -12,15 +12,27 @@ import (
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	webassets "github.com/tomasz-tomczyk/crit/web"
 )
 
-//go:embed index.html inbox.css inbox.js
+//go:embed index.html inbox.css inbox.js theme.js
 var assets embed.FS
 
 func Handler(queue team.Queue, port, refresh int, notifications bool, accessToken string) http.Handler {
 	origin := "http://127.0.0.1:" + strconv.Itoa(port)
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
+	// Expose only Crit's shared design assets, not the review application.
+	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-theme-palette.js", "favicon.svg"} {
+		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
+			http.ServeFileFS(w, r, webassets.FS, name)
+		})
+	}
+	mux.HandleFunc("GET /pierre/palettes.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Content-Encoding", "gzip")
+		http.ServeFileFS(w, r, webassets.FS, "pierre/palettes.js.gz")
+	})
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		data := queue.Listing(r.Context())
 		writeJSON(w, map[string]any{

@@ -88,7 +88,7 @@ def listing(data, state, *args):
     project = Project(state, *args)
     return [{"id": f"{project.project}-{row['number']}", "kind": "Watched PR" if project.watch else "Pull request",
              "title": f"#{row['number']} {row['title']}", "project": project.label,
-             "head": row["head"]["sha"], "started_at": row["updated_at"]}
+             "head": row["head"]["sha"], "own": row["user"]["id"] == project.uid, "started_at": row["updated_at"]}
             for row in project.reviews()
             if project.selected(row) and SHA.fullmatch(row["head"]["sha"])]
 
@@ -113,7 +113,7 @@ def open_review(data, state, *args):
         discussions = project.discussions(number, head)
     except (PluginError, KeyError, TypeError, ValueError, AttributeError):
         discussions = [{"notice": "GitHub comments could not be loaded. Check the original PR before approving."}]
-    return {"repository": project.repo, "base": ancestor, "head": head, "project": project.label,
+    return {"own": row["user"]["id"] == project.uid, "repository": project.repo, "base": ancestor, "head": head, "project": project.label,
             "title": f"#{number} {row['title']}", "discussions": discussions}
 
 

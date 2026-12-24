@@ -142,7 +142,7 @@ try {
   inboxURL = inboxLocation.href;
   assert.equal((await fetch(inboxURL + 'api/reviews')).status, 401);
   browser = await chromium.launch({executablePath: process.env.CRIT_TEAM_BROWSER || undefined});
-  const context = await browser.newContext();
+  const context = await browser.newContext({locale: 'en-US'});
   const page = await context.newPage();
   const errors = [];
   const waitSnapshot = () => page.waitForURL(url =>
@@ -154,6 +154,23 @@ try {
       ? route.continue() : route.abort();
   });
   await page.goto(inboxLink);
+  await page.waitForFunction(() => document.documentElement.dataset.critPalette);
+  assert.equal(await page.locator('.header-logo').count(), 1);
+  assert.equal((await fetch(inboxURL + 'app.js')).status, 404);
+  assert.equal((await fetch(inboxURL + 'crit-team.js')).status, 404);
+  const theme = async (value, mode) => {
+    await page.evaluate(settings => {
+      document.cookie = 'crit-settings=' + encodeURIComponent(JSON.stringify(settings)) + ';path=/';
+      window.dispatchEvent(new Event('focus'));
+    }, value);
+    assert.equal(await page.locator('html').getAttribute('data-crit-mode'), mode);
+  };
+  await theme({theme:'dark', width:'compact'}, 'dark');
+  assert.equal(await page.locator('html').getAttribute('data-width'), 'compact');
+  const dark = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await theme({theme:'light'}, 'light');
+  assert.notEqual(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), dark);
+  await page.evaluate(() => { document.cookie = 'crit-settings=;max-age=0;path=/'; });
   await page.getByText('crit-team review --no-open plan.md', {exact: true}).waitFor();
   await page.getByText('Connect plugins', {exact: true}).click();
   await page.getByText('--watch 17', {exact: true}).waitFor();
@@ -164,13 +181,18 @@ try {
   await waitOutput(document.stderr, /Started crit daemon/);
   const doc = await waitCard(card => card.title === 'plan.md');
   await page.reload();
-  await page.getByRole('link', {name: 'Open review'}).waitFor();
+  await page.getByRole('link', {name: 'plan.md', exact:true}).waitFor();
+  await page.locator('#mine .pin').click();
+  await page.reload();
+  await page.locator('#mine .rank[data-level="0"]').waitFor();
+  await page.locator('#mine .pin').click();
+  await page.locator('#mine .rank[data-level="5"]').waitFor();
   await page.keyboard.press('j');
-  assert.equal(await page.locator(':focus').innerText(), 'Open review');
+  assert.equal(await page.locator(':focus').innerText(), 'plan.md');
   const secondTab = await context.newPage();
   await secondTab.goto(doc.url);
   await secondTab.locator('#teamInboxLink').click();
-  await secondTab.getByRole('link', {name: 'Open review'}).waitFor();
+  await secondTab.getByRole('link', {name: 'plan.md', exact:true}).waitFor();
   await secondTab.close();
   const docReceipt = await finish(page, doc.url, doc);
   assert.equal(docReceipt.result.approved, true);
@@ -325,6 +347,9 @@ try {
   await page.goto(inboxURL);
   const assigned = page.locator('li').filter({hasText:'Library schedule review'});
   await assigned.waitFor();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator(':focus').innerText(), 'Library schedule review');
+  await page.getByRole('button', {name:'Search and filter'}).click();
   await page.getByRole('button', {name:/^Incoming/}).click();
   await page.keyboard.press('/');
   const search = page.getByRole('searchbox');
@@ -336,7 +361,7 @@ try {
   await page.setViewportSize({width:375,height:720});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.setViewportSize({width:1280,height:800});
-  await assigned.getByRole('button', {name:'Open review'}).click();
+  await assigned.getByRole('button', {name:'Library schedule review', exact:true}).click();
   await waitSnapshot();
   const layerID = await page.evaluate(async () => (await (await fetch('/api/team/card')).json()).id);
   await page.goBack();
@@ -421,7 +446,7 @@ try {
   await writeFile(reviewManifest, JSON.stringify(legacyReview));
   // Open the old review once without an agent, then restart again to continue.
   await page.goto(inboxURL);
-  await assigned.getByRole('button', {name:'Open review'}).click();
+  await assigned.getByRole('button', {name:'Library schedule review', exact:true}).click();
   await waitSnapshot();
   const legacyCard = await waitCard(card => card.id === managed.id && card.url && card.state === 'finished');
   assert.equal(legacyCard.generation, managed.generation);
@@ -463,7 +488,7 @@ try {
   await assert.rejects(run(nextCommand), /Error preparing review access/);
   await page.goto(inboxURL);
   await assigned.getByRole('button', {name:'View full stack'}).waitFor();
-  await assigned.getByRole('button', {name:'Open review'}).click();
+  await assigned.getByRole('button', {name:'Library schedule review', exact:true}).click();
   await waitSnapshot();
   const recoveredCard = await page.evaluate(async () => {
     const response = await fetch('/api/team/card');
@@ -480,13 +505,14 @@ try {
   const authenticatedOrigin = new URL(page.url()).origin;
   await writeFile(keyFile, 'truncated');
   await page.goto(inboxURL);
-  await assigned.getByRole('button', {name:'Open review'}).click();
+  await assigned.getByRole('button', {name:'Library schedule review', exact:true}).click();
   await waitSnapshot();
   assert.notEqual(new URL(page.url()).origin, authenticatedOrigin);
   assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).ok), true);
   await writeFile(sourceCard, JSON.stringify({repository:project, base, head:next,
     discussions:[{notice:'GitHub comments could not be loaded. Check the original PR before approving.'}]}));
   await page.goto(inboxURL);
+  await page.locator('#history summary').click();
   await page.getByText('Discussed', {exact:true}).first().waitFor();
   await page.getByRole('button', {name:'Copy result command'}).first().waitFor();
   await assigned.getByRole('button', {name:'View changes since review'}).click();
@@ -546,15 +572,17 @@ try {
   await run(['plugins', 'enable', 'gitlab', 'gitlab.example.org', '42', project, '--watch', '17']);
   const watchInbox = start(['inbox', '--port', '0']);
   await page.goto(await waitOutput(watchInbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/));
-  const watched = page.locator('li').filter({hasText: '!17 Weekend lending'});
+  const watched = page.locator('#mine li').filter({hasText: '!17 Weekend lending'});
   await watched.waitFor();
+  await page.getByRole('button', {name:'Search and filter'}).click();
   await page.getByRole('button', {name:/^Incoming/}).click();
   await watched.waitFor();
   assert.equal(await page.locator('li').filter({hasText:'Watched MR'}).count(), 1);
   assert.equal(await watched.getByRole('button', {name:'View full stack'}).count(), 0);
-  await watched.getByRole('button', {name:'Open review'}).click();
+  await watched.getByRole('button', {name:'!17 Weekend lending', exact:true}).click();
   await waitSnapshot();
   const watchedCard = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  assert.equal(watchedCard.own, true);
   assert.equal(watchedCard.head, next);
   assert.equal(watchedCard.base, base);
   assert.deepEqual(errors, []);

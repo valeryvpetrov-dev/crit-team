@@ -119,7 +119,7 @@ def listing(data, state, *args):
     rows = project.reviews()
     return [{"id": f"{project.prefix}-{row['iid']}", "kind": "Watched MR" if project.watch else "Merge request",
              "title": f"!{row['iid']} {row['title']}", "project": project.label,
-             "head": row["sha"], "started_at": row["updated_at"],
+             "head": row["sha"], "own": row["author"]["id"] == project.uid, "started_at": row["updated_at"],
              "has_stack": bool(project.stack(row, rows))} for row in rows]
 
 
@@ -133,7 +133,7 @@ def open_review(data, state, *args):
         discussions = project.discussions(row)
     except (PluginError, KeyError, TypeError, ValueError, AttributeError):
         discussions = [{"notice": "GitLab discussions could not be loaded. Check the original MR before approving."}]
-    target = {"repository": project.repo, "base": base, "head": data["head"],
+    target = {"own": row["author"]["id"] == project.uid, "repository": project.repo, "base": base, "head": data["head"],
               "project": project.label, "title": row["title"], "discussions": discussions}
     if data.get("scope") in ("layer", "delta"):
         return target

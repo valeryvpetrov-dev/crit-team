@@ -66,6 +66,8 @@ The host starts one process per request. It sends a UTF-8 JSON object to stdin a
 | `story.build` | Title, base, head, scope fingerprint, hunk references and prepared diff text | [Story JSON](frontend-js.md) with a prologue, chapters and hunk references. Chapters may add `comparison` with `before` and `after`, and `screenshots` with two PNG or JPEG data URLs and an optional percentage rectangle `focus`. |
 | `events.notify` | `kind`, `card` and optional `verdict` | Empty object |
 
+To place a card in **My changes**, send `"own": true` in both `reviews.list` and `reviews.open`. This optional flag only changes the Inbox column. Local reviews default to **My changes**, plugin sources to **Others’ changes**. Keep checking access and revision on open.
+
 Set `include_scope` to true on a source command to receive the requested scope. The default keeps the original two-field request. A stack request must return `full_base` or the host will decline to open it. Use full Git commit IDs. A document source can offer UTF-8 Markdown or text. The runner reads a private snapshot and checks the chosen revision before opening it. `review.ready` marks an available session. `review.finished` follows a saved Finish and includes `approved`, `changes_requested` or `discussed` in `verdict`. Use the session ID, generation and round together to identify that decision.
 
 For an error, return `{"version":1,"id":"example","error":{"code":"revision_changed","message":"Refresh the list."}}`. Inbox displays the error code. It displays the original diff if a guide cannot be generated. Notification delivery is best effort. Use `crit-team team result` when you need the saved decision.

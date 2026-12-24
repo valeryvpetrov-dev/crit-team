@@ -32,7 +32,7 @@ def card(key, path):
     if len(raw) > LIMIT:
         return None
     raw.decode("utf-8")
-    return {"id": key, "title": path.name, "kind": "Document", "project": path.parent.name,
+    return {"id": key, "title": path.name, "kind": "Document", "own": True, "project": path.parent.name,
             "head": hashlib.sha256(raw).hexdigest(),
             "started_at": datetime.fromtimestamp(info.st_mtime, timezone.utc).isoformat()}
 
@@ -84,7 +84,7 @@ def open_review(data, state, folder):
         if key == data["id"]:
             item = card(key, path)
             if item and item["head"] == data["head"]:
-                return {"document": str(path), "head": item["head"], "title": item["title"], "project": item["project"]}
+                return {"own": True, "document": str(path), "head": item["head"], "title": item["title"], "project": item["project"]}
     raise PluginError("revision_changed")
 
 

@@ -58,6 +58,7 @@ type Plugin interface {
 }
 
 type Card struct {
+	Own     bool   `json:"own,omitempty"`
 	Verdict string `json:"verdict,omitempty"`
 	// Receipt metadata stays local, including when a card is sent to a notifier.
 	Track      string    `json:"-"`
@@ -82,6 +83,7 @@ type Card struct {
 }
 
 type Target struct {
+	Own           bool         `json:"own,omitempty"`
 	PreviousTrack string       `json:"-"`
 	Stack         bool         `json:"-"`
 	Repository    string       `json:"repository"`

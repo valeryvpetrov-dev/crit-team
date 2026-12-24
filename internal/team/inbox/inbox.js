@@ -19,22 +19,45 @@ const rejectedStacks = new Set();
 let reviews = [];
 let filter = 'all';
 const search = $('search');
-const groups = [['all', 'All'], ['open', 'Open'], ['assigned', 'Incoming'], ['finished', 'Finished']];
+const russian = navigator.language.split('-')[0] === 'ru';
+const t = (en, ru) => russian ? ru : en;
+if (russian) {
+  document.documentElement.lang = 'ru';
+  for (const node of document.querySelectorAll('[data-ru]')) node.textContent = node.dataset.ru;
+  search.placeholder = 'Поиск по названию, проекту или SHA';
+  search.setAttribute('aria-label', 'Поиск ревью');
+  $('filters').setAttribute('aria-label', 'Статус ревью');
+}
+for (const [id, label] of [['refresh', 'Обновить'], ['toggleSearch', 'Поиск и фильтры'], ['notifications', 'Включить уведомления']]) {
+  const button = $(id);
+  if (russian) button.setAttribute('aria-label', label);
+  button.title = button.getAttribute('aria-label');
+}
+function connection(state, text) {
+  $('live').className = 'viewed-count ' + state;
+  $('live').textContent = text;
+  $('live').title = text;
+}
+connection('pending', t('Connecting', 'Подключение'));
+const groups = [
+  ['all', t('All', 'Все')], ['open', t('Open', 'Открытые')],
+  ['assigned', t('Incoming', 'Входящие')], ['finished', t('Finished', 'Завершённые')],
+];
 const hints = {
-  check_gh: 'Check gh auth status and your repository access.',
-  check_glab: 'Check glab auth status and your repository access.',
-  project_mismatch: 'Check the configured project and the clone’s origin URL.',
-  revision_changed: 'The review changed. Refresh Inbox before opening it.',
-  stack_changed: 'The branch no longer includes the current parent revision. Open the single review or use Refresh to retry after the stack updates.',
-  fetch_commits: 'Fetch the base and head into the configured clone, then retry.',
-  folder_changed: 'Check the directory configured for documents.',
-  too_many_results: 'This source has more results than the plugin can load.',
+  check_gh: t('Check gh auth status and your repository access.', 'Проверь gh auth status и доступ к репозиторию.'),
+  check_glab: t('Check glab auth status and your repository access.', 'Проверь glab auth status и доступ к репозиторию.'),
+  project_mismatch: t('Check the configured project and the clone’s origin URL.', 'Проверь проект и адрес origin в локальной копии.'),
+  revision_changed: t('The review changed. Refresh Inbox before opening it.', 'Версия изменилась. Обнови Inbox перед открытием.'),
+  stack_changed: t('The branch no longer includes the current parent revision. Open the single review or use Refresh to retry after the stack updates.', 'Родительская ветка изменилась. Открой один MR или обнови Inbox, когда цепочка будет готова.'),
+  fetch_commits: t('Fetch the base and head into the configured clone, then retry.', 'Загрузи оба коммита в локальную копию и попробуй снова.'),
+  folder_changed: t('Check the directory configured for documents.', 'Проверь папку с документами.'),
+  too_many_results: t('This source has more results than the plugin can load.', 'В источнике слишком много результатов для загрузки.'),
 };
 function explain(message) {
   return message.replace(/plugin returned ([a-z_]+)/g, (original, code) => Object.hasOwn(hints, code) ? hints[code] : original);
 }
 for (const [value, title] of groups) {
-  const tab = element('button', title);
+  const tab = element('button', title, 'btn btn-sm');
   tab.type = 'button';
   tab.dataset.state = value;
   tab.addEventListener('click', () => { filter = value; render(); });
@@ -83,7 +106,7 @@ async function open(card, scope, trigger) {
   if (opening) return;
   opening = true;
   trigger.disabled = true;
-  openStatus.textContent = 'Opening review…';
+  openStatus.textContent = t('Opening review…', 'Открываю ревью…');
   try {
     const response = await fetch('/api/open', {
       method: 'POST',
@@ -95,7 +118,7 @@ async function open(card, scope, trigger) {
     if (!url) throw new Error('Review returned an invalid URL.');
     location.assign(url);
   } catch (error) {
-    openStatus.textContent = explain(error.message || 'Could not open the review.');
+    openStatus.textContent = explain(error.message || t('Could not open the review.', 'Не удалось открыть ревью.'));
     opening = false;
     trigger.disabled = false;
     if (scope === 'stack' && error.message === 'plugin returned stack_changed') {
@@ -105,50 +128,159 @@ async function open(card, scope, trigger) {
   }
 }
 
-function renderCard(card) {
-  const row = element('li');
-  const label = element('div', '', 'entry');
-  row.dataset.state = card.state;
-  const verdict = {approved: 'Approved', changes_requested: 'Changes requested', discussed: 'Discussed'};
-  if (card.state === 'finished' && Object.hasOwn(verdict, card.verdict)) {
-    label.appendChild(element('span', verdict[card.verdict], 'badge ' + card.verdict));
-  }
-  label.appendChild(element('strong', card.title));
-  const parts = [card.project, card.kind, card.head?.slice(0, 8), card.round ? 'Round ' + card.round : ''];
-  if (card.priority) parts.push(['', 'Low', 'Medium', 'High'][card.priority]);
-  if (card.started_at && !card.started_at.startsWith('0001-')) {
-    parts.push(new Date(card.started_at).toLocaleString());
-  }
-  label.appendChild(element('p', parts.filter(Boolean).join(' · '), 'meta'));
-  row.appendChild(label);
+const pinStore = 'crit-team-inbox-pins';
+const pins = new Set();
+try {
+  const values = JSON.parse(localStorage.getItem(pinStore));
+  if (Array.isArray(values)) for (const id of values.slice(-256)) if (typeof id === 'string') pins.add(id);
+} catch { /* A damaged preference should not hide reviews. */ }
 
-  const actions = element('div', '', 'actions');
+function pinKey(card) {
+  return JSON.stringify([card.plugin || '', card.source_id || card.id]);
+}
+
+function pinButton(card) {
+  const id = pinKey(card);
+  const label = pins.has(id) ? t('Unpin', 'Открепить') : t('Pin to top', 'Закрепить наверху');
+  const pin = button('', cardKey(card) + ':pin', () => {
+    if (!pins.delete(id)) pins.add(id);
+    if (pins.size > 256) pins.delete(pins.values().next().value);
+    try { localStorage.setItem(pinStore, JSON.stringify([...pins])); } catch { /* Keep in memory. */ }
+    render();
+  });
+  pin.className = 'pin ft-toggle';
+  pin.title = label;
+  pin.setAttribute('aria-label', label + ' · ' + card.title);
+  pin.setAttribute('aria-pressed', String(pins.has(id)));
+  pin.append($('pinIcon').content.cloneNode(true));
+  return pin;
+}
+
+function timing(card) {
+  const time = element('time', '', 'timing crit-story-toc__meta');
+  const start = Date.parse(card.started_at);
+  if (!Number.isFinite(start) || card.started_at.startsWith('0001-')) return time;
+  time.dateTime = card.started_at;
+  time.title = new Date(start).toLocaleString();
+  const minutes = Math.max(0, Math.floor((Date.now() - start) / 60000));
+  const elapsed = minutes < 60 ? minutes + t(' min', ' мин') :
+    minutes < 1440 ? Math.floor(minutes / 60) + t(' h', ' ч') : Math.floor(minutes / 1440) + t(' d', ' дн.');
+  time.textContent = (card.state === 'open' ? t('Open ', 'Открыто ') : t('Waiting ', 'Ждёт ')) + elapsed;
+  return time;
+}
+
+const localKinds = new Map([
+  ['Document', 'Документ'], ['Merge request', 'Merge request'], ['Watched PR', 'Выбранный PR'],
+  ['Watched MR', 'Выбранный MR'], ['files', 'Файлы'], ['git', 'Git'],
+]);
+
+function renderCard(card) {
+  const row = element('li', '', 'card crit-story-toc__item');
+  const text = element('div', '', 'text crit-story-toc__main');
+  const title = element('div', '', 'title crit-story-toc__title');
+  const info = element('div', '', 'info');
   const key = cardKey(card);
-  const localURL = safeLocal(card.url);
-  if (localURL) {
-    const link = element('a', 'Open review', 'button');
-    link.href = localURL;
-    link.dataset.key = key;
-    actions.appendChild(link);
-  } else if (card.state === 'assigned' && card.plugin) {
-    actions.appendChild(button('Open review', key, e => open(card, 'layer', e.currentTarget)));
-    if (card.has_delta) actions.appendChild(button('View changes since review', key + ':delta', e => open(card, 'delta', e.currentTarget)));
-    if (card.has_stack && !rejectedStacks.has(key)) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
+  row.dataset.state = card.state;
+  const finished = card.state === 'finished';
+  const project = card.project || card.plugin || t('Local', 'Локально');
+  const tag = element('span', project, 'project');
+  // Give a project the same palette colour across filters and refreshes.
+  let color = 0;
+  for (const c of project) color = (color * 31 + c.codePointAt(0)) % 5;
+  tag.dataset.color = String(color);
+  if (finished) {
+    info.append(tag);
+    const verdicts = {
+      approved: t('Approved', 'Одобрено'), changes_requested: t('Changes requested', 'Есть замечания'),
+      discussed: t('Discussed', 'Обсудили'),
+    };
+    if (Object.hasOwn(verdicts, card.verdict)) info.append(element('span', verdicts[card.verdict], card.verdict));
+    if (card.started_at && !card.started_at.startsWith('0001-')) info.append(element('span', new Date(card.started_at).toLocaleString()));
+  } else {
+    row.append(tag, timing(card), pinButton(card));
   }
-  if (card.state === 'finished' && /^[a-f0-9]{12}$/.test(card.id) &&
+  const localURL = safeLocal(card.url);
+  let primary;
+  if (localURL) {
+    primary = element('a', card.title);
+    primary.href = localURL;
+    primary.dataset.key = key;
+  } else if (card.state === 'assigned' && card.plugin) {
+    primary = button(card.title, key, e => open(card, 'layer', e.currentTarget));
+  }
+  if (primary) {
+    primary.className = 'primary';
+    primary.title = t('Open review', 'Открыть ревью') + ' · ' + project;
+    title.append(primary);
+  } else {
+    title.textContent = card.title;
+  }
+  const kind = russian ? localKinds.get(card.kind) || card.kind : card.kind;
+  for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + card.round : '']) {
+    if (label) info.append(element('span', label));
+  }
+  if (card.state === 'assigned' && card.plugin) {
+    if (card.has_delta) info.append(button(t('View changes since review', 'С прошлого ревью'), key + ':delta', e => open(card, 'delta', e.currentTarget)));
+    if (card.has_stack && !rejectedStacks.has(key)) info.append(button(t('View full stack', 'Вся цепочка'), key + ':stack', e => open(card, 'stack', e.currentTarget)));
+  }
+  text.append(title, info);
+  row.append(text);
+  if (finished && /^[a-f0-9]{12}$/.test(card.id) &&
       /^[0-9TZ.:+-]+$/.test(card.generation) && Number.isSafeInteger(card.round) && card.round > 0) {
     const command = 'crit-team team result --session ' + card.id + ' --generation ' + card.generation + ' --round ' + card.round;
-    actions.appendChild(button('Copy result command', key + ':copy', async () => {
+    const copy = button(t('Copy result command', 'Скопировать команду'), key + ':copy', async () => {
       try {
         await navigator.clipboard.writeText(command);
-        status.textContent = 'Copied. Run the command in your terminal to read the saved review.';
+        status.textContent = t('Copied. Run the command in your terminal to read the saved review.', 'Команда скопирована. Выполни её в терминале, чтобы прочитать результат.');
       } catch {
         status.textContent = command;
       }
-    }));
+    });
+    copy.className = 'btn btn-sm';
+    row.append(copy);
   }
-  if (actions.childElementCount) row.appendChild(actions);
   return row;
+}
+
+const levels = [
+  t('Pinned', 'Закреплённые'), t('High priority', 'В первую очередь'), t('Follow-up reviews', 'Повторные ревью'),
+  t('Medium priority', 'Средний приоритет'), t('Incoming reviews', 'Входящие ревью'), t('Other reviews', 'Остальные'),
+];
+
+function levelFor(card) {
+  if (pins.has(pinKey(card))) return 0;
+  if (card.priority === 3) return 1;
+  if (card.priority === 1) return 5;
+  if (card.has_delta || card.round > 1) return 2;
+  if (card.priority === 2) return 3;
+  return card.plugin && !card.own ? 4 : 5;
+}
+
+function column(id, label, cards) {
+  const section = element('section', '', 'queue-column');
+  section.id = id;
+  section.setAttribute('aria-labelledby', id + '-heading');
+  const heading = element('h2', label, 'line');
+  heading.id = id + '-heading';
+  heading.append(element('span', String(cards.length), 'comments-panel-count-badge'));
+  section.append(heading);
+  if (!cards.length) section.append(element('p', t('No active reviews', 'Нет активных ревью')));
+  const buckets = levels.map(() => []);
+  for (const card of cards) buckets[levelFor(card)].push(card);
+  buckets.forEach((items, level) => {
+    if (!items.length) return;
+    const group = element('section', '', 'group');
+    const divider = element('h3', '', 'crit-story-divider');
+    const rank = element('span', level ? 'P' + level : '', 'rank crit-story-toc__index');
+    rank.dataset.level = level;
+    if (!level) rank.append($('pinIcon').content.cloneNode(true));
+    divider.append(rank, levels[level], element('span', String(items.length), 'total'));
+    const list = element('ul', '', 'crit-story-toc');
+    list.append(...items.map(renderCard));
+    group.append(divider, list);
+    section.append(group);
+  });
+  return section;
 }
 
 function render() {
@@ -160,21 +292,40 @@ function render() {
   groups.forEach(([state, title], index) => {
     const tab = $('filters').children[index];
     const count = matches.filter(card => state === 'all' || card.state === state).length;
-    tab.replaceChildren(document.createTextNode(title), element('span', String(count)));
+    tab.replaceChildren(title, element('span', String(count), 'comments-panel-count-badge'));
     tab.setAttribute('aria-pressed', String(filter === state));
   });
   const cards = matches.filter(card => filter === 'all' || card.state === filter);
+  const active = cards.filter(card => card.state !== 'finished');
+  const finished = cards.filter(card => card.state === 'finished');
   const focused = queue.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  const expanded = $('history')?.open ?? false;
   queue.replaceChildren();
-  for (const [title, state] of [['Open', 'open'], ['Incoming', 'assigned'], ['Finished', 'finished']]) {
-    const group = cards.filter(card => card.state === state);
-    if (!group.length) continue;
-    const list = element('ul');
-    for (const card of group) list.appendChild(renderCard(card));
-    queue.append(element('h2', title), list);
-  }
+  $('count').textContent = active.length;
+  $('empty').hidden = cards.length > 0;
   if (!cards.length) {
-    queue.append(element('p', reviews.length ? 'No matching reviews. Try a different filter or search.' : 'Your Inbox is empty.', 'empty'));
+    $('empty').querySelector('h2').textContent = reviews.length ?
+      t('No matching reviews. Try a different filter or search.', 'Ничего не найдено. Измени поиск или фильтр.') :
+      t('Your Inbox is empty.', 'Нет активных ревью');
+  }
+  if (active.length) {
+    const rows = element('div');
+    rows.id = 'rows';
+    const own = card => !card.plugin || card.own;
+    rows.append(column('mine', t('My changes', 'Мои изменения'), active.filter(own)),
+      column('others', t('Others’ changes', 'Чужие изменения'), active.filter(card => !own(card))));
+    queue.append(rows);
+  }
+  if (finished.length) {
+    const history = element('details');
+    history.id = 'history';
+    history.open = expanded || !active.length || !!search.value.trim();
+    const summary = element('summary', t('Finished', 'Завершённые') + ' · ' + finished.length);
+    summary.dataset.key = 'history';
+    const list = element('ul', '', 'crit-story-toc');
+    list.append(...finished.map(renderCard));
+    history.append(summary, list);
+    queue.append(history);
   }
   if (focused) queue.querySelector('[data-key="' + CSS.escape(focused) + '"]')?.focus({preventScroll: true});
 }
@@ -199,7 +350,7 @@ function signal(cards, enabled) {
   if (newCards.length && enabled) {
     ping();
     if ('Notification' in window && Notification.permission === 'granted') {
-      new Notification(newCards.length === 1 ? newCards[0].title : 'New reviews in Crit Team');
+      new Notification(newCards.length === 1 ? newCards[0].title : t('New reviews in Crit Team', 'Новые ревью в Crit Team'));
     }
   }
 }
@@ -216,10 +367,11 @@ async function reload(manual = false) {
     const response = await fetch('/api/reviews', {headers: {Authorization: sentAuthorization}});
     if (response.status === 401) {
       if (sentAuthorization === authorization()) localStorage.removeItem('crit-team-inbox-key');
-      throw new Error('Open the private Inbox URL printed in your terminal.');
+      throw new Error(t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.'));
     }
-    if (!response.ok) throw new Error('Could not load reviews.');
+    if (!response.ok) throw new Error(t('Could not load reviews.', 'Не удалось загрузить список ревью.'));
     const data = await response.json();
+    connection('', t('Auto-refresh', 'Автообновление'));
     interval = data.refresh * 1000;
     status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
@@ -232,7 +384,8 @@ async function reload(manual = false) {
     if (!opening) render();
     signal(data.reviews, data.notifications);
   } catch (error) {
-    status.textContent = error.message || 'Could not load reviews.';
+    connection('off', t('Offline', 'Нет связи'));
+    status.textContent = error.message || t('Could not load reviews.', 'Не удалось загрузить список ревью.');
   } finally {
     refresh.removeAttribute('aria-disabled');
     loading = false;
@@ -252,34 +405,71 @@ notifications.addEventListener('click', async () => {
   audio ??= new AudioContext();
   await audio.resume();
   const permission = await Notification.requestPermission();
-  status.textContent = permission === 'granted' ? 'Notifications enabled.' : 'Desktop notifications are unavailable.';
+  status.textContent = permission === 'granted' ? t('Notifications enabled.', 'Уведомления включены.') : t('Desktop notifications are unavailable.', 'Уведомления недоступны.');
 });
 
+function showSearch(show) {
+  $('tools').hidden = !show;
+  $('toggleSearch').setAttribute('aria-expanded', String(show));
+  if (show) search.focus();
+  else {
+    filter = 'all';
+    search.value = '';
+    render();
+  }
+}
+$('toggleSearch').addEventListener('click', () => showSearch($('tools').hidden));
 document.addEventListener('keydown', event => {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.target === search) {
     if (event.key === 'Escape') {
       event.preventDefault();
-      search.value = '';
-      render();
-      search.blur();
+      showSearch(false);
+      $('toggleSearch').focus();
     }
-    if (event.key === 'Enter') queue.querySelector('[data-key]')?.focus();
+    if (event.key === 'Enter') queue.querySelector('#rows .primary, #history[open] .primary, #history[open] button')?.focus();
     return;
   }
   if (event.key === '/') {
     event.preventDefault();
-    search.focus();
+    showSearch(true);
     return;
   }
-  if (!['j', 'k'].includes(event.key)) return;
-  const actions = Array.from(queue.querySelectorAll('[data-key]'));
-  if (!actions.length) return;
-  event.preventDefault();
-  const current = actions.indexOf(document.activeElement);
-  const next = current === -1 ? (event.key === 'j' ? 0 : actions.length - 1) :
-    Math.max(0, Math.min(actions.length - 1, current + (event.key === 'j' ? 1 : -1)));
-  actions[next].focus();
+  if (event.key === 'Escape' && !$('tools').hidden) {
+    showSearch(false);
+    $('toggleSearch').focus();
+    return;
+  }
+  if (event.key === 'Enter' && event.repeat && event.target.closest('.card')) event.preventDefault();
+  const horizontal = ['ArrowLeft', 'ArrowRight'].includes(event.key);
+  const vertical = ['ArrowUp', 'ArrowDown'].includes(event.key);
+  const linear = ['j', 'k'].includes(event.key);
+  if (!horizontal && !vertical && !linear) return;
+  if (!linear && event.target !== document.body && !event.target.closest('.card')) return;
+  const stacked = window.matchMedia('(max-width: 850px)').matches;
+  const current = event.target.closest('.queue-column');
+  const scope = !linear && current && !stacked ? current : queue;
+  const actions = Array.from(scope.querySelectorAll('#rows .primary, #history[open] .primary, #history[open] button'));
+  const anchor = event.target.closest('.card')?.querySelector('.primary') || event.target;
+  let index = actions.indexOf(anchor);
+  let target;
+  if (horizontal) {
+    if (stacked) return;
+    const dest = $(event.key === 'ArrowLeft' ? 'mine' : 'others');
+    if (!dest || dest === current) return;
+    const targets = dest.querySelectorAll('.primary');
+    target = targets[Math.max(0, Math.min(index, targets.length - 1))];
+  } else {
+    const forward = event.key === 'j' || event.key === 'ArrowDown';
+    if (index < 0) index = forward ? 0 : actions.length - 1;
+    else index += forward ? 1 : -1;
+    target = actions[Math.max(0, Math.min(index, actions.length - 1))];
+  }
+  if (target) {
+    event.preventDefault();
+    target.focus({preventScroll: true});
+    target.closest('.card').scrollIntoView({block: 'nearest'});
+  }
 });
 
 reload();

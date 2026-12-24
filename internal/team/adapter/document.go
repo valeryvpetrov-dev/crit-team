@@ -55,7 +55,7 @@ func (a GitReview) openDocument(ctx context.Context, target team.Target) (string
 	if err := session.AtomicWriteFile(filepath.Join(cwd, name), data, 0o600); err != nil {
 		return "", err
 	}
-	if err := writeSnapshot(cwd, Snapshot{Title: target.Label, Project: target.Project, Plugin: target.Plugin, SourceID: target.SourceID, Head: target.Head,
+	if err := writeSnapshot(cwd, Snapshot{Title: target.Label, Project: target.Project, Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own, Head: target.Head,
 		Protected: target.Protected}); err != nil {
 		return "", err
 	}
