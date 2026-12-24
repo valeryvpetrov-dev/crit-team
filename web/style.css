@@ -7640,4 +7640,5 @@ button.crit-visual__frame { border: 0; padding: 0; background: transparent; curs
 .crit-visual__dialog::backdrop { background: rgb(0 0 0 / 70%); }
 .crit-visual__dialog button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
 .crit-visual__dialog img { max-height: none; max-width: none; }
-.crit-team-notice { padding: 10px 14px; border-left: 3px solid var(--crit-visual-accent); background: var(--crit-l-surface-2); overflow-wrap: anywhere; }
+.header.has-team-notice { flex-wrap: wrap; }
+.crit-team-notice { flex: 0 0 100%; margin: 6px 0 0; font-size: 13px; padding: 6px 10px; border-left: 3px solid var(--crit-visual-accent); background: var(--crit-l-surface-2); overflow-wrap: anywhere; }

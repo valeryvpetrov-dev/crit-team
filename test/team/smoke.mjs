@@ -343,6 +343,10 @@ try {
   await stackAction.click();
   await page.getByText(/no longer includes the current parent/).waitFor();
   await stackAction.waitFor({state:'hidden'});
+  // A background reload still sees the same optimistic source listing.
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
+  await page.waitForFunction(() => !document.getElementById('refresh').hasAttribute('aria-disabled'));
+  assert.equal(await stackAction.count(), 0);
   await page.getByRole('button', {name:'Refresh'}).click();
   await stackAction.click();
   await waitSnapshot();
@@ -466,6 +470,13 @@ try {
   assert.equal(automatic.head, next);
   const notice = page.getByText(/Check the original PR before approving/);
   await notice.waitFor();
+  await page.setViewportSize({width:390,height:780});
+  await page.waitForFunction(() => {
+    const rect = document.querySelector('#storyRoot').getBoundingClientRect();
+    return rect.height > 100 && Math.abs(rect.bottom - innerHeight) <= 1;
+  });
+  assert.ok(await notice.isVisible());
+  await page.setViewportSize({width:1280,height:800});
   await page.locator('[data-story-view="diff"]').click();
   assert.ok(await notice.isVisible());
   await run(['plugins', 'disable', 'file-guide']);

@@ -26,7 +26,9 @@ window.crit.team = (() => {
       for (const warning of discussions.filter(thread => thread.notice)) {
         const alert = make('p', 'crit-team-notice', warning.notice);
         alert.setAttribute('role', 'status');
-        document.querySelector('.header').after(alert);
+        const header = document.querySelector('.header');
+        header.classList.add('has-team-notice');
+        header.appendChild(alert);
       }
       vocabulary = config.reactions || {};
       const inbox = document.getElementById('teamInboxLink');

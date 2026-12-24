@@ -11,6 +11,9 @@ let seen;
 let loading = false;
 let audio;
 let opening = false;
+// A list response can lack parent SHAs. Do not retry a rejected chain on
+// every poll. A manual refresh explicitly asks for another attempt.
+const rejectedStacks = new Set();
 let reviews = [];
 let filter = 'all';
 const search = $('search');
@@ -20,7 +23,7 @@ const hints = {
   check_glab: 'Check glab auth status and your repository access.',
   project_mismatch: 'Check the configured project and the clone’s origin URL.',
   revision_changed: 'The review changed. Refresh Inbox before opening it.',
-  stack_changed: 'The branch no longer includes the current parent revision. Open the single review or wait for the stack to update.',
+  stack_changed: 'The branch no longer includes the current parent revision. Open the single review or use Refresh to retry after the stack updates.',
   fetch_commits: 'Fetch the base and head into the configured clone, then retry.',
   folder_changed: 'Check the directory configured for documents.',
   too_many_results: 'This source has more results than the plugin can load.',
@@ -94,7 +97,7 @@ async function open(card, scope, trigger) {
     opening = false;
     trigger.disabled = false;
     if (scope === 'stack' && error.message === 'plugin returned stack_changed') {
-      card.has_stack = false;
+      rejectedStacks.add(cardKey(card));
       trigger.hidden = true;
     }
   }
@@ -128,7 +131,7 @@ function renderCard(card) {
   } else if (card.state === 'assigned' && card.plugin) {
     actions.appendChild(button('Open review', key, e => open(card, 'layer', e.currentTarget)));
     if (card.has_delta) actions.appendChild(button('View changes since review', key + ':delta', e => open(card, 'delta', e.currentTarget)));
-    if (card.has_stack) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
+    if (card.has_stack && !rejectedStacks.has(key)) actions.appendChild(button('View full stack', key + ':stack', e => open(card, 'stack', e.currentTarget)));
   }
   if (card.state === 'finished' && /^[a-f0-9]{12}$/.test(card.id) &&
       /^[0-9TZ.:+-]+$/.test(card.generation) && Number.isSafeInteger(card.round) && card.round > 0) {
@@ -199,7 +202,7 @@ function signal(cards, enabled) {
   }
 }
 
-async function reload() {
+async function reload(manual = false) {
   if (loading) return;
   loading = true;
   window.clearTimeout(timer);
@@ -217,6 +220,11 @@ async function reload() {
     if (!opening) status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
     reviews = data.reviews;
+    if (manual) rejectedStacks.clear();
+    if (!data.errors?.length && rejectedStacks.size) {
+      const current = new Set(reviews.filter(card => card.has_stack).map(cardKey));
+      for (const key of rejectedStacks) if (!current.has(key)) rejectedStacks.delete(key);
+    }
     if (!opening) render();
     signal(data.reviews, data.notifications);
   } catch (error) {
@@ -234,7 +242,7 @@ window.addEventListener('pageshow', event => {
   render();
   reload();
 });
-refresh.addEventListener('click', reload);
+refresh.addEventListener('click', () => reload(true));
 notifications.addEventListener('click', async () => {
   audio ??= new AudioContext();
   await audio.resume();
