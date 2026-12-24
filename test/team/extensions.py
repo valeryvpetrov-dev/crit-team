@@ -159,13 +159,16 @@ else:
             link = json.loads(self.call(url, "/api/open", args))["url"]
             self.assertIn("review-delivery", json.loads(self.call(link, "/api/team/config"))["packages"])
             self.call(link, "/api/comments", dict(body="Check output", author="Reviewer"))
+            self.call(link, "/api/comments", dict(body="Internal draft", author="Reviewer", agent_only=True))
             payload = dict(event="comment", message="Review notes")
             plan = json.loads(self.call(link, "/api/team/delivery/delivery.preview", payload))
+            self.assertNotIn("Internal draft", json.dumps(plan))
             self.assertFalse((self.home / "sent").exists())
             payload.update(confirmation=plan["confirmation"])
             sent = json.loads(self.call(link, "/api/team/delivery/delivery.send", payload))
             self.assertTrue(sent["sent"])
             self.assertIn("Check output", (self.home / "sent").read_text())
+            self.assertNotIn("Internal draft", (self.home / "sent").read_text())
         finally:
             inbox.send_signal(signal.SIGINT)
             inbox.wait(timeout=10)

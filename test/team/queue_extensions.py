@@ -116,7 +116,8 @@ class TestQueue(unittest.TestCase):
         const fs = require('node:fs');
         const window = new EventTarget();
         let now = 0, tick = null, seconds = 0;
-        const document = {hidden:false, hasFocus:() => !document.hidden};
+        let focused=true;
+        const document = {hidden:false, hasFocus:() => focused};
         window.setInterval = fn => { tick = fn; return 42; };
         window.clearInterval = id => { assert.equal(id, 42); tick = null; };
         window.critExtension = (operation, payload) => {
@@ -130,9 +131,15 @@ class TestQueue(unittest.TestCase):
         function advance(n) { for (let i=0; i<n; i++) { now += 1000; tick?.(); } }
         advance(90);
         assert.equal(seconds, 60);
-        document.hidden=true;
+        window.dispatchEvent(new Event('keydown'));
+        focused=false;
         window.dispatchEvent(new Event('blur'));
-        advance(90);
+        advance(20);
+        assert.equal(seconds, 60);
+        focused=true;
+        document.hidden=true;
+        window.dispatchEvent(new Event('visibilitychange'));
+        advance(20);
         assert.equal(seconds, 60);
         document.hidden=false;
         window.dispatchEvent(new Event('focus'));
@@ -144,6 +151,12 @@ class TestQueue(unittest.TestCase):
         advance(90);
         window.dispatchEvent(new Event('blur'));
         assert.equal(seconds, 67);
+        window.dispatchEvent(new Event('crit-team-round-started'));
+        advance(15);
+        assert.equal(seconds, 82);
+        window.dispatchEvent(new Event('crit-team-finished'));
+        advance(30);
+        assert.equal(seconds, 82);
         """
         subprocess.run(["node", "-e", script, str(CATALOG / "review-analytics" / "plugin.js")],
                        check=True, timeout=5, cwd=self.root)

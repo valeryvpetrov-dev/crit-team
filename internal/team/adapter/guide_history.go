@@ -49,7 +49,12 @@ func (c Config) GuideHistory(ctx context.Context, review json.RawMessage) ([]ses
 	candidates := []historyCandidate{}
 	add := func(path string, thread session.Comment) {
 		originals = append(originals, thread)
-		candidates = append(candidates, historyCandidate{ID: thread.ID, Path: path, Side: thread.Side, Start: thread.StartLine,
+		// Crit omits the canonical right side in saved comments.
+		side := thread.Side
+		if side == "" && path != "" && thread.StartLine > 0 {
+			side = "new"
+		}
+		candidates = append(candidates, historyCandidate{ID: thread.ID, Path: path, Side: side, Start: thread.StartLine,
 			Drifted: thread.Drifted, Resolved: thread.Resolved, Carried: thread.CarriedForward})
 	}
 	for _, thread := range saved.Comments {

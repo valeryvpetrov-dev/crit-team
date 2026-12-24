@@ -45,6 +45,27 @@ class Catalog(unittest.TestCase):
         self.assertEqual(result.get("error", {}).get("code"), error)
         return result.get("data")
 
+    def test_profile_names_and_previous_plugin_ids_do_not_collide(self):
+        self.config.parent.mkdir(parents=True)
+        manual = {"minimal": {"program": "/example/app", "operations": ["events.notify"]}}
+        self.config.write_text(json.dumps({"plugins": manual}))
+        self.manage("profile", "minimal")
+        self.assertTrue(self.settings()["minimal"])
+        self.manage("profile", "configured")
+        self.assertEqual(self.settings()["plugins"], manual)
+        self.manage("enable", "finish-board")
+        cfg = self.settings()
+        old = cfg["plugins"].pop("finish-board")
+        old["args"] = [s.replace("finish-board", "review-analytics") for s in old["args"]]
+        cfg["notifier"] = "review-analytics"
+        cfg["plugins"]["review-analytics"] = old
+        self.config.write_text(json.dumps(cfg))
+        self.manage("enable", "review-analytics", fail=True)
+        self.assertEqual(self.settings(), cfg)
+        self.manage("disable", "review-analytics")
+        self.assertNotIn("notifier", self.settings())
+        self.assertEqual(self.settings()["plugins"], manual)
+
     def test_ui_packages_are_independent_and_pinned(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('{"reactions":{"⭐":"Great"},"refresh_seconds":5,"browser_notifications":true}')

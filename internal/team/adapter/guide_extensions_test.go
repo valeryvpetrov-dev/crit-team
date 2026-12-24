@@ -182,10 +182,13 @@ print(json.dumps({"version":1,"id":req["id"],"data":out}))
 	if err = os.Mkdir(filepath.Join(home, ".git"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err = cfg.PrepareGuide(t.Context(), home, scope, meta); err != nil {
-		t.Fatal(err)
-	}
+	// A user can open the same review while its assignment is warming.
+	warm := make(chan error, 1)
+	go func() { warm <- cfg.PrepareGuide(t.Context(), home, scope, meta) }()
 	g, err = cfg.BuildGuide(t.Context(), home, scope, req, meta, nil)
+	if warmErr := <-warm; warmErr != nil {
+		t.Fatal(warmErr)
+	}
 	if err != nil || len(g.Prologue.ReviewDrafts) != 1 || g.Chapters[0].Screenshots == nil {
 		t.Fatalf("invalid prepared story: %+v %v", g, err)
 	}
@@ -196,6 +199,10 @@ print(json.dumps({"version":1,"id":req["id"],"data":out}))
 	meta.Discussions = []team.Discussion{{Messages: []team.Message{{Body: "Check holiday hours."}}}}
 	_, err = cfg.BuildGuide(t.Context(), home, scope, req, meta, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// A preloader arriving just after an interactive open must reuse it.
+	if err = cfg.PrepareGuide(t.Context(), home, scope, meta); err != nil {
 		t.Fatal(err)
 	}
 	calls, err = os.ReadFile(filepath.Join(home, "calls"))

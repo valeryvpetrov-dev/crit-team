@@ -10,11 +10,13 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -48,32 +50,50 @@ func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryS
 	if len(indexed) == 0 || story.Fingerprint(indexed) != request.ScopeFingerprint || request.Head != scope.HeadSHA || request.Base != scope.BaseSHA {
 		return session.Story{}, story.ErrDrift
 	}
-	cacheKey := c.preparedGuideKey(dir, meta, input, request)
-	guide, hit := readPreparedGuide(dir, cacheKey)
-	if !hit || checkGuide(&guide, scope, indexed, request, nil) != nil {
-		hit = false
-		guide = basicGuide(request, indexed)
-	}
-	if preparing && (hit || cacheKey == "") {
-		return guide, nil
-	}
-	steps := []string{"guided-review", "incremental-review", "review-history", "ai-review", "visual-diff"}
-	// Always request pictures interactively, even with a preloaded guide.
-	if preparing {
-		steps = steps[:len(steps)-1]
-	}
-	if hit {
-		steps = []string{"visual-diff"}
-	}
 	run := guideRun{scope: scope, indexed: indexed, input: input, request: request}
-	result, err := run.transform(ctx, c, guide, steps, meta, threads, preparing)
-	if err != nil || !preparing {
+	result, err := run.chapters(ctx, c, dir, meta, threads, preparing)
+	if err != nil || preparing {
 		return result, err
 	}
-	if cacheKey != c.preparedGuideKey(dir, meta, input, request) {
+	// Screenshot providers run only on demand, outside the cache lock.
+	return run.transform(ctx, c, result, []string{"visual-diff"}, meta, threads, false)
+}
+
+func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Snapshot, threads []team.GuideThread, preparing bool) (session.Story, error) {
+	guide := basicGuide(run.request, run.indexed)
+	key := c.preparedGuideKey(dir, meta, run.input, run.request)
+	if key != "" {
+		lock, err := os.OpenFile(filepath.Join(dir, ".git", preparedFile+".lock"), os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return guide, err
+		}
+		defer lock.Close()
+		// The preloader and the review daemon are separate processes. Check
+		// the cache after acquiring the lock, whichever process got here first.
+		if err = daemon.FlockExclusive(lock); err != nil {
+			return guide, err
+		}
+		if ctx.Err() != nil {
+			return guide, ctx.Err()
+		}
+		if cached, hit := readPreparedGuide(dir, key); hit && checkGuide(&cached, run.scope, run.indexed, run.request, nil) == nil {
+			return cached, nil
+		}
+	} else if preparing {
+		return guide, nil
+	}
+	steps := []string{"guided-review", "incremental-review", "review-history", "ai-review"}
+	result, err := run.transform(ctx, c, guide, steps, meta, threads, preparing)
+	if err != nil || key == "" || run.failed {
+		return result, err
+	}
+	if key != c.preparedGuideKey(dir, meta, run.input, run.request) {
 		return session.Story{}, story.ErrDrift
 	}
-	return result, writePreparedGuide(dir, cacheKey, result)
+	if err = writePreparedGuide(dir, key, result); err != nil && preparing {
+		return result, err
+	}
+	return result, nil
 }
 
 func basicGuide(request team.GuideRequest, indexed []story.HunkID) session.Story {
@@ -88,13 +108,14 @@ func basicGuide(request team.GuideRequest, indexed []story.HunkID) session.Story
 }
 
 type guideRun struct {
+	failed  bool
 	scope   session.StoryScope
 	indexed []story.HunkID
 	input   story.PrepInput
 	request team.GuideRequest
 }
 
-func (run guideRun) transform(ctx context.Context, c Config, guide session.Story, steps []string, meta Snapshot, threads []team.GuideThread, strict bool) (session.Story, error) {
+func (run *guideRun) transform(ctx context.Context, c Config, guide session.Story, steps []string, meta Snapshot, threads []team.GuideThread, strict bool) (session.Story, error) {
 	var previous *previousRange
 	if team.ValidCommit(meta.Previous) {
 		previous = &previousRange{Head: meta.Previous, Replayed: meta.Previous != run.request.Base, Found: threads != nil}
@@ -130,6 +151,7 @@ func (run guideRun) transform(ctx context.Context, c Config, guide session.Story
 			return session.Story{}, ctx.Err()
 		}
 		if err != nil {
+			run.failed = true
 			if strict {
 				return session.Story{}, errGuide
 			}

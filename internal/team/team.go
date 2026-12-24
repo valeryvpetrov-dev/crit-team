@@ -166,6 +166,7 @@ type Reopening interface {
 
 type Source struct {
 	IncludeScope bool
+	QueueHints   bool
 	Name         string
 	Plugin       Plugin
 }
@@ -241,10 +242,10 @@ func (q Queue) Listing(ctx context.Context) Listing {
 				return
 			}
 			request := map[string]any{}
-			if q.SizeHints && source.IncludeScope {
+			if q.SizeHints && source.QueueHints {
 				request["size_hints"] = true
 			}
-			if q.Followup {
+			if q.Followup && source.QueueHints {
 				finished := map[string]time.Time{}
 				for _, card := range recent {
 					if !card.Stack && card.Plugin == source.Name && card.SourceID != "" && card.Started.After(finished[card.SourceID]) {
@@ -334,7 +335,7 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 		request := map[string]string{"id": id, "head": head}
 		if source.IncludeScope {
 			request["scope"] = scope
-			if q.Followup {
+			if q.Followup && source.QueueHints {
 				request["followup"] = "true"
 			}
 		}

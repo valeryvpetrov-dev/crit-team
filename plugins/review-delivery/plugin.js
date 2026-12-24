@@ -14,6 +14,7 @@ window.CritReviewDelivery = (() => {
     message_required: 'Add an overall message explaining the requested changes.',
     drafts_present: 'Publish or discard existing drafts in GitLab before requesting changes.',
     quick_action: 'Remove GitLab slash commands before sending.',
+    local_attachment: 'Remove local attachment links from public comments and the message before sending.',
     invalid_path: 'A file path cannot be included safely. Check the local comments.',
     new_preview: 'The preview expired or changed. Check the account, revision and comments again.',
     already_sent: 'You already sent this decision. Use Comment for follow-up notes.',

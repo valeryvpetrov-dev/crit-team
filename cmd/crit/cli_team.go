@@ -77,7 +77,8 @@ func teamInbox(args []string) error {
 	}
 	server := &http.Server{
 		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates(), adapter.QueueExtensions(home, queue)),
-		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, WriteTimeout: 2 * time.Minute,
+		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, // Source resolution can take 120s and opening the pinned range another 140s.
+		WriteTimeout: 270 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

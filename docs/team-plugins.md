@@ -87,11 +87,13 @@ The host starts one process per request. It sends a UTF-8 JSON object to stdin a
 
 | Operation | Input | Successful `data` |
 | --- | --- | --- |
-| `reviews.list` | Empty object | Review cards with `id`, `title`, `head` and optional `project`, `kind`, `started_at`, `has_stack`, `has_delta` |
+| `reviews.list` | Empty object unless the source opts into queue hints | Review cards with `id`, `title`, `head` and optional `project`, `kind`, `started_at`, `has_stack`, `has_delta` |
 | `reviews.open` | Card `id`, selected `head` and optional `scope` (layer, stack or delta, added in Team .4) | `repository`, `base`, `head`, optional `full_base` or `previous` and `previous_base`. Document sources return `document` and its SHA-256 `head`. Both shapes accept `title` and `project`. A Git source can supply `discussions` with `path`, `line`, `resolved`, `url` and `messages` containing `author` and `body`. |
 | `story.build` | Title, base, head, scope fingerprint, hunk references and prepared diff text | [Story JSON](frontend-js.md) with a prologue, chapters and hunk references. Chapters may add `comparison` with `before` and `after`, and `screenshots` with two PNG or JPEG data URLs and an optional percentage rectangle `focus`. |
 | `events.notify` for `notifier` | `kind`, `card` and optional `verdict` | Empty object |
 | `events.notify` for `sound` | Only `kind`, one of `review.ready`, `reviews.updated` or `review.finished` | Empty object |
+
+Set `queue_hints` to `true` on a source command only if it accepts additional fields. With that opt-in, `reviews.list` can receive `size_hints: true` and a `followup` map from card IDs to previous completion timestamps. If `include_scope` is also set, `reviews.open` can receive `followup: "true"`. Reinstall the bundled GitHub and GitLab sources to enable these options. Existing sources keep their original request format.
 
 To place a card in **My changes**, send `"own": true` in both `reviews.list` and `reviews.open`. This optional flag only changes the Inbox column. Local reviews default to **My changes**, plugin sources to **Others’ changes**. Keep checking access and revision on open.
 

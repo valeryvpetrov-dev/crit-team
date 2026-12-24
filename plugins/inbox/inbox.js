@@ -458,8 +458,7 @@ async function reload(manual = false) {
   } finally {
     refresh.removeAttribute('aria-disabled');
     loading = false;
-    const preparing = reviews.some(card => card.preparation === 'preparing');
-    timer = window.setTimeout(reload, preparing ? Math.min(interval, 5_000) : interval);
+    timer = window.setTimeout(reload, interval);
   }
 }
 

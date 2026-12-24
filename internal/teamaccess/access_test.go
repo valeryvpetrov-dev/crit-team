@@ -46,6 +46,20 @@ func TestKeyWriteFailureCanBeRetried(t *testing.T) {
 	}
 }
 
+func TestInboxHandoffForwardsOnlyNavigationHint(t *testing.T) {
+	key, err := ensureKey(filepath.Join(t.TempDir(), ".team-access"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := key.BrowserURL("http://127.0.0.1:8000", "/#story") + "&from-inbox=1&extra=secret"
+	rec := httptest.NewRecorder()
+	key.Allow(rec, httptest.NewRequest(http.MethodGet, address, nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, "url=/?from-inbox=1#story") || strings.Contains(body, string(key)) || strings.Contains(body, "secret") {
+		t.Fatal("unexpected browser handoff")
+	}
+}
+
 func TestReviewFirstPageKeepsStrictCookie(t *testing.T) {
 	key, err := ensureKey(filepath.Join(t.TempDir(), ".team-access"))
 	if err != nil {

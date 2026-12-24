@@ -3,6 +3,7 @@ package team
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 type testSource struct{ target Target }
@@ -69,6 +70,41 @@ type priorStore struct {
 }
 
 func (s priorStore) Recent(int) ([]Card, error) { return s.cards, nil }
+
+func (s priorStore) Live(context.Context) ([]Card, error) { return nil, nil }
+
+type strictSource struct {
+	list map[string]any
+	open map[string]string
+}
+
+func (s *strictSource) Call(_ context.Context, op string, input, _ any) error {
+	if op == ListReviews {
+		s.list = input.(map[string]any)
+	} else {
+		s.open = input.(map[string]string)
+	}
+	return nil
+}
+
+func TestQueueOnlyPassesHintsToOptedInSources(t *testing.T) {
+	plugin := &strictSource{}
+	q := Queue{Followup: true, SizeHints: true, Store: priorStore{cards: []Card{{Plugin: "other", SourceID: "change", Started: time.Unix(123, 0)}}},
+		Sources: []Source{{Name: "other", Plugin: plugin, IncludeScope: true}}}
+	poll := func() {
+		q.Listing(t.Context())
+		_, _ = q.Open(t.Context(), "other", "change", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "layer")
+	}
+	poll()
+	if plugin.list == nil || len(plugin.list) != 0 || plugin.open["scope"] != "layer" || len(plugin.open) != 3 {
+		t.Fatal("extended legacy requests", plugin)
+	}
+	q.Sources[0].QueueHints = true
+	poll()
+	if plugin.list["followup"] == nil || plugin.list["size_hints"] != true || plugin.open["followup"] != "true" {
+		t.Fatal("missing opt-in hints", plugin)
+	}
+}
 
 func TestDeltaFromLocalFinish(t *testing.T) {
 	base := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

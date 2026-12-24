@@ -192,7 +192,9 @@ func (key Key) Allow(w http.ResponseWriter, r *http.Request) bool {
 		// stays in the cross-site chain, so a Strict cookie would be omitted
 		// on the first page load. Commit a minimal same-origin document first.
 		// Forward one fixed navigation hint, never a caller-provided return URL.
- if r.URL.Query().Get("from-inbox")=="1"{ view="?from-inbox=1"+view }
+		if r.URL.Query().Get("from-inbox") == "1" {
+			view = "?from-inbox=1" + view
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 		fmt.Fprintf(w, `<!doctype html><meta http-equiv="refresh" content="0;url=/%s"><title>Opening review</title><a href="/%s">Open review</a>`, view, view)

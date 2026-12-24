@@ -10,7 +10,7 @@ function fixture() {
   const extension = window.CritReviewShortcuts;
   const story = {
     pages:['first', 'second'], current:-1, seen:i => story.pages[i] === 'done',
-    show:i => { story.current = i; }, mark:async i => { story.pages[i] = 'done'; },
+    show:i => { story.current = i; }, marks:[], mark:async i => { story.marks.push(i); story.pages[i] = 'done'; },
   };
   const view = {canAct:() => true, story:() => story};
   const key = (key, extra = {}) => extension.handle({key, preventDefault() {}, ...extra}, view);
@@ -26,6 +26,7 @@ test('space is idempotent and shift-space moves to the first unread chapter', as
   key(' ', {shiftKey:true});
   await Promise.resolve();
   assert.equal(story.current, 1);
+  assert.deepEqual(story.marks, [0]);
   key(' ', {shiftKey:true});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(story.current, -1);

@@ -91,7 +91,7 @@ func TestInboxReturnsRepliesOnSameCommit(t *testing.T) {
 	if _, err := store.Save(receipt); err != nil {
 		t.Fatal(err)
 	}
-	queue := team.Queue{Store: store, Followup: true, Sources: []team.Source{{Name: "demo", Plugin: source}}}
+	queue := team.Queue{Store: store, Followup: true, Sources: []team.Source{{Name: "demo", Plugin: source, QueueHints: true}}}
 	handler := inbox.Handler(queue, 12345, 30, false, "sample", nil, nil, adapter.QueueExtensions(home, queue))
 	poll := func() team.Listing {
 		r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:12345/api/reviews", nil)

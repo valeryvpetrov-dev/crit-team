@@ -216,6 +216,7 @@ def install(folder, name, spec, args, old, source, watch):
             command["environment"] = [*environment, "XDG_CONFIG_HOME"]
         command.setdefault("timeout_seconds", 45)
         command["include_scope"] = True
+        command["queue_hints"] = True
     if spec["kind"] == "extension":
         command.setdefault("timeout_seconds", 120 if "guide.transform" in command["operations"] else 60)
         command["environment"] = ["XDG_CONFIG_HOME", "XDG_STATE_HOME"]
@@ -244,6 +245,11 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             raise ValueError("Expected a team.json object")
         keys = {"extensions", "minimal", "reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
         config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
+        if action == "profile":
+            config["minimal"] = name == "minimal"
+            write(path, (json.dumps(config, indent=2, allow_nan=False) + "\n").encode())
+            print(f"Updated {path}. Reload review pages and restart any running Inbox.")
+            return
         if config.get("plugins") is None:
             config["plugins"] = {}
         plugins = config["plugins"]
@@ -266,9 +272,10 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             if (len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]
                     or Path(args[3]).parent.parent != folder or args[4] != str(folder / "data")):
                 raise ValueError("A manual plugin already uses this name")
-        if action == "profile":
-            config["minimal"] = name == "minimal"
-        elif name in EXTENSIONS:
+        # A previous catalog could install a source or notifier with a
+        # now-reserved name. It must remain removable without overwriting it.
+        legacy = old and name not in (config.get("extensions") or {})
+        if name in EXTENSIONS and not (legacy and action == "disable"):
             enabled = action == "enable"
             extensions = config.setdefault("extensions", {})
             if old and name not in extensions:

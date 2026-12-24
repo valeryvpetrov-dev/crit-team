@@ -155,6 +155,13 @@ def entries(review):
             yield path, comment
 
 
+def check_attachments(text):
+    # Crit puts the original filename in the Markdown alt text. Reject the
+    # whole message before preview rather than guessing which text is safe.
+    if re.search(r"(?i)(?:^|[\s(<])(?:\.?/)?(?:api/)?attachments/", text):
+        raise PluginError("local_attachment")
+
+
 def compose(data, remote, sent):
     event, message = data["event"], data.get("message", "").strip()
     if event not in EVENTS:
@@ -165,6 +172,7 @@ def compose(data, remote, sent):
     focus = f"range:{remote.base}..{remote.head}"
     message_key = digest(["message", message])
     if message and message_key not in sent:
+        check_attachments(message)
         notes.append(message)
         keys.add(message_key)
     for path, c in entries(data["review"]):
@@ -179,6 +187,7 @@ def compose(data, remote, sent):
         if path and (path.startswith("/") or ".." in path.split("/") or re.search(r"[\x00-\x1f`]", path)):
             raise PluginError("invalid_path")
         body = c["body"].strip()
+        check_attachments(body)
         start = c.get("start_line") or c.get("end_line", 0)
         end = c.get("end_line") or start
         side = "LEFT" if c.get("side") in ("old", "LEFT") else "RIGHT"

@@ -154,8 +154,9 @@ try {
   const context = await browser.newContext({locale: 'en-US'});
   const page = await context.newPage();
   const errors = [];
-  const waitSnapshot = () => page.waitForURL(url =>
-    /^review-[a-f0-9]{24}\.localhost$/.test(url.hostname) && url.pathname === '/' && !url.search);
+  const waitSnapshot = (fromInbox = true) => page.waitForURL(url =>
+    /^review-[a-f0-9]{24}\.localhost$/.test(url.hostname) && url.pathname === '/' &&
+    url.search === (fromInbox ? '?from-inbox=1' : ''));
   page.on('pageerror', error => errors.push(error.message));
   await context.route(/^https?:\/\//, route => {
     const host = new URL(route.request().url()).hostname;
@@ -680,13 +681,20 @@ try {
         await page.locator('#commentsPanel.comments-panel-hidden').count()) await page.locator('#commentCount').click();
     const expand = page.locator('#commentsPanelExpandAll');
     if (await expand.isVisible() && await expand.innerText() === 'Expand all') await expand.click();
+    // Opening the sidebar and scrolling to a reply both move the menu anchor.
+    await page.locator('#commentsPanel').evaluate(async panel => {
+      await Promise.allSettled(panel.getAnimations().map(anim => anim.finished));
+      panel.querySelector('.reply-actions .crit-team-reaction')?.scrollIntoView({block:'center', behavior:'instant'});
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
   };
   await showReplies();
   const replyReaction = page.locator('#commentsPanel .reply-actions .crit-team-reaction').first();
   await replyReaction.click({timeout:5000});
-  const onReply = savedReaction();
-  await menu.getByText('Rewrite in my style').click();
-  assert.equal((await (await onReply).json()).reaction, '✍️');
+  const [onReply] = await Promise.all([
+    savedReaction(), menu.getByText('Rewrite in my style').click(),
+  ]);
+  assert.equal((await onReply.json()).reaction, '✍️');
   assert.equal(await page.locator('#teamInboxLink').isVisible(), false);
   await run(['plugins', 'disable', 'reactions']);
   await page.reload();
@@ -745,9 +753,9 @@ try {
     await route.continue();
   }, {times:1});
   await replyReaction.click({timeout:5000});
-  const pendingRemoval = page.waitForRequest('**/api/team/reaction');
-  await menu.getByText('Remove reaction').click();
-  await pendingRemoval;
+  await Promise.all([
+    page.waitForRequest('**/api/team/reaction'), menu.getByText('Remove reaction').click(),
+  ]);
   let sentFinish = false;
   page.on('request', request => { if (request.url().includes('/api/finish?feedback=chat')) sentFinish = true; });
   const discussed = page.waitForResponse(response => response.url().endsWith('/api/finish?feedback=chat'));
@@ -953,7 +961,7 @@ try {
   assert.equal(secondRound.head, head);
   assert.equal(await run(resultArgs(managed)), firstManagedReceipt);
   await page.goto(secondRound.url);
-  await waitSnapshot();
+  await waitSnapshot(false);
   const secondSession = await page.evaluate(async () => (await fetch('/api/session')).json());
   assert.ok(secondSession.review_comments.some(comment => comment.id === managedComment.id));
   const secondFinish = await page.evaluate(async () => {
@@ -1081,7 +1089,7 @@ try {
   assert.equal(followup.head,next);
   assert.notEqual(followup.id,agentCard.id);
   await page.goto(await run(['open', '--since', 'other', 'trunk']));
-  await waitSnapshot();
+  await waitSnapshot(false);
   assert.equal(await page.evaluate(async () => (await fetch('/api/team/card')).json().then(c => c.base)), head);
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');

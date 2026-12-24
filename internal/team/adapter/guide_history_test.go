@@ -21,7 +21,7 @@ func TestGuideHistoryAcrossRounds(t *testing.T) {
  "review_comments":[{"id":"overall","body":"Keep the dates clear."}],
  "files":{
     "old.md":{"comments":[{"id":"missing","body":"Sunday?","side":"new","start_line":3,"reaction":"👍","replies":[{"id":"reply","body":"Updated."}]}]},
-    "hours.py":{"comments":[{"id":"closed","resolved":true},{"id":"inline","body":"Confirm hours.","side":"new","start_line":1}]}
+    "hours.py":{"comments":[{"id":"closed","resolved":true},{"id":"inline","body":"Confirm hours.","start_line":1}]}
  }
  }`)
 	prior, links, err := cfg.GuideHistory(t.Context(), original)

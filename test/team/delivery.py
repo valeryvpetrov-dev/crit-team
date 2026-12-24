@@ -92,6 +92,20 @@ class Delivery(unittest.TestCase):
             self.data["confirmation"] = response["data"]["confirmation"]
         return response.get("data")
 
+    def test_local_attachment_is_never_delivered(self):
+        image = "![Personal name](attachments/1b41aaab-12d1-4674-8ed4-4d8501c765cb.png)"
+        for provider in ("github", "gitlab"):
+            if provider == "gitlab":
+                self.gitlab()
+            self.data.update(event="comment", message=image, review={})
+            self.call(error="local_attachment")
+            self.data.update(message="Update", review={"files": {"book.go": {"comments": [
+                {"body": image, "start_line": 2}]}}})
+            self.call(error="local_attachment")
+            self.data.update(review={"review_comments": [{"body": image, "agent_only": True}]})
+            self.assertNotIn("Personal name", json.dumps(self.call()))
+            self.assertEqual(self.posts(), [])
+
     def test_exact_github_review_and_single_use(self):
         line = {"start_line": 2, "end_line": 3, "body": "Public line", "replies": [{"body": "Private"}]}
         comments = [line, dict(line), dict(line, body="Removed", side="old", end_line=2),

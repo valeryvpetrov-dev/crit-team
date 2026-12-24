@@ -7991,7 +7991,11 @@
         // Stop before the form reset and redraw. A second pass would
         // snapshot the winner's DOM, then remap those lines through the
         // winner's previous content and jump the reader.
+        const previousRound = session.review_round;
         if (!await refetchReviewFiles()) return;
+        if (session.review_round > previousRound) {
+          window.dispatchEvent(new Event('crit-team-round-started'));
+        }
 
         // This handler still owns the outcome. Reset the round, and dismiss
         // the files-changed toast — including one raised during the fetch —
