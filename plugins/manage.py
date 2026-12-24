@@ -85,10 +85,26 @@ def validate_entry(name, spec, code):
         raise ValueError(f"{name}: declare OPERATIONS as a map from operation names to handler functions")
 
 
-def install(folder, name, spec, args, old, source):
+def supports_watch(name, code):
+    # Keep the v1 JSON manifest readable by older managers. Read the capability
+    # from the exact code being installed, without importing the plugin.
+    if name not in ("github", "gitlab"):
+        return False
+    tree = ast.parse(code, filename=f"{name}/plugin.py")
+    return any(isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
+               and node.value.value is True
+               and any(isinstance(t, ast.Name) and t.id == "SUPPORTS_WATCH" for t in node.targets)
+               for node in tree.body)
+
+
+def install(folder, name, spec, args, old, source, watch):
     runner = (ROOT / "runner.py").read_bytes()
     code = (source / name / "plugin.py").read_bytes()
     validate_entry(name, spec, code)
+    if watch is not None:
+        if not supports_watch(name, code):
+            raise ValueError(f"{name} does not support --watch. Update the plugin or omit the option.")
+        args.append(watch)
     revision = hashlib.sha256(runner + b"\0" + code).hexdigest()
     dest = folder / revision
     if dest.is_symlink():
@@ -161,9 +177,7 @@ def update(action, name, values, source=ROOT, watch=None):
             if old and old["operations"] != OPERATIONS[kind]:
                 raise ValueError("Disable the old plugin before changing its kind")
             params = arguments(spec, values)
-            if watch is not None:
-                params.append(watch)
-            plugins[name] = install(folder, name, spec, params, old, source)
+            plugins[name] = install(folder, name, spec, params, old, source, watch)
             if kind == "source":
                 if name not in sources:
                     config["sources"] = sources + [name]
@@ -246,7 +260,8 @@ def main():
                 validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
                 print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
             else:
-                suffix = ["[--watch NUMBER]"] if name in ("github", "gitlab") else []
+                code = (source / name / "plugin.py").read_bytes()
+                suffix = ["[--watch NUMBER]"] if supports_watch(name, code) else []
                 print(" ".join([name, *spec["arguments"], *suffix]), "—", spec["description"])
         return
     if not NAME.fullmatch(args.name):

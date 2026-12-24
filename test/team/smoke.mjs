@@ -525,6 +525,37 @@ try {
   assert.equal(await readFile(forgeCalls, 'utf8').catch(() => ''), '');
   assert.equal((await readdir(state)).join(','), 'crit-team');
   assert.equal((await readdir(home)).some(name => name === '.crit'), false);
+  // Drive the actual catalog source, including the CLI arguments and HTTP adapter.
+  inbox.kill('SIGINT');
+  await processes.find(entry => entry.proc === inbox).result;
+  await git('remote', 'add', 'origin', 'git@gitlab.example.org:demo/library.git');
+  const responses = {
+    user: {id: 1},
+    'projects/42': {id: 42, path_with_namespace: 'demo/library', ssh_url_to_repo: 'git@gitlab.example.org:demo/library.git'},
+    'projects/42/merge_requests/17': {
+      iid: 17, target_project_id: 42, source_project_id: 42, state: 'opened', draft: false,
+      author: {id: 1}, reviewers: [], sha: next, title: 'Weekend lending', updated_at: '2026-01-01T10:00:00Z',
+      diff_refs: {base_sha: base, head_sha: next}
+    },
+    'projects/42/merge_requests/17/discussions?per_page=100&page=1': []
+  };
+  await writeFile(join(bin, 'glab'), '#!/usr/bin/env python3\nimport sys,json\n' +
+    'assert sys.argv[1:4] == ["api", "--hostname", "gitlab.example.org"]\n' +
+    'print(json.dumps(json.loads(' + JSON.stringify(JSON.stringify(responses)) + ')[sys.argv[4]]))\n');
+  await run(['plugins', 'enable', 'gitlab', 'gitlab.example.org', '42', project, '--watch', '17']);
+  const watchInbox = start(['inbox', '--port', '0']);
+  await page.goto(await waitOutput(watchInbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/));
+  const watched = page.locator('li').filter({hasText: '!17 Weekend lending'});
+  await watched.waitFor();
+  await page.getByRole('button', {name:/^Incoming/}).click();
+  await watched.waitFor();
+  assert.equal(await page.locator('li').filter({hasText:'Watched MR'}).count(), 1);
+  assert.equal(await watched.getByRole('button', {name:'View full stack'}).count(), 0);
+  await watched.getByRole('button', {name:'Open review'}).click();
+  await waitSnapshot();
+  const watchedCard = await page.evaluate(async () => (await fetch('/api/team/card')).json());
+  assert.equal(watchedCard.head, next);
+  assert.equal(watchedCard.base, base);
   assert.deepEqual(errors, []);
   console.log('Inbox, Story, Git delta, Finish across restarts and access-key recovery passed.');
 } finally {

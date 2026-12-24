@@ -6,6 +6,7 @@ import re
 import subprocess
 import time
 
+SUPPORTS_WATCH = True
 SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 
 

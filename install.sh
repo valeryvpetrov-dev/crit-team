@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install from an extracted Team release or a trusted source checkout.
 set -eu
-cd -P "$(dirname "$0")"
+CDPATH= cd -P "$(dirname "$0")"
 if [ -f ./crit-team ] && [ ! -f ./Makefile ]; then
     source_path=./crit-team
 elif [ -f ./Makefile ] && [ -f ./go.mod ]; then

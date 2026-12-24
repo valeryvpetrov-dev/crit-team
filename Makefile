@@ -122,5 +122,6 @@ test-catalog:
 
 .PHONY: test-team
 test-team: team test-catalog
+	sh test/team/install.sh
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs

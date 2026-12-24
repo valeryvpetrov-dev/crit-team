@@ -71,6 +71,17 @@ class Catalog(unittest.TestCase):
         self.assertEqual(self.settings()["sources"], ["my-docs"])
         self.manage(*args, "--watch", "3", fail=True)
 
+    def test_old_local_sources_do_not_replace_working_profiles(self):
+        for name, args in [("github", ["demo/library", self.home]), ("gitlab", ["gitlab.example.org", "42", self.home])]:
+            self.manage("enable", name, *args)
+            before = self.config.read_bytes()
+            code = self.catalog / name / "plugin.py"
+            code.write_text(code.read_text().replace("SUPPORTS_WATCH = True", ""))
+            row = next(s for s in self.manage("list", "--local").splitlines() if s.startswith(name + " "))
+            self.assertNotIn("--watch", row)
+            self.manage("enable", "--local", name, *args, "--watch", "9", fail=True)
+            self.assertEqual(self.config.read_bytes(), before)
+
     def test_discovery_and_conflicts(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('{"reactions":{},"inbox_port":49100,"plugins":null,"sources":null}')
@@ -306,7 +317,7 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.manage(*cmd, "--watch", "2")
         detail = path + "/2"
         original = api[detail]
-        api[detail] = dict(original, reviewers=[])
+        api[detail] = dict(original, reviewers=[], author={"id": 1})
         fixture.write_text(json.dumps(api))
         watched, = self.call("gitlab", "reviews.list", {})
         self.assertFalse(watched["has_stack"])

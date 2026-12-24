@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd -P "$(dirname "$0")/.."
+CDPATH= cd -P "$(dirname "$0")/.."
 if ! command -v go >/dev/null 2>&1; then
     echo "Install Go 1.26+ or extract a Crit Team release and run sh install.sh there." >&2
     exit 1

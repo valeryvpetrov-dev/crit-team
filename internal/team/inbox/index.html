@@ -46,7 +46,7 @@
         <dt>GitHub assignments</dt><dd><code>crit-team plugins enable github demo/library "$HOME/code/library"</code></dd>
         <dt>GitLab assignments</dt><dd><code>crit-team plugins enable gitlab gitlab.example.org 42 "$HOME/code/library"</code></dd>
         <dt>One PR or MR</dt><dd>Append <code>--watch 17</code> to either command to follow just that number.</dd>
-        <dt>Local documents</dt><dd><code>crit-team plugins enable documents "$HOME/Review"</code></dd>
+        <dt>Local documents</dt><dd><code>mkdir -p "$HOME/Review" &amp;&amp; crit-team plugins enable documents "$HOME/Review"</code></dd>
         <dt>Guide by file</dt><dd><code>crit-team plugins enable file-guide</code></dd>
         <dt>Decision log</dt><dd><code>crit-team plugins enable finish-board</code></dd>
         <dt>Installed plugins</dt><dd><code>crit-team plugins status</code></dd>
