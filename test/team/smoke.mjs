@@ -591,6 +591,12 @@ try {
   const watchURL = new URL(page.url()).origin;
   const watched = page.locator('#mine li').filter({hasText: '!17 Weekend lending'});
   await watched.waitFor();
+  const checklist = page.locator('#mine li').filter({hasText:'Checklist.md'});
+  await checklist.waitFor();
+  await watched.locator('.pin').click();
+  assert.equal(await watched.locator('.pin').getAttribute('aria-pressed'), 'true');
+  assert.equal(await checklist.locator('.pin').getAttribute('aria-pressed'), 'false');
+  await watched.locator('.pin').click();
   await page.getByRole('button', {name:'Search and filter'}).click();
   await page.getByRole('button', {name:/^Incoming/}).click();
   await watched.waitFor();
@@ -618,6 +624,14 @@ try {
   }
   assert.ok(ready);
   assert.equal('own' in ready.card, false);
+  await page.goto(watchURL);
+  await watched.waitFor();
+  await waitRefresh();
+  await page.evaluate(() => localStorage.removeItem('crit-team-inbox-key'));
+  await page.locator('#refresh').click();
+  await page.getByText('Access required', {exact:true}).waitFor();
+  assert.equal(await page.locator('#reviews li').count(), 0);
+  assert.deepEqual(await page.locator('#filters .comments-panel-count-badge').allTextContents(), ['0','0','0','0']);
   assert.deepEqual(errors, []);
   console.log('Inbox, Story, Git delta, Finish across restarts and access-key recovery passed.');
 } finally {

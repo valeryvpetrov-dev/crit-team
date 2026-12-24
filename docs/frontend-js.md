@@ -44,7 +44,7 @@ There is no second diff engine and no highlight.js.
 | `scripts/crit-theme-palette.mjs` | Theme → Crit UI palette (surfaces, accent, border, status colours). Borders are derived from the editor background, not the theme's `panel.border`. `web/__tests__/crit-theme-palette.test.js` checks every bundled theme. |
 | `web/crit-theme-boost.js` | Shared colour maths (also used by the palette build) and the opt-in "Syntax contrast: Increased" setting: registers a copy of the selected theme with Pierre (`registerCustomTheme`) where token colours under 4.6:1 on code backgrounds move in lightness only. Off by default; themes are shown as designed. |
 | `web/themes.html`, `web/crit-theme-preview.js` | `/themes`: fixed samples (diff with a comment, file-level thread and form, rendered Markdown) for flipping through themes and saving one. Linked from Settings. |
-| `internal/server/precompressed.go` | Serves `web/pierre/*.js.gz` with `Content-Encoding: gzip`. |
+| `web/precompressed.go` | Serves `web/pierre/*.js.gz` with `Content-Encoding: gzip`. |
 
 ## Bundle
 

@@ -173,6 +173,10 @@ function timing(card) {
   time.dateTime = card.started_at;
   time.title = new Date(start).toLocaleString();
   const minutes = Math.max(0, Math.floor((Date.now() - start) / 60000));
+  if (minutes === 0) {
+    time.textContent = card.state === 'open' ? t('Just opened', 'Только что открыто') : t('Just updated', 'Только что изменено');
+    return time;
+  }
   const elapsed = minutes < 60 ? minutes + t(' min', ' мин') :
     minutes < 1440 ? Math.floor(minutes / 60) + t(' h', ' ч') : Math.floor(minutes / 1440) + t(' d', ' дн.');
   time.textContent = (card.state === 'open' ? t('Open ', 'Открыто ') : t('Updated ', 'Изменено ')) + elapsed + (card.state === 'open' ? '' : t(' ago', ' назад'));
@@ -285,6 +289,8 @@ function column(id, label, cards) {
     if (!items.length) return;
     const group = element('section', '', 'group');
     const divider = element('h3', '', 'crit-story-divider');
+    divider.id = id + '-level-' + level;
+    group.setAttribute('aria-labelledby', divider.id);
     const rank = element('span', level ? 'P' + level : '', 'rank crit-story-toc__index');
     rank.dataset.level = level;
     if (!level) rank.append($('pinIcon').content.cloneNode(true));
@@ -389,8 +395,7 @@ async function reload(manual = false) {
       connection('off', t('Access required', 'Нужен ключ'));
       status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');
       reviews = [];
-      queue.replaceChildren();
-      $('count').textContent = '0';
+      render();
       $('empty').hidden = true;
       return;
     }
