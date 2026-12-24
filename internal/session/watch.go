@@ -583,19 +583,23 @@ func (s *Session) takeNextRoundBases() {
 // otherwise it is silently dropped on round bump.
 func carryForwardComment(old Comment, now string) Comment {
 	c := Comment{
-		ID:          old.ID,
-		StartLine:   old.StartLine,
-		EndLine:     old.EndLine,
-		Side:        old.Side,
-		Body:        old.Body,
-		Quote:       old.Quote,
-		QuoteOffset: old.QuoteOffset,
-		Anchor:      old.Anchor,
-		Author:      old.Author,
-		Scope:       old.Scope,
-		CreatedAt:   old.CreatedAt,
-		UpdatedAt:   now,
-		Resolved:    old.Resolved,
+		AgentOnly:     old.AgentOnly,
+		StoryRef:      old.StoryRef,
+		Reaction:      old.Reaction,
+		ReactionLabel: old.ReactionLabel,
+		ID:            old.ID,
+		StartLine:     old.StartLine,
+		EndLine:       old.EndLine,
+		Side:          old.Side,
+		Body:          old.Body,
+		Quote:         old.Quote,
+		QuoteOffset:   old.QuoteOffset,
+		Anchor:        old.Anchor,
+		Author:        old.Author,
+		Scope:         old.Scope,
+		CreatedAt:     old.CreatedAt,
+		UpdatedAt:     now,
+		Resolved:      old.Resolved,
 		// ResolvedRound records *which* round flipped Resolved false->true.
 		// It is round-scoped state that must survive carry-forward (paired
 		// with Resolved); without it, the timeline visibility filter for

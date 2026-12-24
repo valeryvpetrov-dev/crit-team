@@ -733,10 +733,11 @@ type Story struct {
 
 // StoryAgentDraft is a proposal. It becomes a comment only on explicit acceptance.
 type StoryAgentDraft struct {
-	Path string `json:"path"`
-	Side string `json:"side"`
-	Line int    `json:"line"`
-	Body string `json:"body"`
+	FileHash string `json:"file_hash,omitempty"` // pins a working-tree proposal to the reviewed content
+	Path     string `json:"path"`
+	Side     string `json:"side"`
+	Line     int    `json:"line"`
+	Body     string `json:"body"`
 }
 
 // StoryPrologue is the story's opening overview. Guard rails: it is an

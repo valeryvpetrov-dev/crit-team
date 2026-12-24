@@ -22,8 +22,25 @@ func validateReviewDrafts(prologue *session.StoryPrologue, scope session.StorySc
 		line       int
 	}
 	available := map[anchor]bool{}
+	hashes := make(map[string]string)
+	for _, f := range scope.Files {
+		if !f.Ignored {
+			hashes[f.Path] = f.FileHash
+		}
+	}
 	seen := map[session.StoryAgentDraft]bool{}
 	for i, d := range prologue.ReviewDrafts {
+		// Old lines and range heads are pinned by commit. For local edits,
+		// an identical path and line can refer to new content next round.
+		if scope.HeadSHA == "" && d.Side == "new" {
+			hash := hashes[d.Path]
+			if hash == "" || (d.FileHash != "" && d.FileHash != hash) {
+				return fmt.Errorf("review_drafts[%d] needs a fresh file snapshot", i)
+			}
+			d.FileHash = hash
+		} else {
+			d.FileHash = ""
+		}
 		d.Body = strings.TrimSpace(d.Body)
 		if d.Body == "" || len(d.Body) > 16384 || seen[d] {
 			return fmt.Errorf("review_drafts[%d] needs distinct, nonempty text up to 16 KiB", i)

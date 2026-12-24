@@ -29,10 +29,11 @@ type StoryScopeLine struct {
 
 // StoryScopeFile is a changed file plus its hunks in the current diff scope.
 type StoryScopeFile struct {
-	Path    string
-	Status  string
-	Hunks   []StoryScopeHunk
-	Ignored bool // matched an ignore_patterns entry
+	FileHash string
+	Path     string
+	Status   string
+	Hunks    []StoryScopeHunk
+	Ignored  bool // matched an ignore_patterns entry
 }
 
 // StoryScope is the neutral snapshot of the current diff scope that the story
@@ -120,9 +121,10 @@ func (s *Session) StoryScope(ignorePatterns []string) StoryScope {
 		_ = s.ensureFileLoaded(fe)
 		s.mu.RLock()
 		f := StoryScopeFile{
-			Path:   fe.Path,
-			Status: fe.Status,
-			Hunks:  convertHunks(fe.DiffHunks),
+			FileHash: fe.FileHash,
+			Path:     fe.Path,
+			Status:   fe.Status,
+			Hunks:    convertHunks(fe.DiffHunks),
 		}
 		s.mu.RUnlock()
 		scope.Files = append(scope.Files, f)

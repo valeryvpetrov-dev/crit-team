@@ -645,6 +645,20 @@ func TestCarryForwardComment_PreservesQuote(t *testing.T) {
 	}
 }
 
+func TestCarryForwardCommentPreservesAudience(t *testing.T) {
+	for _, private := range []bool{true, false} {
+		source := Comment{
+			AgentOnly: private, StoryRef: "hours", Reaction: "👍", ReactionLabel: "Useful",
+			Replies: []Reply{{ID: "rp_1", Body: "Check holidays", Reaction: "✍️"}},
+		}
+		got := carryForwardComment(source, "2026-01-01T00:00:00Z")
+		if got.AgentOnly != private || got.StoryRef != source.StoryRef || got.Reaction != source.Reaction ||
+			got.ReactionLabel != source.ReactionLabel || len(got.Replies) != 1 || got.Replies[0].Reaction != "✍️" {
+			t.Fatalf("thread changed on round transition: %+v", got)
+		}
+	}
+}
+
 func TestCarryForwardComment_PreservesGitHubID(t *testing.T) {
 	old := Comment{
 		ID:        "c_old",

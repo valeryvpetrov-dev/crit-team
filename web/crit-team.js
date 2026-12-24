@@ -158,7 +158,7 @@ window.crit.team = (() => {
     byPath.clear();
     for (const [index, item] of (story?.prologue?.review_drafts || []).entries()) {
       const draft = {...item, id:'team-proposal-' + index, end_line:item.line,
-        key:JSON.stringify([story.base_sha, story.head_sha, story.scope_fingerprint, item.path, item.side, item.line, item.body])};
+        key:JSON.stringify([story.base_sha, story.head_sha, story.scope_fingerprint, item.file_hash, item.path, item.side, item.line, item.body])};
       byId.set(draft.id, draft);
       if (!byPath.has(draft.path)) byPath.set(draft.path, []);
       byPath.get(draft.path).push(draft);
@@ -166,6 +166,8 @@ window.crit.team = (() => {
   }
 
   function outstanding(d) {
+    if (!indexedStory.head_sha && d.side === 'new' &&
+        (!d.file_hash || d.file_hash !== api.hash(d.path))) return false;
     return !accepted.has(d.key) && !api.file(d.path)?.comments?.some(c =>
       c.end_line === d.line && (c.side === 'old') === (d.side === 'old') && c.body === d.body);
   }
@@ -186,7 +188,7 @@ window.crit.team = (() => {
     const header = element('div', null, 'comment-header');
     const skip = ui.button('Skip');
     const accept = ui.button('Add to review', 'btn btn-sm btn-primary');
-    const hash = api.hash(path);
+    const hash = d.file_hash || api.hash(path);
     skip.onclick = () => {
       if (!api.canAct() || pending.has(d.key)) return;
       skipped.add(d.key);

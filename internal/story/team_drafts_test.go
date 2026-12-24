@@ -11,7 +11,7 @@ func TestTeamDraftAnchors(t *testing.T) {
 		{Type: "del", OldNum: 8}, {Type: "add", NewNum: 5}, {Type: "context", OldNum: 9, NewNum: 6},
 	}}}
 	scope := session.StoryScope{Files: []session.StoryScopeFile{
-		{Path: "hours.go", Hunks: h}, {Path: "local.log", Ignored: true, Hunks: h},
+		{Path: "hours.go", Hunks: h, FileHash: "first"}, {Path: "local.log", Ignored: true, Hunks: h},
 	}}
 	d := session.StoryAgentDraft{Path: "hours.go", Side: "old", Line: 8, Body: "Check holidays"}
 	check := func(want bool, ds ...session.StoryAgentDraft) {
@@ -27,6 +27,14 @@ func TestTeamDraftAnchors(t *testing.T) {
 	check(false, d)
 	d.Line = 5
 	check(true, d)
+	p := &session.StoryPrologue{ReviewDrafts: []session.StoryAgentDraft{d}}
+	if err := validateReviewDrafts(p, scope); err != nil || p.ReviewDrafts[0].FileHash != "first" {
+		t.Fatalf("working copy not pinned: %+v, %v", p, err)
+	}
+	scope.Files[0].FileHash = "second"
+	if err := validateReviewDrafts(p, scope); err == nil {
+		t.Fatal("stale proposal accepted after replacing the same line")
+	}
 	d.Path = "local.log"
 	check(false, d)
 	d.Path = "hours.go"
