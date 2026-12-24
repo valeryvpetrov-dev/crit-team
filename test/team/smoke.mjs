@@ -339,15 +339,21 @@ try {
   // Hold a background list response until after the open request fails.
   const waitRefresh = () => page.waitForFunction(() => !document.getElementById('refresh').hasAttribute('aria-disabled'));
   await waitRefresh();
-  let resumeList;
-  const gate = new Promise(resolve => { resumeList = resolve; });
-  await page.route('**/api/reviews', async route => {
-    await gate;
-    await route.continue();
-  }, {times:1});
-  const pendingList = page.waitForRequest(request => request.url().endsWith('/api/reviews'));
-  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true})));
-  await pendingList;
+  await page.evaluate(() => {
+    const original = window.fetch;
+    const gate = new Promise(resolve => { window.releaseReviews = resolve; });
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (args[0] === '/api/reviews') {
+        window.fetch = original;
+        window.listReady = true;
+        await gate;
+      }
+      return response;
+    };
+    window.dispatchEvent(new PageTransitionEvent('pageshow', {persisted:true}));
+  });
+  await page.waitForFunction(() => window.listReady);
   const stackAction = assigned.getByRole('button', {name:'View full stack'});
   const explanation = page.getByText(/no longer includes the current parent/);
   await page.route('**/api/open', route => route.fulfill({status:409, body:'plugin returned stack_changed'}), {times:1});
@@ -356,7 +362,7 @@ try {
     await explanation.waitFor();
     await stackAction.waitFor({state:'hidden'});
   } finally {
-    resumeList();
+    await page.evaluate(() => window.releaseReviews());
   }
   await waitRefresh();
   assert.ok(await explanation.isVisible());
