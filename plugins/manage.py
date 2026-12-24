@@ -260,8 +260,14 @@ def main():
                 validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
                 print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
             else:
-                code = (source / name / "plugin.py").read_bytes()
-                suffix = ["[--watch NUMBER]"] if supports_watch(name, code) else []
+                suffix = []
+                if name in ("github", "gitlab"):
+                    try:
+                        if supports_watch(name, (source / name / "plugin.py").read_bytes()):
+                            suffix = ["[--watch NUMBER]"]
+                    except (OSError, SyntaxError, ValueError):
+                        # Keep listing manifests while editing. check and enable report errors.
+                        pass
                 print(" ".join([name, *spec["arguments"], *suffix]), "—", spec["description"])
         return
     if not NAME.fullmatch(args.name):

@@ -82,6 +82,15 @@ class Catalog(unittest.TestCase):
             self.manage("enable", "--local", name, *args, "--watch", "9", fail=True)
             self.assertEqual(self.config.read_bytes(), before)
 
+    def test_list_during_local_edit(self):
+        (self.catalog / "github" / "plugin.py").write_text("def unfinished(")
+        lines = self.manage("list", "--local").splitlines()
+        self.assertNotIn("--watch", next(row for row in lines if row.startswith("github ")))
+        self.assertIn("--watch", next(row for row in lines if row.startswith("gitlab ")))
+        self.manage("check", "--local", fail=True)
+        self.manage("enable", "--local", "github", "demo/library", self.home, fail=True)
+        self.assertFalse(self.config.exists())
+
     def test_discovery_and_conflicts(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('{"reactions":{},"inbox_port":49100,"plugins":null,"sources":null}')
