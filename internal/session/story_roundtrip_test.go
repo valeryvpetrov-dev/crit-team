@@ -29,6 +29,28 @@ func TestStoryScopeRangeIncludesIgnoredHunks(t *testing.T) {
 	t.Fatalf("range story scope omitted ignored hunks: %+v", scope.Files)
 }
 
+func TestStoryScopeFollowsStackComparison(t *testing.T) {
+	dir := initTestRepo(t)
+	commitAt(t, dir, "hours.txt", "Saturday\n", "initial hours")
+	base := gitT(t, dir, "rev-parse", "HEAD")
+	commitAt(t, dir, "hours.txt", "Sunday\n", "change day")
+	parent := gitT(t, dir, "rev-parse", "HEAD")
+	commitAt(t, dir, "hours.txt", "Sunday at noon\n", "add time")
+	head := gitT(t, dir, "rev-parse", "HEAD")
+	s := &Session{Mode: "git", RepoRoot: dir, VCS: &vcs.GitVCS{},
+		Focus: Focus{Kind: FocusRange, BaseSHA: parent, HeadSHA: head, DefaultSHA: base}}
+	for _, tc := range []struct {
+		mode DiffScope
+		want string
+	}{{DiffScopeFullStack, base}, {DiffScopeLayer, parent}, {DiffScopeFullStack, base}} {
+		s.Focus.DiffScope = tc.mode
+		scope := s.StoryScope(nil)
+		if scope.BaseSHA != tc.want || scope.HeadSHA != head {
+			t.Fatalf("%s scope = %s..%s, want %s..%s", tc.mode, scope.BaseSHA, scope.HeadSHA, tc.want, head)
+		}
+	}
+}
+
 func TestStoryScopeCarriesChangeRequestMetadata(t *testing.T) {
 	tests := []struct {
 		name     string

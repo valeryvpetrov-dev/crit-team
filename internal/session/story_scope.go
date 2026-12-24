@@ -80,7 +80,7 @@ func (s *Session) StoryScope(ignorePatterns []string) StoryScope {
 	// HeadSHA is meaningful only for fixed-range scopes (--pr/--mr/--range). For a
 	// working-tree scope it stays empty (the tree is the head).
 	if focus.Kind == FocusRange {
-		scope.BaseSHA = focus.BaseSHA
+		scope.BaseSHA = focus.DiffBaseSHA()
 		scope.HeadSHA = focus.HeadSHA
 		if focus.Forge == "gitlab" {
 			scope.MRNumber = focus.ChangeNumber

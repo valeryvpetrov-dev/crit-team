@@ -429,7 +429,9 @@ try {
   await narrow.close();
   const accepted = savedComment();
   await suggestion.getByRole('button', {name:'Add to review'}).click();
-  assert.equal((await (await accepted).json()).body, proposal.body);
+  const acceptedComment = await (await accepted).json();
+  assert.equal(acceptedComment.body, proposal.body);
+  assert.equal(acceptedComment.agent_only, undefined);
   await suggestion.waitFor({state:'detached'});
   const menu = page.locator('.crit-team-menu');
   const trigger = group.locator('summary .crit-team-request').first();
@@ -494,6 +496,7 @@ try {
       const line = await (await withDetails).json();
       assert.equal(line.body, '🧪 Add tests for this scenario\n\nDraft for line');
       assert.equal(line.end_line, 3);
+      assert.equal(line.agent_only, true);
     } else {
       await input.fill('');
       await input.press('Escape');
