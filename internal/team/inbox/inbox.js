@@ -1,5 +1,7 @@
 'use strict';
 
+const ui = window.crit.teamUI;
+const {element} = ui;
 const $ = id => document.getElementById(id);
 const queue = $('reviews');
 const status = $('status');
@@ -57,8 +59,7 @@ function explain(message) {
   return message.replace(/plugin returned ([a-z_]+)/g, (original, code) => Object.hasOwn(hints, code) ? hints[code] : original);
 }
 for (const [value, title] of groups) {
-  const tab = element('button', title, 'btn btn-sm');
-  tab.type = 'button';
+  const tab = ui.button(title);
   tab.dataset.state = value;
   tab.addEventListener('click', () => { filter = value; render(); });
   $('filters').appendChild(tab);
@@ -72,13 +73,6 @@ if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
 }
 const authorization = () => 'Bearer ' + (localStorage.getItem('crit-team-inbox-key') || '');
 
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text) node.textContent = text;
-  if (className) node.className = className;
-  return node;
-}
-
 function safeLocal(value) {
   try {
     const url = new URL(value);
@@ -90,9 +84,8 @@ function safeLocal(value) {
   return '';
 }
 
-function button(label, key, handler) {
-  const node = element('button', label);
-  node.type = 'button';
+function button(label, key, handler, classes = '') {
+  const node = ui.button(label, classes);
   node.dataset.key = key;
   node.addEventListener('click', handler);
   return node;
@@ -253,8 +246,7 @@ function renderCard(card) {
       } catch {
         status.textContent = command;
       }
-    });
-    copy.className = 'btn btn-sm';
+    }, 'btn btn-sm');
     row.append(copy);
   }
   return row;
@@ -280,7 +272,7 @@ function column(id, label, cards) {
   section.setAttribute('aria-labelledby', id + '-heading');
   const heading = element('h2', label, 'line');
   heading.id = id + '-heading';
-  heading.append(element('span', String(cards.length), 'comments-panel-count-badge'));
+  heading.append(ui.badge(cards.length));
   section.append(heading);
   if (!cards.length) section.append(element('p', t('No active reviews', 'Нет активных ревью')));
   const buckets = levels.map(() => []);
@@ -288,13 +280,14 @@ function column(id, label, cards) {
   buckets.forEach((items, level) => {
     if (!items.length) return;
     const group = element('section', '', 'group');
-    const divider = element('h3', '', 'crit-story-divider');
+    const divider = ui.divider(levels[level]);
     divider.id = id + '-level-' + level;
     group.setAttribute('aria-labelledby', divider.id);
     const rank = element('span', level ? 'P' + level : '', 'rank crit-story-toc__index');
     rank.dataset.level = level;
     if (!level) rank.append($('pinIcon').content.cloneNode(true));
-    divider.append(rank, levels[level], element('span', String(items.length), 'total'));
+    divider.prepend(rank);
+    divider.append(element('span', items.length, 'total'));
     const list = element('ul', '', 'crit-story-toc');
     list.append(...items.map(renderCard));
     group.append(divider, list);
@@ -314,7 +307,7 @@ function render() {
   groups.forEach(([state, title], index) => {
     const tab = $('filters').children[index];
     const count = matches.filter(card => state === 'all' || card.state === state).length;
-    tab.replaceChildren(title, element('span', String(count), 'comments-panel-count-badge'));
+    tab.replaceChildren(title, ui.badge(count));
     tab.setAttribute('aria-pressed', String(filter === state));
   });
   const cards = matches.filter(card => filter === 'all' || card.state === filter);
@@ -340,7 +333,7 @@ function render() {
     queue.append(rows);
   }
   if (finished.length) {
-    const history = element('details');
+    const history = element('details', null, 'crit-team-details');
     history.id = 'history';
     history.dataset.query = search.value;
     history.dataset.filter = filter;

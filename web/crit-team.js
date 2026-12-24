@@ -5,12 +5,8 @@ window.crit.team = (() => {
   let vocabulary = {};
   let discussions = [];
 
-  function make(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text) node.textContent = text;
-    return node;
-  }
+  const ui = window.crit.teamUI;
+  const {element} = ui;
 
   async function init() {
     try {
@@ -24,7 +20,7 @@ window.crit.team = (() => {
         // Loss of the linked discussion does not block the review.
       }
       for (const warning of discussions.filter(thread => thread.notice)) {
-        const alert = make('p', 'crit-team-notice', warning.notice);
+        const alert = element('p', warning.notice, 'crit-team-notice');
         alert.setAttribute('role', 'status');
         const header = document.querySelector('.header');
         header.classList.add('has-team-notice');
@@ -59,7 +55,7 @@ window.crit.team = (() => {
     const labels = Object.entries(vocabulary);
     const target = reply || comment;
     if (!labels.length && !target.reaction) return;
-    const select = make('select', 'crit-team-reaction');
+    const select = element('select', null, 'settings-select crit-team-reaction');
     select.setAttribute('aria-label', reply ? 'Reaction to reply' : 'Reaction to comment');
     select.appendChild(new Option('React', ''));
     for (const [symbol, label] of labels) select.appendChild(new Option(symbol + ' ' + label, symbol));
@@ -91,7 +87,7 @@ window.crit.team = (() => {
   function renderVisuals(parent, behavior, comparison, screenshots, onComment) {
     const compares = !!comparison;
     const rows = compares ? [comparison] : Array.isArray(behavior) ? behavior : [];
-    const panel = make('div', compares ? 'crit-visual crit-visual--compare' : 'crit-visual');
+    const panel = element('div', null, compares ? 'crit-visual crit-visual--compare' : 'crit-visual');
     const text = value => typeof value === 'string' && value.trim();
     const isImage = value => typeof value === 'string' &&
       /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(value);
@@ -100,48 +96,42 @@ window.crit.team = (() => {
       const left = compares ? item?.before : item?.condition;
       const right = compares ? item?.after : item?.result;
       if (!text(left) || !text(right)) continue;
-      const row = make('div', 'crit-visual__row');
+      const row = element('div', null, 'crit-visual__row');
       for (const [i, value] of [left, right].entries()) {
         if (i) {
-          const arrow = make('span', 'crit-visual__arrow', '→');
+          const arrow = element('span', '→', 'crit-visual__arrow');
           arrow.setAttribute('aria-hidden', 'true');
           row.appendChild(arrow);
         }
-        const side = make('div', 'crit-visual__side');
+        const side = element('div', null, 'crit-visual__side');
         const label = i ? 'After' : 'Before';
-        if (compares) side.appendChild(make('strong', 'crit-visual__label', label));
-        side.appendChild(make('span', 'crit-visual__text', value));
+        if (compares) side.appendChild(element('strong', label, 'crit-visual__label'));
+        side.appendChild(element('span', value, 'crit-visual__text'));
         if (pair) {
-          const frame = make('button', 'crit-visual__frame');
-          frame.type = 'button';
+          const frame = ui.button('', 'crit-visual__frame');
           frame.setAttribute('aria-label', 'Enlarge ' + label.toLowerCase() + ' screenshot');
           frame.addEventListener('click', () => {
-            const dialog = make('dialog', 'crit-visual__dialog');
-            dialog.setAttribute('aria-label', image.alt);
-            const close = make('button', 'btn', 'Close image');
-            close.type = 'button';
+            const dialog = ui.dialog(image.alt, 'crit-visual__dialog');
+            const close = ui.button('Close image');
             close.addEventListener('click', () => dialog.close());
-            dialog.addEventListener('close', () => dialog.remove(), {once: true});
-            dialog.addEventListener('keydown', event => event.stopPropagation());
             dialog.append(close, image.cloneNode());
             document.body.appendChild(dialog);
             dialog.showModal();
           });
-          const image = make('img', 'crit-visual__image');
+          const image = element('img', null, 'crit-visual__image');
           image.alt = label + ': ' + value;
           image.src = i ? screenshots.after : screenshots.before;
           frame.appendChild(image);
           const box = screenshots.focus;
           if (Array.isArray(box) && box.length === 4 && box.every(n => Number.isFinite(n) && n >= 0)
               && box[2] && box[3] && box[0] + box[2] <= 100 && box[1] + box[3] <= 100) {
-            const focus = make('span', 'crit-visual__focus');
+            const focus = element('span', null, 'crit-visual__focus');
             ['left', 'top', 'width', 'height'].forEach((key, j) => { focus.style[key] = box[j] + '%'; });
             frame.appendChild(focus);
           }
           side.appendChild(frame);
           if (onComment) {
-            const comment = make('button', 'btn crit-visual__comment', 'Comment on ' + label.toLowerCase() + ' screenshot');
-            comment.type = 'button';
+            const comment = ui.button('Comment on ' + label.toLowerCase() + ' screenshot', 'btn btn-sm crit-visual__comment');
             comment.addEventListener('click', () => onComment(label, side, comment));
             side.appendChild(comment);
           }
@@ -153,27 +143,64 @@ window.crit.team = (() => {
     if (panel.childElementCount) parent.appendChild(panel);
   }
 
+  function screenshotComment(side, trigger, save) {
+    if (side.querySelector('.comment-form')) return;
+    let saving = false;
+    function close() {
+      form.destroy();
+      trigger.hidden = false;
+      trigger.focus();
+    }
+    const form = window.crit.commentForm.createForm({
+      submitLabel: 'Add comment',
+      // Route the cancel button and Escape through the same themed prompt.
+      confirmDiscard: () => true,
+      async onCancel() {
+        if (saving) return;
+        if (form.getBody().trim() && !await ui.confirmAction('Discard comment?',
+          'Your screenshot comment has not been saved.', 'Discard', true)) return;
+        close();
+      },
+      async onSubmit(body) {
+        if (saving) return;
+        saving = true;
+        form.el.inert = true;
+        try {
+          if (await save(body)) close();
+        } finally {
+          saving = false;
+          form.el.inert = false;
+          if (form.el.isConnected) form.focus();
+        }
+      },
+    });
+    form.getTextarea().setAttribute('aria-label', 'Screenshot comment');
+    trigger.hidden = true;
+    side.append(form.el);
+    form.focus();
+  }
+
   function renderDiscussions(parent, paths) {
     const threads = discussions.filter(thread => !thread.notice && (!paths || paths.has(thread.path)));
     if (!threads.length) return;
-    const container = make('section', 'crit-team-discussions');
-    container.appendChild(make('h3', '', 'Source discussions · ' + threads.length));
+    const container = element('section', null, 'crit-team-discussions');
+    container.appendChild(ui.divider('Source discussions', threads.length));
     for (const discussion of threads) {
-      const thread = make('details', 'crit-team-thread');
+      const thread = element('details', null, 'crit-team-thread');
       const location = discussion.path ?
         discussion.path + (discussion.line ? ':' + discussion.line : '') : 'General discussion';
       const status = discussion.resolved ? 'Resolved' : 'Discussion';
-      thread.appendChild(make('summary', '', location + ' · ' + status));
+      thread.appendChild(element('summary', location + ' · ' + status));
       for (const message of discussion.messages || []) {
-        const line = make('div', 'crit-team-thread__message');
-        if (message.author) line.appendChild(make('strong', '', message.author));
-        line.appendChild(make('p', '', message.body));
+        const line = element('div', null, 'comment-body crit-team-thread__message');
+        if (message.author) line.appendChild(element('strong', message.author));
+        line.appendChild(element('p', message.body));
         thread.appendChild(line);
       }
       try {
         const url = new URL(discussion.url);
         if (url.protocol === 'https:' && !url.username && !url.password) {
-          const link = make('a', '', 'Open original discussion');
+          const link = element('a', 'Open original discussion');
           link.href = url.href;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
@@ -193,20 +220,19 @@ window.crit.team = (() => {
     if (!markable.length) return;
     const remaining = markable.filter(item => item.done < item.total);
     const done = markable.length - remaining.length;
-    const bar = make('div', 'crit-guide-progress');
-    const meter = make('progress');
+    const bar = element('div', null, 'crit-guide-progress');
+    const meter = element('progress');
     meter.setAttribute('aria-label', 'Review progress');
     meter.max = markable.length;
     meter.value = done;
     if (remaining.length) {
-      const start = make('button', 'btn btn-primary', done || remaining[0].done ? 'Continue review' : 'Start review');
-      start.type = 'button';
+      const start = ui.button(done || remaining[0].done ? 'Continue review' : 'Start review', 'btn btn-primary');
       start.addEventListener('click', () => show(remaining[0].page));
       bar.appendChild(start);
     }
-    bar.append(meter, make('span', '', done + ' of ' + markable.length + ' sections reviewed'));
+    bar.append(meter, element('span', done + ' of ' + markable.length + ' sections reviewed'));
     parent.appendChild(bar);
   }
 
-  return {init, reaction, renderVisuals, renderDiscussions, guideProgress};
+  return {init, reaction, renderVisuals, screenshotComment, renderDiscussions, guideProgress};
 })();

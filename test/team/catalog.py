@@ -47,7 +47,8 @@ class Catalog(unittest.TestCase):
     def test_scaffold_and_check_without_execution(self):
         for kind in ("story_generator", "source", "notifier"):
             name = "custom-" + kind.replace("_", "-")
-            self.manage("new", name, "--kind", kind)
+            created = self.manage("new", name, "--kind", kind)
+            self.assertEqual("Crit renders your JSON" in created, kind != "notifier")
             self.manage("new", name, "--kind", kind, fail=True)
             self.assertIn(name, self.manage("check", "--local"))
         self.manage("enable", "--local", "custom-story-generator")

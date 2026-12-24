@@ -1,0 +1,77 @@
+/* Whole-review scenarios and chapter comparisons share the native Story palette. */
+.crit-visual { margin: 16px 0; max-width: 960px; font-size: 14px; line-height: 1.45; }
+.crit-visual__row { display: grid; grid-template-columns: minmax(0, 2fr) 24px minmax(0, 3fr); gap: 8px; align-items: stretch; }
+.crit-visual__row + .crit-visual__row { margin-top: 6px; }
+.crit-visual--compare .crit-visual__row { grid-template-columns: minmax(0,1fr) 24px minmax(0,1fr); }
+.crit-visual__side { display: flex; min-width: 0; flex-direction: column; justify-content: center; gap: 4px; padding: 10px 14px; border-radius: var(--crit-r-md); overflow-wrap: anywhere; background: var(--crit-l-surface-2); }
+.crit-visual--compare .crit-visual__side { justify-content: start; }
+.crit-visual__side:last-child { background: var(--crit-brand-subtle); }
+.crit-visual__arrow { align-self: center; text-align: center; color: var(--crit-story-accent); font-size: 19px; }
+.crit-visual__label { color: var(--crit-fg-secondary); font-size: 12px; }
+.crit-visual__side:last-child .crit-visual__label { color: var(--crit-brand); }
+.crit-visual__frame { position: relative; margin: auto auto 0; max-width: 100%; }
+.crit-visual__image { display: block; max-width: 100%; max-height: 420px; width: auto; height: auto; border-radius: var(--crit-r-sm); }
+.crit-visual__focus { position: absolute; box-shadow: inset 0 0 0 2px var(--crit-brand), 0 0 0 1px var(--crit-l-surface-2); border-radius: var(--crit-r-sm); pointer-events: none; }
+@media (max-width: 720px) {
+  .crit-visual .crit-visual__row { grid-template-columns: minmax(0,1fr); gap: 2px; }
+  .crit-visual__arrow { justify-self: center; transform: rotate(90deg); }
+}
+#teamInboxLink { line-height: normal; text-decoration: none; }
+#teamInboxLink[hidden], #teamGuideButton[hidden], #teamChatButton[hidden] { display: none; }
+.crit-team-reaction { min-width: 0; max-width: min(10rem, 38vw); padding-block: 2px; font-size: 12px; }
+.reply-actions:has(.crit-team-reaction:focus-visible) { opacity: 1; }
+.crit-team-enabled .comment-actions:has(.crit-team-reaction),
+.crit-team-enabled .reply-actions:has(.crit-team-reaction) { align-items: center; flex-wrap: wrap; }
+.crit-visual__comment { align-self: start; margin-top: 4px; }
+.crit-visual__side .comment-form-wrapper { padding: 0; }
+.crit-visual__side .comment-form-actions { flex-wrap: wrap; }
+.crit-visual__side .comment-form textarea { min-height: 80px; resize: vertical; }
+.crit-team-discussions { margin: 20px 0; overflow-wrap: anywhere; }
+.crit-team-thread { padding: 8px 12px; margin: 5px 0; background: var(--crit-l-surface-2); border-radius: var(--crit-r-md); }
+.crit-team-thread > summary, .crit-team-details > summary {
+  color: var(--crit-fg-secondary); cursor: pointer; font-size: 13px; font-weight: 600;
+}
+.crit-team-thread > summary:hover, .crit-team-details > summary:hover { color: var(--crit-brand); }
+.crit-team-thread[open] > summary { margin-bottom: 8px; }
+.crit-team-thread__message { padding: 8px 0; border-top: 1px solid var(--crit-border); }
+.crit-team-thread__message strong { color: var(--crit-fg-secondary); font-size: 12px; }
+.crit-team-thread__message p { white-space: pre-wrap; margin: 2px 0 0; }
+
+/* Let the controls wrap before the repo name or Finish action is clipped. */
+.crit-team-enabled .header-right { flex-wrap: wrap; min-width: 0; max-width: 100%; justify-content: flex-end; }
+@media (max-width: 1120px) {
+  .crit-team-enabled .header { flex-wrap: wrap; row-gap: 8px; }
+  .crit-team-enabled .header-right { gap: 6px; justify-content: flex-start; }
+}
+@media (max-width: 720px) {
+  .crit-team-enabled .header-right > .btn { padding: 6px 9px; font-size: 12px; }
+}
+.crit-guide-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0; color: var(--crit-fg-secondary); font-size: 13px; }
+.crit-guide-progress progress {
+  appearance: none; width: min(120px, 30vw); height: 6px; overflow: hidden;
+  border: 0; border-radius: var(--crit-r-sm); background: var(--crit-border); accent-color: var(--crit-brand);
+}
+.crit-guide-progress progress::-webkit-progress-bar { background: var(--crit-border); }
+.crit-guide-progress progress::-webkit-progress-value { background: var(--crit-brand); }
+.crit-guide-progress progress::-moz-progress-bar { background: var(--crit-brand); }
+.crit-team-dialog {
+  margin: auto;
+  color: var(--crit-fg-primary);
+  background: var(--crit-bg-card);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-lg);
+  box-shadow: var(--crit-shadow);
+  max-height: 95dvh;
+  overflow: auto;
+}
+.crit-team-dialog::backdrop { background: var(--crit-overlay-bg); }
+.crit-team-dialog .confirm-actions-row { flex-wrap: wrap; }
+.crit-team-dialog .confirm-actions-row .btn { min-width: 0; }
+.crit-visual__frame:focus-visible, .crit-team-thread summary:focus-visible,
+.crit-team-details summary:focus-visible { outline: 2px solid var(--crit-brand); outline-offset: 2px; }
+button.crit-visual__frame { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
+.crit-visual__dialog { padding: 12px; max-width: 95vw; }
+.crit-visual__dialog button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
+.crit-visual__dialog img { max-height: none; max-width: none; }
+.header.has-team-notice { flex-wrap: wrap; }
+.crit-team-notice:not(:empty) { flex: 0 0 100%; margin: 6px 0 0; color: var(--crit-fg-primary); font-size: 13px; padding: 6px 10px; border-left: 3px solid var(--crit-visual-accent); background: var(--crit-l-surface-2); overflow-wrap: anywhere; }

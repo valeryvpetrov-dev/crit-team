@@ -8,10 +8,12 @@
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/crit-palette.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/crit-team.css">
   <link rel="stylesheet" href="/inbox.css">
   <script src="/pierre/palettes.js"></script>
   <script src="/crit-theme-palette.js"></script>
   <script src="/theme.js"></script>
+  <script defer src="/crit-team-ui.js"></script>
   <script defer src="/inbox.js"></script>
 </head>
 <body id="home">
@@ -42,17 +44,17 @@
     </div>
     <div id="tools" hidden>
       <nav id="filters" aria-label="Review status"></nav>
-      <input id="search" type="search" placeholder="Search reviews, projects or SHA" aria-label="Search reviews" aria-keyshortcuts="/">
+      <input id="search" class="settings-text-input" type="search" placeholder="Search reviews, projects or SHA" aria-label="Search reviews" aria-keyshortcuts="/">
     </div>
     <p id="status" role="status"></p>
-    <p id="openStatus" role="status"></p>
+    <p id="openStatus" class="crit-team-notice" role="status"></p>
     <div id="reviews"></div>
     <template id="pinIcon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 3 6 6-4 1-4 4v4l-7-7h4l4-4zM9.5 14.5 3 21"/></svg></template>
     <section id="empty" hidden>
       <div class="icon"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 13 7 4h10l4 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1.5 3h5l1.5-3h5"/></svg></div>
       <h2></h2>
     </section>
-    <details id="start">
+    <details class="crit-team-details" id="start">
       <summary data-ru="Начать ревью">Start a review</summary>
       <p data-ru="Запусти команду в терминале и обнови Inbox. Подставь свои ветки и номера запросов.">Run a command in your terminal, then refresh Inbox. Replace branch names and request numbers with your own.</p>
       <dl>
@@ -64,7 +66,7 @@
         <dt data-ru="Документ">Local document</dt><dd><code>crit-team review --no-open plan.md</code></dd>
       </dl>
     </details>
-    <details id="plugins">
+    <details class="crit-team-details" id="plugins">
       <summary data-ru="Подключить плагины">Connect plugins</summary>
       <p data-ru="Запусти команды в терминале. Подставь свои репозиторий, сервер, ID проекта и пути. После настройки перезапусти Inbox.">Run these commands in a terminal. Use your own repository, host, project ID and paths. Restart Inbox after changing sources.</p>
       <dl>

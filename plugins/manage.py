@@ -210,6 +210,8 @@ def scaffold(name, kind):
     write(target / "plugin.json", (json.dumps(spec, indent=2) + "\n").encode())
     write(target / "plugin.py", code)
     print(f"Created {target}. Edit both files, then run crit-team plugins check --local.")
+    if kind != "notifier":
+        print("Crit renders your JSON with the active theme. See plugins/README.md for UI examples.")
 
 
 def status():

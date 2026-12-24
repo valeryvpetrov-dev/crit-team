@@ -653,7 +653,7 @@
       } else {
         diffMode = getSetting('diffMode', 'split');
       }
-      renderAllFiles();
+      refreshDiffMode();
     });
   }
   let diffScope = getSetting('diffScope', null); // null = no preference saved yet
@@ -1328,8 +1328,10 @@
       const chat = document.getElementById('teamChatButton');
       chat.hidden = false;
       chat.addEventListener('click', async () => {
-        if (uiState !== 'reviewing' || finishInFlight ||
-            !window.confirm('Finish this review with feedback in chat?')) return;
+        if (uiState !== 'reviewing' || finishInFlight) return;
+        const confirmed = await window.crit.teamUI.confirmAction('Finish review?',
+          'Save this review as discussed in chat. This does not approve the changes.', 'Finish review');
+        if (!confirmed || uiState !== 'reviewing' || finishInFlight) return;
         await doFinishReview('/api/finish?feedback=chat');
       });
     }
@@ -8575,7 +8577,7 @@
     else document.documentElement.removeAttribute('data-theme');
     applyCritPalette();
     if (pierreView) pierreView.setThemeType(window.crit.pierreAdapter.themeTypeFor(choice));
-    if (storyActive() && window.PierreDiffs) renderStory();
+    if (storyActive() && window.PierreDiffs) refreshStoryFiles();
 
     // The fullscreen clone keeps the old theme's colors — close it, then
     // re-render diagrams in the new theme.
@@ -8640,12 +8642,17 @@
       if (mode === diffMode) return;
       diffMode = mode;
       setSetting('diffMode', mode);
-      document.querySelectorAll('#diffModeToggle .toggle-btn').forEach(function(b) {
-        b.classList.toggle('active', b.dataset.mode === mode);
-      });
-      if (storyActive()) renderStory(); else renderAllFiles();
+      refreshDiffMode();
     });
   });
+
+  function refreshDiffMode() {
+    document.querySelectorAll('#diffModeToggle .toggle-btn').forEach(function(b) {
+      b.classList.toggle('active', b.dataset.mode === diffMode);
+    });
+    if (storyActive()) refreshStoryFiles();
+    else renderAllFiles();
+  }
 
   // ===== Toggle Diff (rendered diff view for file mode) =====
   document.getElementById('diffToggle').addEventListener('click', function() {
@@ -11869,39 +11876,12 @@
     window.crit.team?.renderDiscussions(view, page.refsByFile);
     if (!isSupport && window.crit.team) {
       window.crit.team.renderVisuals(view, null, page.comparison, page.screenshots,
-        (label, side, trigger) => {
-          if (side.querySelector('form')) return;
-          const form = document.createElement('form');
-          form.className = 'crit-visual__comment-form';
-          const input = document.createElement('textarea');
-          input.setAttribute('aria-label', 'Screenshot comment');
-          input.required = true;
-          const submit = document.createElement('button');
-          submit.type = 'submit';
-          submit.className = 'btn';
-          submit.textContent = 'Add comment';
-          const cancel = document.createElement('button');
-          cancel.type = 'button';
-          cancel.className = 'btn';
-          cancel.textContent = 'Cancel';
-          cancel.addEventListener('click', () => { form.remove(); trigger.focus(); });
-          form.append(input, submit, cancel);
-          form.addEventListener('submit', async event => {
-            event.preventDefault();
-            if (!input.value.trim() || submit.disabled) return;
-            submit.disabled = true;
-            const result = await addReviewComment(label + ' screenshot · ' + page.title + '\n\n' + input.value.trim());
-            submit.disabled = false;
-            if (result) { form.remove(); trigger.focus(); }
-          });
-          side.appendChild(form);
-          input.focus();
-        });
+        (label, side, trigger) => window.crit.team.screenshotComment(side, trigger,
+          body => addReviewComment(label + ' screenshot · ' + page.title + '\n\n' + body)));
       if (page.threadID) {
         const original = reviewComments.find(comment => comment.id === page.threadID);
         if (original) {
-          const heading = document.createElement('h3');
-          heading.textContent = 'Discussion';
+          const heading = window.crit.teamUI.divider('Discussion');
           const thread = createPanelCommentCard(original, '');
           thread.dataset.teamThread = original.id;
           view.append(heading, thread);
@@ -12188,16 +12168,28 @@
   }
 
   function renderStoryFileByPath(filePath) {
+    return refreshStoryFiles(filePath);
+  }
+
+  // Refresh only the diff groups when the viewport, mode or palette changes.
+  // Keep the chapter, its discussions and unsent screenshot comments mounted.
+  function refreshStoryFiles(onlyPath) {
     if (!storyState || storyView === 'overview') return false;
     const page = storyPageById(storyView);
-    if (!page || !page.refsByFile || !page.refsByFile.has(filePath)) return false;
+    if (!page || !page.refsByFile) return false;
     const view = document.getElementById('crit-story-view-' + storyPageId(page));
     if (!view) return false;
-    const oldSection = view.querySelector('.crit-story-file-group[data-story-file="' + CSS.escape(filePath) + '"]');
-    if (!oldSection) return false;
-    const replacement = renderStoryFileGroup(page, filePath, page.refsByFile.get(filePath), storySupportReasonForFile(page, filePath));
-    cleanUpStoryDiffs(oldSection);
-    oldSection.replaceWith(replacement);
+    const selector = onlyPath === undefined ? '.crit-story-file-group[data-story-file]' :
+      '.crit-story-file-group[data-story-file="' + CSS.escape(onlyPath) + '"]';
+    const sections = view.querySelectorAll(selector);
+    if (!sections.length) return false;
+    for (const oldSection of sections) {
+      const filePath = oldSection.dataset.storyFile;
+      const replacement = renderStoryFileGroup(page, filePath, page.refsByFile.get(filePath), storySupportReasonForFile(page, filePath));
+      replacement.open = oldSection.open;
+      cleanUpStoryDiffs(oldSection);
+      oldSection.replaceWith(replacement);
+    }
     renderPluggableBlocks();
     rebuildNavList();
     applyHideResolved();

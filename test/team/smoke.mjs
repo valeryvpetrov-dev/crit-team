@@ -153,7 +153,14 @@ try {
     return ['127.0.0.1', 'localhost'].includes(host) || /^review-[a-f0-9]{24}\.localhost$/.test(host)
       ? route.continue() : route.abort();
   });
+  const sharedUI = () => page.evaluate(() => ({
+    css: Array.from(document.styleSheets, sheet => sheet.href && new URL(sheet.href).pathname)
+      .filter(path => ['/theme.css','/crit-palette.css','/style.css','/crit-team.css'].includes(path)),
+    components: typeof window.crit?.teamUI?.divider === 'function',
+  }));
   await page.goto(inboxLink);
+  const inboxUI = await sharedUI();
+  assert.deepEqual(inboxUI, {css:['/theme.css','/crit-palette.css','/style.css','/crit-team.css'], components:true});
   await page.waitForFunction(() => document.documentElement.dataset.critPalette);
   assert.equal(await page.locator('.header-logo').count(), 1);
   const palette = await fetch(inboxURL + 'pierre/palettes.js', {headers: {'Accept-Encoding':'identity'}});
@@ -269,12 +276,33 @@ try {
   assert.equal(repeated.story.support[0].hunk_refs.length, 1);
   await page.goto(url);
   await page.getByRole('button', {name: /Documentation · plan.md/}).first().waitFor();
+  assert.deepEqual(await sharedUI(), inboxUI);
+  const reviewSize = page.viewportSize();
+  for (const width of [375, 768, 900, 1100, 1280]) {
+    await page.setViewportSize({width, height:800});
+    assert.ok(await page.locator('#finishBtn').evaluate(button => {
+      const rect = button.getBoundingClientRect();
+      return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+    }), 'Finish remains reachable at width ' + width);
+  }
+  await page.setViewportSize(reviewSize);
   await page.locator('.crit-story-prologue .crit-render svg').first().waitFor();
   await page.getByRole('button', {name:'Start review', exact:true}).waitFor();
   await page.keyboard.press('Shift+J');
   await page.getByText('Saturday', {exact: true}).first().waitFor();
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
+  await page.getByRole('button', {name:'Comment on before screenshot'}).click();
+  const resizeDraft = page.getByRole('textbox', {name:'Screenshot comment'});
+  await resizeDraft.fill('Keep this draft');
+  await page.setViewportSize({width:390,height:844});
+  await page.locator('.crit-story-file-group code[data-unified]').first().waitFor();
+  await page.setViewportSize(reviewSize);
+  await page.locator('.crit-story-file-group code[data-additions]').first().waitFor();
+  assert.equal(await resizeDraft.inputValue(), 'Keep this draft');
+  await resizeDraft.fill('');
+  await resizeDraft.press('Escape');
+  await resizeDraft.waitFor({state:'detached'});
   for (const [label, expected] of [['before',before], ['after',after]]) {
     await page.getByRole('button', {name:'Enlarge ' + label + ' screenshot'}).click();
     const enlarged = page.locator('.crit-visual__dialog img');
@@ -295,7 +323,14 @@ try {
   }
   await page.keyboard.press('Shift+J');
   await page.getByRole('button', {name: 'Comment on after screenshot'}).click();
-  await page.getByRole('textbox', {name: 'Screenshot comment'}).fill('Confirm the Sunday time.');
+  const draftInput = page.getByRole('textbox', {name: 'Screenshot comment'});
+  await draftInput.fill('Confirm the Sunday time.');
+  assert.ok(await page.locator('.crit-visual .comment-form .btn-primary').isVisible());
+  await page.keyboard.press('Escape');
+  const discard = page.getByRole('dialog', {name:'Discard comment?'});
+  await discard.getByRole('button', {name:'Cancel'}).click();
+  await discard.waitFor({state:'detached'});
+  assert.equal(await draftInput.inputValue(), 'Confirm the Sunday time.');
   const sent = page.waitForResponse(response => response.url().endsWith('/api/comments') && response.request().method() === 'POST');
   await page.getByRole('button', {name: 'Add comment', exact: true}).last().click();
   assert.ok((await sent).ok());
@@ -339,9 +374,16 @@ try {
   await page.goto(delta.url);
   await page.getByRole('button', {name: 'Finish Review', exact: true}).waitFor();
   await page.locator('#teamChatButton').waitFor();
-  page.once('dialog', dialog => dialog.accept());
+  const chatDialog = page.getByRole('dialog', {name:'Finish review?'});
+  await page.locator('#teamChatButton').click();
+  await chatDialog.waitFor();
+  assert.equal(await chatDialog.locator(':focus').innerText(), 'Cancel');
+  await page.keyboard.press('Escape');
+  await chatDialog.waitFor({state:'detached'});
+  assert.ok(await page.locator('#teamChatButton').isEnabled());
   const discussed = page.waitForResponse(response => response.url().endsWith('/api/finish?feedback=chat'));
   await page.locator('#teamChatButton').click();
+  await chatDialog.getByRole('button', {name:'Finish review'}).click();
   assert.ok((await discussed).ok());
   const result = JSON.parse(await run(['team', 'result', '--session', delta.id,
     '--generation', delta.generation, '--round', String(delta.round)]));
@@ -424,6 +466,8 @@ try {
   assert.equal(generated.chapters[0].title, 'plan.md');
   await page.getByRole('button', {name:'Start review', exact:true}).click();
   await page.locator('.crit-team-thread summary').first().click();
+  await page.locator('.crit-team-discussions .crit-story-divider .comments-panel-count-badge').first().waitFor();
+  await page.locator('.crit-team-thread .comment-body').first().waitFor();
   await page.getByText('Does this cover Sundays?', {exact:true}).first().waitFor();
   const direct = new URL(page.url());
   direct.hostname = '127.0.0.1';
@@ -585,7 +629,13 @@ try {
   const localDocs = join(temp, 'local-docs');
   await mkdir(localDocs);
   await writeFile(join(localDocs, 'Checklist.md'), '# Review checklist');
-  await run(['plugins', 'enable', 'documents', localDocs]);
+  // A freshly scaffolded source gets exactly the same host UI as a catalog plugin.
+  await run(['plugins', 'new', 'my-docs', '--kind', 'source']);
+  const script = join(project, 'plugins', 'my-docs', 'plugin.py');
+  const code = await readFile(script, 'utf8');
+  await writeFile(script, code.replace('"Document"', '"<em>Reading list</em>"'));
+  await run(['plugins', 'check', '--local']);
+  await run(['plugins', 'enable', '--local', 'my-docs', localDocs]);
   const watchInbox = start(['inbox', '--port', '0']);
   await page.goto(await waitOutput(watchInbox.stdout, /http:\/\/127\.0\.0\.1:[0-9]+\/#key=[a-zA-Z0-9_-]{43}/));
   const watchURL = new URL(page.url()).origin;
@@ -593,6 +643,17 @@ try {
   await watched.waitFor();
   const checklist = page.locator('#mine li').filter({hasText:'Checklist.md'});
   await checklist.waitFor();
+  await checklist.getByText('<em>Reading list</em>', {exact:true}).waitFor();
+  assert.equal(await checklist.locator('em').count(), 0);
+  for (const card of [watched, checklist]) {
+    assert.equal(await card.locator('.crit-story-toc__title .primary').count(), 1);
+    assert.equal(await card.locator('.ft-toggle.pin').count(), 1);
+  }
+  const cardStyle = card => card.locator('.primary').evaluate(node => {
+    const {fontFamily, fontSize, fontWeight, color} = getComputedStyle(node);
+    return {fontFamily, fontSize, fontWeight, color};
+  });
+  assert.deepEqual(await cardStyle(checklist), await cardStyle(watched));
   await watched.locator('.pin').click();
   assert.equal(await watched.locator('.pin').getAttribute('aria-pressed'), 'true');
   assert.equal(await checklist.locator('.pin').getAttribute('aria-pressed'), 'false');
@@ -613,6 +674,7 @@ try {
   await waitSnapshot();
   const docCard = await page.evaluate(async () => (await fetch('/api/team/card')).json());
   assert.equal(docCard.own, true);
+  assert.equal(docCard.plugin, 'my-docs');
   const eventDir = join(board, '..');
   let ready;
   for (let n = 0; n < 60 && !ready; n++) {

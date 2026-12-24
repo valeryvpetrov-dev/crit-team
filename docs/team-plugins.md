@@ -8,6 +8,17 @@ Use `crit-team plugins new my-guide` to create a template. Run `crit-team plugin
 
 Keep source IDs stable across revisions and unique per project. Team uses the most recent single-layer Finish for a matching plugin and card ID among the latest 20 results. It checks the clone identity before opening a local delta. Supplying an explicit previous range takes precedence. The host sets the state, verdict, generation and round of local reviews.
 
+<a id="rendering"></a>
+## Rendering plugin output
+
+The host renders every catalog and local plugin using the current Crit palette. Sources supply cards and discussions, Story generators supply the overview and chapters, and notifiers receive events without adding browser controls. Use the existing [fields and comparison example](../plugins/README.md#ui). Card labels and discussion messages are plain text. Review documents and Story Markdown go through their usual renderers. The host does not load plugin stylesheets, scripts or templates.
+
+To preview a local change, run `crit-team plugins check --local`, then repeat `enable --local` with the same arguments. Restart Inbox for sources or open a fresh range for a generator. Check the result in light and dark mode and at phone width. Changing a plugin does not require a Crit build.
+
+If a feature needs a new control, add it to the host once. Reuse the controls in `web/style.css`, the shared factories in `web/crit-team-ui.js` and the comment form in `web/crit-comment-form.js`. Put shared layout in `web/crit-team.css` and queue layout in `internal/team/inbox/inbox.css`. Use the existing `--crit-*` theme variables. Keep class names and actions in the host and pass labels as text. Host changes require a rebuild.
+
+Run `bash scripts/check-css-vars.sh` and `make test-team` after changing the host. The browser test creates a local source and compares its card with a catalog card. It also checks that a label containing markup stays plain text.
+
 ## Configure a plugin
 
 Edit `team.json` in the Crit Team user configuration directory. On macOS and Linux this is `$XDG_CONFIG_HOME/crit-team/team.json`, with `~/.config` as the default configuration root. On Windows without XDG, use `%USERPROFILE%\.crit-team\team.json`. Restart Inbox after changing its settings.

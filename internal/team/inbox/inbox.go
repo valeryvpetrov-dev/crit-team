@@ -24,7 +24,7 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(assets)))
 	// Expose only Crit's shared design assets, not the review application.
-	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-theme-palette.js", "favicon.svg"} {
+	for _, name := range []string{"theme.css", "crit-palette.css", "style.css", "crit-team.css", "crit-team-ui.js", "crit-theme-palette.js", "favicon.svg"} {
 		mux.HandleFunc("GET /"+name, func(w http.ResponseWriter, r *http.Request) {
 			http.ServeFileFS(w, r, webassets.FS, name)
 		})
