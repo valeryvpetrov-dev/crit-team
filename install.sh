@@ -5,7 +5,7 @@ cd -P "$(dirname "$0")"
 if [ -f ./crit-team ] && [ ! -f ./Makefile ]; then
     source_path=./crit-team
 elif [ -f ./Makefile ] && [ -f ./go.mod ]; then
-    make team
+    sh scripts/build-team.sh
     source_path=./dist/crit-team
 else
     echo "Extract the full Crit Team archive before installing." >&2

@@ -104,7 +104,7 @@ test-preview: build
 
 .PHONY: team
 team:
-	CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags '-s -w -X main.version=0.25.1-team.6 -X github.com/tomasz-tomczyk/crit/internal/userdirs.appName=crit-team' -o dist/crit-team ./cmd/crit
+	@sh scripts/build-team.sh
 
 .PHONY: team-dist
 team-dist:

@@ -155,6 +155,11 @@ try {
   });
   await page.goto(inboxLink);
   await page.getByText('crit-team review --no-open plan.md', {exact: true}).waitFor();
+  await page.getByText('Connect plugins', {exact: true}).click();
+  await page.getByText('--watch 17', {exact: true}).waitFor();
+  await page.setViewportSize({width: 360, height: 720});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await page.setViewportSize({width: 1280, height: 720});
   const document = start(['review', '--no-open', 'plan.md']);
   await waitOutput(document.stderr, /Started crit daemon/);
   const doc = await waitCard(card => card.title === 'plan.md');
@@ -320,7 +325,7 @@ try {
   await page.goto(inboxURL);
   const assigned = page.locator('li').filter({hasText:'Library schedule review'});
   await assigned.waitFor();
-  await page.getByRole('button', {name:/^Assigned/}).click();
+  await page.getByRole('button', {name:/^Incoming/}).click();
   await page.keyboard.press('/');
   const search = page.getByRole('searchbox');
   await page.keyboard.type('missingjk');

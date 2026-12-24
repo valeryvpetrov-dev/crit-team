@@ -10,7 +10,8 @@ SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 
 
 class Project:
-    def __init__(self, state, host, project, repo):
+    def __init__(self, state, host, project, repo, watch=None):
+        self.watch = int(watch) if watch is not None else None
         self.state, self.host, self.project, self.repo = state, host, int(project), repo
         self.endpoint = f"projects/{self.project}"
         self.prefix = hashlib.sha256(f"{host}/{project}".encode()).hexdigest()[:24]
@@ -46,16 +47,23 @@ class Project:
                 return
         raise PluginError("too_many_results")
 
-    def assigned(self, row):
-        return (row["target_project_id"] == self.project and row["state"] == "opened"
-                and not row["draft"] and row["author"]["id"] != self.uid
+    def selected(self, row):
+        if row["target_project_id"] != self.project or row["state"] != "opened" or row["draft"]:
+            return False
+        if self.watch is not None:
+            return row["iid"] == self.watch
+        return (row["author"]["id"] != self.uid
                 and any(person["id"] == self.uid for person in row["reviewers"]))
 
     def reviews(self):
         path = f"{self.endpoint}/merge_requests?state=opened&scope=all&reviewer_id={self.uid}"
-        return [row for row in self.pages(path) if self.assigned(row) and SHA.fullmatch(row.get("sha") or "")]
+        rows = (self.pages(path) if self.watch is None
+                else [self.get(f"{self.endpoint}/merge_requests/{self.watch}")])
+        return [row for row in rows if self.selected(row) and SHA.fullmatch(row.get("sha") or "")]
 
     def stack(self, row, rows):
+        if self.watch is not None:
+            return []
         parents = []
         seen = {row["iid"]}
         while row["source_project_id"] == self.project:
@@ -74,9 +82,11 @@ class Project:
         return []
 
     def revision(self, iid, head):
+        if self.watch is not None and iid != self.watch:
+            raise PluginError("wrong_target")
         row = self.get(f"{self.endpoint}/merge_requests/{iid}")
         refs = row.get("diff_refs") or {}
-        if (row["iid"] != iid or not self.assigned(row) or row["sha"] != head
+        if (row["iid"] != iid or not self.selected(row) or row["sha"] != head
                 or refs.get("head_sha") != head or not SHA.fullmatch(head)
                 or not SHA.fullmatch(refs.get("base_sha") or "")):
             raise PluginError("revision_changed")
@@ -106,7 +116,7 @@ class Project:
 def listing(data, state, *args):
     project = Project(state, *args)
     rows = project.reviews()
-    return [{"id": f"{project.prefix}-{row['iid']}", "kind": "Assignment",
+    return [{"id": f"{project.prefix}-{row['iid']}", "kind": "Watched MR" if project.watch else "Merge request",
              "title": f"!{row['iid']} {row['title']}", "project": project.label,
              "head": row["sha"], "started_at": row["updated_at"],
              "has_stack": bool(project.stack(row, rows))} for row in rows]

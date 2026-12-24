@@ -19,7 +19,7 @@ const rejectedStacks = new Set();
 let reviews = [];
 let filter = 'all';
 const search = $('search');
-const groups = [['all', 'All'], ['open', 'Open'], ['assigned', 'Assigned'], ['finished', 'Finished']];
+const groups = [['all', 'All'], ['open', 'Open'], ['assigned', 'Incoming'], ['finished', 'Finished']];
 const hints = {
   check_gh: 'Check gh auth status and your repository access.',
   check_glab: 'Check glab auth status and your repository access.',
@@ -166,7 +166,7 @@ function render() {
   const cards = matches.filter(card => filter === 'all' || card.state === filter);
   const focused = queue.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   queue.replaceChildren();
-  for (const [title, state] of [['Open', 'open'], ['Assigned', 'assigned'], ['Finished', 'finished']]) {
+  for (const [title, state] of [['Open', 'open'], ['Incoming', 'assigned'], ['Finished', 'finished']]) {
     const group = cards.filter(card => card.state === state);
     if (!group.length) continue;
     const list = element('ul');

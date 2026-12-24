@@ -56,6 +56,21 @@ class Catalog(unittest.TestCase):
         code.write_text("OPERATIONS = {}")
         self.manage("check", fail=True)
 
+    def test_local_plugin_upgrades_on_explicit_enable(self):
+        docs = self.home / "Notes"
+        docs.mkdir()
+        (docs / "hours.md").write_text("# Hours")
+        self.manage("new", "my-docs", "--kind", "source")
+        args = ("enable", "--local", "my-docs", docs)
+        self.manage(*args)
+        source = self.catalog / "my-docs" / "plugin.py"
+        source.write_text(source.read_text().replace('"Document"', '"Reading list"'))
+        self.assertEqual(self.call("my-docs", "reviews.list", {})[0]["kind"], "Document")
+        self.manage(*args)
+        self.assertEqual(self.call("my-docs", "reviews.list", {})[0]["kind"], "Reading list")
+        self.assertEqual(self.settings()["sources"], ["my-docs"])
+        self.manage(*args, "--watch", "3", fail=True)
+
     def test_discovery_and_conflicts(self):
         self.config.parent.mkdir(parents=True)
         self.config.write_text('{"reactions":{},"inbox_port":49100,"plugins":null,"sources":null}')
@@ -204,6 +219,27 @@ print(json.dumps(json.loads(pathlib.Path(__file__).with_suffix('.json').read_tex
         self.assertEqual((thread["line"], stale["line"]), (3, 0))
         self.call("github", "reviews.open", dict(card, id="42-7"), "wrong_target")
         self.call("github", "reviews.open", dict(card, head="b"*40), "revision_changed")
+        cmd = ("enable", "github", "demo/library", repo)
+        for value in ["0", "-1", "3?x", "1/2", "12345678901"]:
+            self.manage(*cmd, "--watch", value, fail=True)
+        detail = "repos/demo/library/pulls/7"
+        own = dict(row, requested_reviewers=[], user=dict(id=2))
+        responses[detail] = own
+        fake.with_suffix(".json").write_text(json.dumps(responses))
+        self.call("github", "reviews.open", card, "revision_changed")
+        self.manage(*cmd, "--watch", "7")
+        watched, = self.call("github", "reviews.list", {})
+        self.assertEqual(watched["kind"], "Watched PR")
+        self.assertEqual(self.call("github", "reviews.open", watched), target)
+        self.call("github", "reviews.open", dict(watched, id="33-8"), "wrong_target")
+        self.call("github", "reviews.open", dict(watched, head="b"*40), "revision_changed")
+        for change in [dict(draft=True), dict(state="closed"), dict(number=8), dict(base=dict(repo=dict(id=55), sha="a"*40))]:
+            responses[detail] = dict(own, **change)
+            fake.with_suffix(".json").write_text(json.dumps(responses))
+            self.assertEqual(self.call("github", "reviews.list", {}), [])
+            self.call("github", "reviews.open", watched, "revision_changed")
+        self.manage(*cmd)
+        responses[detail] = row
         del responses["repos/demo/library/pulls/7/comments?per_page=100&page=1"]
         fake.with_suffix(".json").write_text(json.dumps(responses))
         fallback = self.call("github", "reviews.open", card)
@@ -266,6 +302,27 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.assertNotIn("Environment", upgraded)
         self.assertNotIn("Timeout_Seconds", upgraded)
         self.assertTrue(upgraded["include_scope"])
+        cmd = ("enable", "gitlab", "gitlab.example.org", "42", repo)
+        self.manage(*cmd, "--watch", "2")
+        detail = path + "/2"
+        original = api[detail]
+        api[detail] = dict(original, reviewers=[])
+        fixture.write_text(json.dumps(api))
+        watched, = self.call("gitlab", "reviews.list", {})
+        self.assertFalse(watched["has_stack"])
+        self.assertEqual(watched["kind"], "Watched MR")
+        self.assertEqual(self.call("gitlab", "reviews.open", watched)["base"], "b"*40)
+        self.call("gitlab", "reviews.open", dict(watched, id=watched["id"][:-1]+"1"), "wrong_target")
+        self.call("gitlab", "reviews.open", dict(watched, scope="stack"), "stack_changed")
+        self.call("gitlab", "reviews.open", dict(watched, head="a"*40), "revision_changed")
+        for change in [dict(iid=1), dict(draft=True), dict(state="merged"), dict(target_project_id=43)]:
+            api[detail] = dict(original, **change)
+            fixture.write_text(json.dumps(api))
+            self.assertEqual(self.call("gitlab", "reviews.list", {}), [])
+            self.call("gitlab", "reviews.open", watched, "revision_changed")
+        api[detail] = original
+        fixture.write_text(json.dumps(api))
+        self.manage(*cmd)
         first, second = self.call("gitlab", "reviews.list", {})
         if os.environ.get("CRIT_TEAM_BINARY"):
             cli = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()

@@ -117,7 +117,9 @@ def unique(pairs):
     return obj
 
 
-def update(action, name, values, source=ROOT):
+def update(action, name, values, source=ROOT, watch=None):
+    if watch is not None and (name not in ("github", "gitlab") or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
+        raise ValueError("Use --watch with a positive PR or MR number for github or gitlab")
     root = profile()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (root / ".catalog.lock").open("a") as lock:
@@ -158,7 +160,10 @@ def update(action, name, values, source=ROOT):
                 raise ValueError(f"Disable the current {kind} first")
             if old and old["operations"] != OPERATIONS[kind]:
                 raise ValueError("Disable the old plugin before changing its kind")
-            plugins[name] = install(folder, name, spec, arguments(spec, values), old, source)
+            params = arguments(spec, values)
+            if watch is not None:
+                params.append(watch)
+            plugins[name] = install(folder, name, spec, params, old, source)
             if kind == "source":
                 if name not in sources:
                     config["sources"] = sources + [name]
@@ -224,6 +229,8 @@ def main():
         sub = commands.add_parser(action)
         sub.add_argument("--local", action="store_true", help="use plugins under the current directory")
         if action == "enable":
+            sub.add_argument("--watch", metavar="NUMBER",
+                             help="show only this open GitHub PR or GitLab MR instead of assignments")
             sub.add_argument("name")
             sub.add_argument("values", nargs="*")
     args = parser.parse_args()
@@ -239,13 +246,14 @@ def main():
                 validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
                 print("OK", name, "·", ", ".join(OPERATIONS[spec["kind"]]))
             else:
-                print(" ".join([name, *spec["arguments"]]), "—", spec["description"])
+                suffix = ["[--watch NUMBER]"] if name in ("github", "gitlab") else []
+                print(" ".join([name, *spec["arguments"], *suffix]), "—", spec["description"])
         return
     if not NAME.fullmatch(args.name):
         raise ValueError("Invalid plugin name")
     if args.action == "new":
         return scaffold(args.name, args.kind)
-    update(args.action, args.name, getattr(args, "values", []), source)
+    update(args.action, args.name, getattr(args, "values", []), source, getattr(args, "watch", None))
 
 
 if __name__ == "__main__":

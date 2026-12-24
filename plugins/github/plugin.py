@@ -10,7 +10,8 @@ SHA = re.compile(r"[a-f0-9]{40}|[a-f0-9]{64}")
 
 
 class Project:
-    def __init__(self, state, name, repo):
+    def __init__(self, state, name, repo, watch=None):
+        self.watch = int(watch) if watch is not None else None
         self.state, self.repo = state, repo
         if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", name) or name.split("/")[1] in (".", ".."):
             raise PluginError("project_mismatch")
@@ -49,10 +50,18 @@ class Project:
                 return
         raise PluginError("too_many_results")
 
-    def assigned(self, row):
-        return (row["base"]["repo"]["id"] == self.project and row["state"] == "open"
-                and not row["draft"] and row["user"]["id"] != self.uid
+    def selected(self, row):
+        if row["base"]["repo"]["id"] != self.project or row["state"] != "open" or row["draft"]:
+            return False
+        if self.watch is not None:
+            return row["number"] == self.watch
+        return (row["user"]["id"] != self.uid
                 and any(person["id"] == self.uid for person in row["requested_reviewers"]))
+
+    def reviews(self):
+        if self.watch is not None:
+            return [self.get(f"{self.endpoint}/pulls/{self.watch}")]
+        return self.pages("pulls", "state=open&")
 
     def discussions(self, number, head):
         comments = list(self.pages(f"pulls/{number}/comments"))
@@ -76,11 +85,11 @@ class Project:
 
 def listing(data, state, *args):
     project = Project(state, *args)
-    return [{"id": f"{project.project}-{row['number']}", "kind": "Pull request",
+    return [{"id": f"{project.project}-{row['number']}", "kind": "Watched PR" if project.watch else "Pull request",
              "title": f"#{row['number']} {row['title']}", "project": project.label,
              "head": row["head"]["sha"], "started_at": row["updated_at"]}
-            for row in project.pages("pulls", "state=open&")
-            if project.assigned(row) and SHA.fullmatch(row["head"]["sha"])]
+            for row in project.reviews()
+            if project.selected(row) and SHA.fullmatch(row["head"]["sha"])]
 
 
 def open_review(data, state, *args):
@@ -89,9 +98,11 @@ def open_review(data, state, *args):
     if not match:
         raise PluginError("wrong_target")
     number, head = int(match[1]), data["head"]
+    if project.watch is not None and number != project.watch:
+        raise PluginError("wrong_target")
     row = project.get(f"{project.endpoint}/pulls/{number}")
     base = row["base"]["sha"]
-    if (row["number"] != number or not project.assigned(row) or row["head"]["sha"] != head
+    if (row["number"] != number or not project.selected(row) or row["head"]["sha"] != head
             or not SHA.fullmatch(head) or not SHA.fullmatch(base)):
         raise PluginError("revision_changed")
     ancestor = project.git("merge-base", base, head, error="fetch_commits")
