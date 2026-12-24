@@ -32,6 +32,8 @@ The host owns the diff and session, Git snapshots, validation of visible lines, 
 
 For existing installations, set `CRIT_TEAM_PROFILE=crit` only in the migration wrapper to keep the original Crit state and hooks. Team plugins use their own configuration directory. An optional agent launcher can pin an alternate browser client with `CRIT_TEAM_AGENT_CLIENT` (absolute ZIP path) and `CRIT_TEAM_AGENT_DIGEST` (SHA-256). Treat this as trusted executable code. It can read the entire review. Keep the bundle outside source repositories. Use a fresh daemon to change the client.
 
+For a trusted agent client embedded by a local Inbox, the launcher can set `CRIT_TEAM_AGENT_INBOX_PORT` to a single port from 1024 to 65535. This permits only the additional parent `http://127.0.0.1:<port>` for the main review page, only on the IPv4 loopback listener without a public URL. Leave this unset for standalone reviews. Start the Inbox first and keep its port under your control.
+
 ## Configure a plugin
 
 Edit `team.json` in the Crit Team user configuration directory. On macOS and Linux this is `$XDG_CONFIG_HOME/crit-team/team.json`, with `~/.config` as the default configuration root. On Windows without XDG, use `%USERPROFILE%\.crit-team\team.json`. Restart Inbox after changing its settings.
@@ -94,6 +96,12 @@ The host starts one process per request. It sends a UTF-8 JSON object to stdin a
 | `events.notify` for `sound` | Only `kind`, one of `review.ready`, `reviews.updated` or `review.finished` | Empty object |
 
 Set `queue_hints` to `true` on a source command only if it accepts additional fields. With that opt-in, `reviews.list` can receive `size_hints: true` and a `followup` map from card IDs to previous completion timestamps. If `include_scope` is also set, `reviews.open` can receive `followup: "true"`. Reinstall the bundled GitHub and GitLab sources to enable these options. Existing sources keep their original request format.
+
+### Embedded reviews and linked cards
+
+Enable the Inbox with `crit-team plugins enable inbox --embed` and restart it. The default is `--standalone`. The embedded view uses a per-launch frame key and the registered loopback port. A managed review still requires its own access key. Its iframe uses a separate partitioned, host-only cookie. Only the active review window can establish the navigation channel. A saved Finish triggers a fresh queue check. A preparing card becomes available when preparation ends.
+
+Enable `review-sequence` to show navigation and scope controls in the embedded view. For a linked child in `reviews.list`, set `has_stack: true`, `parent_id` to the direct parent card ID and `parent_head` to its full commit ID. Both cards must belong to the same source. Skip the link when the parent is ambiguous or its revision is unknown. A source can offer `has_delta: true` independently. Validate the selected head and scope again on open. The bundled GitLab source uses the existing size hints request for this metadata.
 
 To place a card in **My changes**, send `"own": true` in both `reviews.list` and `reviews.open`. This optional flag only changes the Inbox column. Local reviews default to **My changes**, plugin sources to **Others’ changes**. Keep checking access and revision on open.
 

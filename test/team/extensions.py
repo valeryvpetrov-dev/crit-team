@@ -52,7 +52,7 @@ class Profiles(unittest.TestCase):
             return res.read()
 
     def test_profiles_and_rounds(self):
-        self.assertEqual(len(self.cli("plugins", "check").splitlines()), 21)
+        self.assertEqual(len(self.cli("plugins", "check").splitlines()), 22)
         registry = json.loads((ROOT / "plugins/extensions.json").read_text())
         provider = self.home / "example-provider"
         provider.write_text("""#!/usr/bin/env python3

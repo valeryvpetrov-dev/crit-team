@@ -1,0 +1,134 @@
+// Real protected snapshots, a local two-step source, no forge credentials.
+import assert from 'node:assert/strict';
+import {execFile, spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {promisify} from 'node:util';
+import {chromium} from '../e2e/node_modules/playwright/index.mjs';
+
+const root = await mkdtemp(join(tmpdir(), 'sequence-'));
+const env = {HOME:root, PATH:process.env.PATH, GIT_CONFIG_NOSYSTEM:'1'};
+const binary = resolve(process.env.CRIT_TEAM_BINARY || 'dist/crit-team');
+const command = (cmd, ...args) => promisify(execFile)(cmd, args, {cwd:root, env, timeout:30000}).then(r => r.stdout.trim());
+const team = (...args) => command(binary, ...args);
+const git = (...args) => command('git', ...args);
+let child, browser, page;
+try {
+  const repository = root;
+  await git('init', '-b', 'main');
+  await git('config', 'user.name', 'Test');
+  await git('config', 'user.email', 'test@example.invalid');
+  const commits = [];
+  for (const hour of [9,10,11,12]) {
+    await writeFile(join(root, 'hours.py'), 'opens = ' + hour + '\n');
+    await git('add', 'hours.py');
+    await git('commit', '-m', 'Set opening hour to ' + hour);
+    commits.push(await git('rev-parse', 'HEAD'));
+  }
+  const [base, parent, previous, head] = commits;
+  const first = {id:'first', head:parent, title:'!1 Set weekday hours'};
+  const second = {id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
+  const source = join(root, 'sample.cjs');
+  await writeFile(source, `
+    const input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+    const cards = ${JSON.stringify([first,second])};
+    const targets = ${JSON.stringify({
+      first:{repository, base, head:parent, title:first.title},
+      second:{repository, base:parent, head, full_base:base, previous, previous_base:parent, title:second.title},
+    })};
+    const data = input.operation === 'reviews.list' ? cards : targets[input.data.id];
+    process.stdout.write(JSON.stringify({version:1,id:input.id,data}));
+  `);
+  const config = join(root, '.config', 'crit-team');
+  await mkdir(config, {recursive:true});
+  await writeFile(join(config, 'team.json'), JSON.stringify({sources:['sample'], plugins:{
+    sample:{program:process.execPath, args:[source], include_scope:true, operations:['reviews.list','reviews.open']},
+  }}));
+  await team('plugins','enable','inbox','--embed','--refresh','2');
+  await team('plugins','enable','review-sequence');
+  await team('plugins','enable','review-preloader');
+  await team('doctor');
+  child = spawn(binary, ['inbox','--port','0'], {env, cwd:root});
+  const [out] = await Promise.race([once(child.stdout,'data'), once(child,'exit').then(() => {throw Error('Inbox stopped');})]);
+  const start = new URL(String(out).trim());
+  browser = await chromium.launch({executablePath:process.env.CRIT_TEAM_BROWSER || undefined});
+  page = await browser.newPage({locale:'en-US',viewport:{width:1250,height:752}});
+  page.setDefaultTimeout(20000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/*', route => {
+    const host = new URL(route.request().url()).hostname;
+    return /^(127\.0\.0\.1|review-[a-f0-9]{24}\.localhost)$/.test(host) ? route.continue() : route.abort();
+  });
+  // Hold a real card in the preparation state until the test releases it.
+  let preparing = true;
+  await page.route('**/api/reviews', async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    const item = json.reviews.find(c => c.id === second.id);
+    if (item && preparing) item.preparation = 'preparing';
+    await route.fulfill({response, json});
+  });
+  await page.goto(start.href);
+  await page.waitForSelector('#others .primary');
+  const frame = page.frameLocator('#viewer iframe');
+  const ready = async expected => {
+    await frame.locator('#finishBtn').waitFor();
+    assert.equal(new URL(page.url()).origin, start.origin);
+    const info = await frame.locator('body').evaluate(async () => (await fetch('/api/team/card')).json());
+    assert.equal(info.base, expected);
+    await page.waitForFunction(() => document.getElementById('viewerStatus').textContent === '');
+  };
+  await page.getByText(first.title, {exact:true}).first().click();
+  await ready(base);
+  assert.equal(await page.locator('#ranges button').last().isEnabled(), true);
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/finish'));
+  await frame.getByRole('button', {name:'Approve', exact:true}).click();
+  const confirm = frame.locator('#noChangesSendAnyway');
+  if (await Promise.race([saved.then(() => false),confirm.waitFor({timeout:4000}).then(() => true, () => false)])) await confirm.click();
+  assert.equal((await saved).status(),200);
+  await page.getByText('Preparing · ' + second.title).waitFor();
+  assert.equal(await page.locator('#nextReview').isVisible(), false);
+  assert.equal(await page.locator('#directReview').isVisible(), false);
+  preparing = false;
+  await page.locator('#nextReview:focus').waitFor();
+  await page.keyboard.press('Enter');
+  await page.locator('#viewerTitle').getByText(second.title, {exact:true}).waitFor();
+  await ready(parent);
+  // The host must not discard an active editor during a range change.
+  await frame.locator('body').evaluate(body => {
+    const field = document.createElement('textarea');
+    field.id = 'test-draft';
+    field.value = 'Draft';
+    body.prepend(field);
+  });
+  await page.getByRole('button',{name:'Full stack', exact:true}).click();
+  await page.getByText('Save or discard your draft before leaving.', {exact:true}).waitFor();
+  assert.equal(await frame.locator('#test-draft').inputValue(), 'Draft');
+  await frame.locator('#test-draft').evaluate(node => node.remove());
+  // A stale or unrelated window must not be able to complete a review.
+  await page.evaluate(() => window.postMessage('crit-team-viewer', window.origin));
+  assert.equal(await page.locator('#continuation').isVisible(), false);
+  for (const [label, expected] of [['Full stack',base],['Since review',previous],['Single change',parent]]) {
+    const range = page.getByRole('button',{name:label,exact:true});
+    await range.click();
+    await page.locator('#ranges button[aria-pressed=true]').getByText(label,{exact:true}).waitFor();
+    await ready(expected);
+  }
+  await page.locator('#leaveReview').click();
+  await page.locator('#viewer').waitFor({state:'hidden'});
+  assert.deepEqual(errors, []);
+  console.log('Embedded Finish, preparation, Enter and three scopes passed.');
+} finally {
+  await page?.unrouteAll({behavior:'wait'});
+  await browser?.close();
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const stopped = once(child, 'exit');
+    child.kill('SIGINT');
+    await stopped;
+  }
+  await team('stop', '--all').catch(() => {});
+  await rm(root,{recursive:true,force:true});
+}

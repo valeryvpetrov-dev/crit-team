@@ -145,12 +145,16 @@ def reaction_labels(text):
 def ui_settings(name, options):
     settings = {}
     if name == "inbox":
+        if options.embed is not None:
+            settings["inbox_embed"] = options.embed
         for key, value, low, high in (("inbox_port", options.port, 1, 65535),
                                       ("refresh_seconds", options.refresh, 2, 600)):
             if value is not None:
                 if not low <= value <= high:
                     raise ValueError(f"{key} must be between {low} and {high}")
                 settings[key] = value
+    elif options.embed is not None:
+        raise ValueError("--embed and --standalone require inbox")
     elif options.port is not None or options.refresh is not None:
         raise ValueError("--port and --refresh require inbox")
     if options.labels is not None:
@@ -243,7 +247,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
         config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("Expected a team.json object")
-        keys = {"extensions", "minimal", "reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
+        keys = {"extensions", "minimal", "reactions", "inbox_embed", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
         config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
         if action == "profile":
             config["minimal"] = name == "minimal"
@@ -399,6 +403,7 @@ def status():
                                     and all((path.parent / "catalog" / name / revision / f).is_file()
                                             for f in UI_FILES[name])) else "check files"
         print(name, "·", state)
+    print("Inbox view", "embedded" if cfg.get("inbox_embed") else "standalone")
     print("Sound", cfg.get("sound") or ("browser" if cfg.get("browser_notifications") else "off"))
     for name in cfg.get("sources") or []:
         print("Source", name)
@@ -430,6 +435,9 @@ def main():
         sub = commands.add_parser(action)
         sub.add_argument("--local", action="store_true", help="use plugins under the current directory")
         if action == "enable":
+            view = sub.add_mutually_exclusive_group()
+            view.add_argument("--embed", action="store_true", default=None, help="open reviews inside Inbox")
+            view.add_argument("--standalone", dest="embed", action="store_false", default=None, help="open reviews directly")
             sub.add_argument("--port", type=int, help="Inbox port (1–65535)")
             sub.add_argument("--refresh", type=int, help="Inbox refresh interval in seconds (2–600)")
             sub.add_argument("--labels", help='reaction JSON, e.g. {"👍":"Helpful"}, or default')
@@ -461,7 +469,7 @@ def main():
                 if name == "agent-workflow":
                     suffix = ["[LOCAL_LAUNCHER]"]
                 if name == "inbox":
-                    suffix = ["[--port PORT] [--refresh SECONDS]"]
+                    suffix = ["[--port PORT] [--refresh SECONDS] [--embed | --standalone]"]
                 if name == "reactions":
                     suffix = ["[--labels JSON|default]"]
                 if name in ("github", "gitlab"):

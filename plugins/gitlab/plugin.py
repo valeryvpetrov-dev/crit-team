@@ -189,6 +189,8 @@ def listing(data, state, *args):
                             and (parent.get("diff_refs") or {}).get("head_sha") == parent["sha"]):
                         blocker = by_id[parent["iid"]]
                         blocker["blocks"] = blocker.get("blocks", 0) + 1
+                        card["parent_id"] = blocker["id"]
+                        card["parent_head"] = blocker["head"]
     return cards
 
 

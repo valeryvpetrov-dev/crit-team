@@ -320,7 +320,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, secFetchSiteForbiddenMessage(r), http.StatusForbidden)
 		return
 	}
-	if !s.teamAccess.Allow(w, r) {
+	framePort := 0
+	if s.teamAccess != "" && (r.URL.Path == "/team-access" || r.URL.Path == "/" || r.URL.Path == "/index.html") {
+		framePort = s.framePort(r)
+	}
+	if !s.teamAccess.Allow(w, r, framePort) {
 		return
 	}
 	s.mux.ServeHTTP(w, r)
@@ -793,7 +797,7 @@ func (s *Server) serveHTML(name string) http.HandlerFunc {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		s.serveShell(w, name)
+		s.serveShell(w, name, s.framePort(r))
 	}
 }
 

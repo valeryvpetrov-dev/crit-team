@@ -15,6 +15,7 @@
   <script src="/theme.js"></script>
   <script defer src="/crit-team-ui.js"></script>
   <script defer src="/browser.js"></script>
+  <script defer src="/sequence.js"></script>
   <script defer src="/inbox.js"></script>
 </head>
 <body id="home">
@@ -97,5 +98,20 @@
       </dl>
     </details>
   </main>
+  <dialog id="viewer" aria-labelledby="viewerTitle">
+    <div class="viewer-bar">
+      <button id="leaveReview" type="button" class="btn btn-sm">← Inbox</button>
+      <strong id="viewerTitle"></strong>
+      <nav id="ranges" aria-label="Review range"></nav>
+      <a id="directReview" class="btn btn-sm" target="_blank" rel="noopener noreferrer" data-ru="Отдельно">Open separately</a>
+    </div>
+    <div id="viewerStatus" role="status"></div>
+    <div id="viewerBody"></div>
+    <section id="continuation" hidden>
+      <h2 data-ru="Результат сохранён">Review saved</h2>
+      <p id="nextTitle" aria-live="polite"></p>
+      <button class="btn btn-primary" type="button" id="nextReview" data-ru="Следующее ревью ↵">Next review ↵</button>
+    </section>
+  </dialog>
 </body>
 </html>

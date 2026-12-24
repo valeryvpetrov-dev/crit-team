@@ -127,7 +127,8 @@ test-team: team
 	python3 -I test/team/delivery.py
 	python3 -I test/team/guides.py
 	python3 -I test/team/queue_extensions.py
-	node --test test/team/shortcuts.mjs
+	node --test test/team/shortcuts.mjs test/team/sequence.test.mjs
 	sh test/team/install.sh
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs
+	node test/team/sequence.mjs

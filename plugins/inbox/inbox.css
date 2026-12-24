@@ -134,3 +134,20 @@ code { font: 12px var(--crit-font-mono); }
 .plugin-doc pre button { float: right; margin-left: 8px; }
 
 .info .followup { color: var(--crit-orange); }
+
+#viewer[open] {
+  display: flex; flex-direction: column; position: fixed; inset: 0;
+  width: 100%; max-width: none; height: 100dvh; max-height: none;
+  padding: 0; margin: 0; border: 0; background: var(--crit-bg-page); color: var(--crit-fg-primary);
+}
+.viewer-bar, #ranges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.viewer-bar { padding: 9px 16px; border-bottom: 1px solid var(--crit-border); }
+#viewerTitle { flex: 1; min-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#viewer [hidden] { display: none; }
+#directReview { text-decoration: none; }
+#ranges [aria-pressed=true] { color: var(--crit-brand); background: var(--crit-brand-subtle); opacity: 1; }
+#viewerStatus:not(:empty) { padding: 8px 16px; font-size: 13px; }
+#viewerBody { flex: 1; min-height: 0; }
+#viewerBody iframe { display: block; width: 100%; height: 100%; border: 0; }
+#continuation { margin: auto; padding: 24px; text-align: center; }
+#nextTitle { margin: 12px 0 18px; color: var(--crit-fg-secondary); overflow-wrap: anywhere; }

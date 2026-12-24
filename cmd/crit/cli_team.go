@@ -66,14 +66,32 @@ func teamInbox(args []string) error {
 		return err
 	}
 	token := base64.RawURLEncoding.EncodeToString(random[:])
-	unregister, err := (adapter.LocalStore{Home: home}).RegisterInbox(actual)
+	var frameKey string
+	assets["sequence.js"] = []byte("// Sequence disabled.\n")
+	if cfg.Embed {
+		if actual < 1024 {
+			return errors.New("embedded Inbox requires a port above 1023")
+		}
+		if _, err := rand.Read(random[:]); err != nil {
+			return err
+		}
+		frameKey = base64.RawURLEncoding.EncodeToString(random[:])
+		if cfg.Enabled("review-sequence") {
+			sequence, err := cfg.UI("review-sequence")
+			if err != nil {
+				return err
+			}
+			assets["sequence.js"] = sequence["plugin.js"]
+		}
+	}
+	unregister, err := (adapter.LocalStore{Home: home}).RegisterInbox(actual, frameKey)
 	if err != nil {
 		return err
 	}
 	defer unregister()
-	queue := team.Queue{DisableDelta: !cfg.Enabled("incremental-review"),
+	queue := team.Queue{FrameKey: frameKey, DisableDelta: !cfg.Enabled("incremental-review"),
 		Store: adapter.LocalStore{Home: home}, Sources: cfg.ReviewSources(),
-		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities, Followup: cfg.Enabled("review-followup"), SizeHints: cfg.Enabled("review-estimator") || cfg.Enabled("review-priority"),
+		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities, Followup: cfg.Enabled("review-followup"), SizeHints: cfg.Enabled("review-estimator") || cfg.Enabled("review-priority") || (cfg.Embed && cfg.Enabled("review-sequence")),
 	}
 	server := &http.Server{
 		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates(), adapter.QueueExtensions(home, queue)),

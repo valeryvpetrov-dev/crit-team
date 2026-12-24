@@ -186,6 +186,20 @@ class Catalog(unittest.TestCase):
         self.manage("enable", "--local", "my-tone")
         self.assertEqual(self.settings()["sound"], "my-tone")
 
+    def test_optional_viewer(self):
+        self.manage("enable", "inbox", "--embed")
+        self.manage("enable", "review-sequence")
+        self.assertTrue(self.settings()["inbox_embed"])
+        self.assertTrue(self.settings()["extensions"]["review-sequence"])
+        self.manage("enable", "inbox", "--refresh", "9")
+        self.assertIn("Inbox view embedded", self.manage("status"))
+        self.manage("disable", "review-sequence")
+        self.assertFalse(self.settings()["extensions"]["review-sequence"])
+        self.assertTrue(self.settings()["inbox_embed"])
+        self.manage("enable", "inbox", "--standalone")
+        self.assertFalse(self.settings()["inbox_embed"])
+        self.manage("enable", "reactions", "--embed", fail=True)
+
     @unittest.skipUnless(os.environ.get("CRIT_TEAM_BINARY"), "requires a built team binary")
     def test_ready_sound_without_inbox(self):
         binary = Path(os.environ["CRIT_TEAM_BINARY"]).resolve()
@@ -546,6 +560,9 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
             self.assertEqual({card["id"] for card in result["reviews"]}, {first["id"], second["id"]})
         self.assertFalse(first["has_stack"])
         self.assertTrue(second["has_stack"])
+        enriched = self.call("gitlab", "reviews.list", {"size_hints": True})
+        self.assertEqual(enriched[1]["parent_id"], first["id"])
+        self.assertEqual(enriched[1]["parent_head"], first["head"])
         second["scope"] = "stack"
         target = self.call("gitlab", "reviews.open", second)
         self.assertEqual((target["base"], target["full_base"]), ("b"*40, "a"*40))
@@ -557,6 +574,7 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.assertEqual((current["path"], current["line"]), ("hours.md", 6))
         api[path + "/1"]["sha"] = "e"*40
         fixture.write_text(json.dumps(api))
+        self.assertNotIn("parent_id", self.call("gitlab", "reviews.list", {"size_hints": True})[1])
         self.call("gitlab", "reviews.open", second, "stack_changed")
         layer = dict(second, scope="layer")
         self.assertEqual(self.call("gitlab", "reviews.open", layer)["base"], "b"*40)

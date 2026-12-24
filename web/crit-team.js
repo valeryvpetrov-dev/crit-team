@@ -92,6 +92,22 @@ window.crit.team = (() => {
   }
 
   let inboxReturn = '';
+  let viewer;
+
+  function connectViewer(inbox) {
+    const origin = new URL(inbox).origin;
+    const channel = new MessageChannel();
+    viewer = channel.port1;
+    viewer.onmessage = async ({data}) => {
+      if (data?.type !== 'leave') return;
+      const clean = !api.busy() && await drain() && !api.busy();
+      const draft = [...document.querySelectorAll('textarea')].find(field =>
+        field.getClientRects().length && !field.readOnly && field.value.trim());
+      if (draft) focusDraft(draft);
+      viewer.postMessage({type:'leave', id:data.id, ok:clean && !draft && !api.editing()});
+    };
+    window.parent.postMessage('crit-team-viewer', origin, [channel.port2]);
+  }
   let workflow = false;
 
   async function callExtension(operation, data) {
@@ -126,7 +142,8 @@ window.crit.team = (() => {
 
   function finished() {
     window.dispatchEvent(new Event('crit-team-finished'));
-    if (inboxReturn) location.replace(inboxReturn);
+    if (viewer) viewer.postMessage({type:'finished'});
+    else if (inboxReturn) location.replace(inboxReturn);
   }
 
   async function init(callbacks) {
@@ -161,7 +178,9 @@ window.crit.team = (() => {
         }
       }
       const inbox = document.getElementById('teamInboxLink');
-      if (config.inbox) {
+      if (config.inbox && window.parent !== window && new URLSearchParams(location.search).has('frame')) {
+        connectViewer(config.inbox);
+      } else if (config.inbox) {
         inbox.href = config.inbox;
         if (new URLSearchParams(location.search).get('from-inbox') === '1' ||
             (document.referrer && new URL(document.referrer).origin === new URL(config.inbox).origin)) {

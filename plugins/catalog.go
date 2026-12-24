@@ -23,6 +23,7 @@ var Help embed.FS
 //go:embed review-analytics/plugin.json review-analytics/plugin.py review-analytics/plugin.js
 //go:embed review-delivery/plugin.json review-delivery/plugin.py review-delivery/plugin.js
 //go:embed agent-workflow/plugin.json agent-workflow/plugin.py
+//go:embed review-sequence/plugin.json review-sequence/plugin.js
 //go:embed review-shortcuts/plugin.json review-shortcuts/plugin.js
 //go:embed guided-review/plugin.json guided-review/plugin.py
 //go:embed incremental-review/plugin.json incremental-review/plugin.py

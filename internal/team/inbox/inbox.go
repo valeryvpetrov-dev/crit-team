@@ -64,7 +64,8 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 			updates(poll, data)
 		}
 		writeJSON(w, map[string]any{
-			"reviews": inboxCards(data.Reviews), "analytics": data.Analytics, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
+			"frame_key": queue.FrameKey,
+			"reviews":   inboxCards(data.Reviews), "analytics": data.Analytics, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
 		})
 	})
 	mux.HandleFunc("POST /api/open", func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +109,11 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		policy := "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		if queue.FrameKey != "" {
+			policy += "; frame-src http://127.0.0.1:* http://*.localhost:*"
+		}
+		w.Header().Set("Content-Security-Policy", policy)
 		if strings.HasPrefix(r.URL.Path, "/api/") && subtle.ConstantTimeCompare(
 			[]byte(r.Header.Get("Authorization")), []byte("Bearer "+accessToken),
 		) != 1 {

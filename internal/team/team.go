@@ -60,6 +60,9 @@ type Plugin interface {
 }
 
 type Card struct {
+	Scope           string    `json:"scope,omitempty"`
+	ParentID        string    `json:"parent_id,omitempty"`
+	ParentHead      string    `json:"parent_head,omitempty"`
 	Blocks          int       `json:"blocks,omitempty"`
 	ActivityAt      time.Time `json:"activity_at,omitzero"`
 	Files           int       `json:"files,omitempty"`
@@ -172,6 +175,7 @@ type Source struct {
 }
 
 type Queue struct {
+	FrameKey     string
 	DisableDelta bool
 	SizeHints    bool
 	Followup     bool
@@ -278,7 +282,10 @@ func (q Queue) Listing(ctx context.Context) Listing {
 				continue
 			}
 			seen[card.ID] = true
-			card.URL, card.Generation, card.SourceID, card.Verdict, card.Round = "", "", "", "", 0
+			if !card.HasStack || !ValidID(card.ParentID) || card.ParentID == card.ID || !ValidCommit(card.ParentHead) {
+				card.ParentID, card.ParentHead = "", ""
+			}
+			card.URL, card.Generation, card.SourceID, card.Verdict, card.Scope, card.Round = "", "", "", "", "", 0
 			if card.Priority < 0 || card.Priority > 3 {
 				card.Priority = 0
 			}

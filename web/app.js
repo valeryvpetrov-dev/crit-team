@@ -1326,6 +1326,8 @@
       document.body.classList.add("crit-team-enabled");
       window.addEventListener('crit-team-error', event => showMiniToast(event.detail));
       await window.crit.team.init({
+        busy: () => finishInFlight,
+        editing: () => activeForms.length > 0 || activeReplyForms.size > 0,
         canAct: () => !finishInFlight && uiState === 'reviewing',
         changed: () => { userActedThisRound = true; },
         hash: path => getFileByPath(path)?.fileHash,

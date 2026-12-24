@@ -53,7 +53,7 @@ func TestInboxHandoffForwardsOnlyNavigationHint(t *testing.T) {
 	}
 	address := key.BrowserURL("http://127.0.0.1:8000", "/#story") + "&from-inbox=1&extra=secret"
 	rec := httptest.NewRecorder()
-	key.Allow(rec, httptest.NewRequest(http.MethodGet, address, nil))
+	key.Allow(rec, httptest.NewRequest(http.MethodGet, address, nil), 0)
 	body := rec.Body.String()
 	if !strings.Contains(body, "url=/?from-inbox=1#story") || strings.Contains(body, string(key)) || strings.Contains(body, "secret") {
 		t.Fatal("unexpected browser handoff")
@@ -68,7 +68,7 @@ func TestReviewFirstPageKeepsStrictCookie(t *testing.T) {
 	for _, view := range []string{"story", "document", "https://example.invalid/"} {
 		url := key.BrowserURL("http://127.0.0.1:8000", "/#"+view)
 		rec := httptest.NewRecorder()
-		if key.Allow(rec, httptest.NewRequest(http.MethodGet, url, nil)) {
+		if key.Allow(rec, httptest.NewRequest(http.MethodGet, url, nil), 0) {
 			t.Fatal("expected handoff page")
 		}
 		response := rec.Result()
@@ -78,6 +78,33 @@ func TestReviewFirstPageKeepsStrictCookie(t *testing.T) {
 		}
 		if strings.Contains(rec.Body.String(), string(key)) || strings.Contains(rec.Body.String(), "example.invalid") {
 			t.Fatal("handoff page echoed private or arbitrary input")
+		}
+	}
+}
+
+func TestInboxCookieDoesNotReplaceStandaloneAccess(t *testing.T) {
+	key := Key(strings.Repeat("k", 43))
+	address := key.BrowserURL("http://127.0.0.1:8000", "/#story") + "&frame=" + strings.Repeat("x", 43)
+	req := httptest.NewRequest(http.MethodGet, address, nil)
+	req.Header.Set("Sec-Fetch-Dest", "iframe")
+	rec := httptest.NewRecorder()
+	if key.Allow(rec, req, 38002) {
+		t.Fatal("handoff must not serve a review")
+	}
+	resp := rec.Result()
+	cookies := resp.Cookies()
+	if len(cookies) != 1 || cookies[0].Name != embeddedCookie || !cookies[0].Secure || !cookies[0].HttpOnly || !cookies[0].Partitioned || cookies[0].SameSite != http.SameSiteNoneMode {
+		t.Fatal("expected a separate partitioned cookie")
+	}
+	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors http://127.0.0.1:38002;") || strings.Contains(rec.Body.String(), string(key)) {
+		t.Fatal("invalid viewer handoff")
+	}
+	for _, site := range []string{"same-origin", "cross-site", "none", ""} {
+		r := httptest.NewRequest(http.MethodGet, "http://"+key.Host()+":8000/api/session", nil)
+		r.Header.Set("Sec-Fetch-Site", site)
+		r.AddCookie(cookies[0])
+		if key.Allow(httptest.NewRecorder(), r, 0) != (site == "same-origin") {
+			t.Errorf("unexpected access from %q", site)
 		}
 	}
 }

@@ -41,6 +41,10 @@
     ],
     "default": true
   },
+  "review-sequence": {
+    "operations": [],
+    "browser": true
+  },
   "review-shortcuts": {
     "operations": [],
     "browser": true

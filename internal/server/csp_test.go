@@ -25,6 +25,49 @@ func cspDirective(policy, name string) string {
 	return ""
 }
 
+func TestAgentInboxFrame(t *testing.T) {
+	const local = "127.0.0.1"
+	const same = "frame-ancestors 'self'"
+	const allowed = same + " http://127.0.0.1:43210"
+	for _, tc := range []struct {
+		agent                  bool
+		host, port, path, want string
+	}{
+		{true, local, "43210", "/?chatReview=sample", allowed},
+		{true, local, "43210", "/index.html", allowed},
+		{false, local, "43210", "/", same},
+		{true, "0.0.0.0", "43210", "/", same},
+		{true, local, "", "/", same},
+		{true, local, "43210", "/themes", same},
+		{true, local, "43210", "/preview", same},
+		{true, local, "43210", "/live", same},
+		{true, local, "43210; img-src *", "/", same},
+		{true, local, "80", "/", same},
+		{true, local, "65536", "/", same},
+	} {
+		t.Setenv("CRIT_TEAM_AGENT_INBOX_PORT", tc.port)
+		s, _ := newTestServer(t)
+		s.SetListenHost(tc.host)
+		s.agentClient = tc.agent
+		req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		req.Host = "127.0.0.1:4567"
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, req)
+		policy := w.Header().Get("Content-Security-Policy")
+		if got := cspDirective(policy, "frame-ancestors"); got != tc.want || w.Code != http.StatusOK {
+			t.Errorf("%+v => %d %q", tc, w.Code, got)
+		}
+		if tc.want == allowed {
+			s.SetPublicURL("https://review.example.invalid")
+			w = httptest.NewRecorder()
+			s.ServeHTTP(w, req)
+			if got := cspDirective(w.Header().Get("Content-Security-Policy"), "frame-ancestors"); got != same {
+				t.Errorf("public URL must not allow embedding by Inbox: %q", got)
+			}
+		}
+	}
+}
+
 func TestReviewPageShellsSendCSP(t *testing.T) {
 	s, _ := newTestServer(t)
 	s.cfg.RemoteImages = []string{"img.shields.io", "*.githubusercontent.com"}
@@ -144,7 +187,7 @@ func TestReviewPageCSPRemoteImages(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			policy := reviewPageCSP(nil, tt.patterns)
+			policy := reviewPageCSP(nil, tt.patterns, 0)
 			if got := cspDirective(policy, "img-src"); got != tt.wantImg {
 				t.Errorf("img-src = %q, want %q", got, tt.wantImg)
 			}

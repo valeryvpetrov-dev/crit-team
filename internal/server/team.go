@@ -60,6 +60,11 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
 	}
+	if meta.Stack {
+		card.Scope = "stack"
+	} else if meta.Previous != "" {
+		card.Scope = "delta"
+	}
 	for _, file := range info.Files {
 		card.Lines += file.Additions + file.Deletions
 	}

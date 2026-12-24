@@ -9,10 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/config"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 // The review page renders Markdown and comments that an AI agent may have
@@ -67,9 +71,33 @@ func remoteImageSources(patterns []string) []string {
 	return out
 }
 
-// reviewPageCSP builds the policy for the review page shells (index.html at
-// /, /live and /preview; themes.html).
-func reviewPageCSP(scriptHashes, remoteImages []string) string {
+// Only an explicitly trusted launcher or an authenticated Inbox can select
+// a framing origin. It is never taken from a request header or repository.
+func (s *Server) framePort(r *http.Request) int {
+	if s.listenHost != "127.0.0.1" || s.publicURLHost != "" {
+		return 0
+	}
+	switch r.URL.Path {
+	case "/", "/index.html", "/team-access":
+	default:
+		return 0
+	}
+	if s.agentClient && r.URL.Path != "/team-access" {
+		if port, err := strconv.ParseUint(os.Getenv("CRIT_TEAM_AGENT_INBOX_PORT"), 10, 16); err == nil && port >= 1024 {
+			return int(port)
+		}
+	}
+	if !userdirs.IsTeam() {
+		return 0
+	}
+	return (adapter.LocalStore{Home: s.homeDir}).FramePort(r.URL.Query().Get("frame"))
+}
+
+func reviewPageCSP(scriptHashes, remoteImages []string, framePort int) string {
+	ancestors := "frame-ancestors 'self'"
+	if framePort > 0 {
+		ancestors += " http://127.0.0.1:" + strconv.Itoa(framePort)
+	}
 	remote := remoteImageSources(remoteImages)
 	imgSrc := append([]string{"'self'", "data:", "blob:"}, remote...)
 	mediaSrc := append([]string{"'self'", "data:", "blob:"}, remote...)
@@ -90,9 +118,7 @@ func reviewPageCSP(scriptHashes, remoteImages []string) string {
 		// sanitizers drop <iframe> from rendered content, so agent-written
 		// content can't add a frame.
 		"frame-src 'self' http: https:",
-		// Only Crit itself may frame the review page, so another site cannot
-		// load it in a hidden frame and trick the reviewer into clicks.
-		"frame-ancestors 'self'",
+		ancestors,
 		"form-action 'self'",
 		"object-src 'none'",
 		"base-uri 'self'",
@@ -118,7 +144,7 @@ func injectRemoteImagesMeta(page []byte, remoteImages []string, configPath strin
 }
 
 // serveShell writes an embedded HTML shell with the review page's CSP.
-func (s *Server) serveShell(w http.ResponseWriter, name string) {
+func (s *Server) serveShell(w http.ResponseWriter, name string, port int) {
 	f, err := s.assets.Open(name)
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)
@@ -135,7 +161,7 @@ func (s *Server) serveShell(w http.ResponseWriter, name string) {
 		page = injectRemoteImagesMeta(page, remoteImages, config.GlobalConfigDisplayPath())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Content-Security-Policy", reviewPageCSP(inlineScriptHashes(page), remoteImages))
+	w.Header().Set("Content-Security-Policy", reviewPageCSP(inlineScriptHashes(page), remoteImages, port))
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	// CSP doesn't cover DNS: without this, browsers may resolve the host of
 	// every link on the page, and an agent could put data in a hostname.

@@ -24,6 +24,7 @@ import (
 )
 
 const cookieName = "crit_team_review"
+const embeddedCookie = "__Host-crit_team_frame"
 const SnapshotFilename = ".team-snapshot.json"
 
 // ErrIncompleteKey identifies a missing or incomplete key in a protected snapshot.
@@ -171,7 +172,7 @@ func (key Key) BrowserAddress(base, view string) string {
 
 // Allow guards every non-health route of a managed review. The browser
 // exchanges its private URL for a host-only cookie on a per-review origin.
-func (key Key) Allow(w http.ResponseWriter, r *http.Request) bool {
+func (key Key) Allow(w http.ResponseWriter, r *http.Request, framePort int) bool {
 	if key == "" || (r.Method == http.MethodGet && r.URL.Path == "/api/health") {
 		return true
 	}
@@ -187,20 +188,34 @@ func (key Key) Allow(w http.ResponseWriter, r *http.Request) bool {
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Value: string(key), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		// The embedded view uses a separate, partitioned browser session.
+		// Keep the standalone Strict cookie and its exchange unchanged.
+		ancestors := "'none'"
+		if framePort > 0 && r.Header.Get("Sec-Fetch-Dest") == "iframe" {
+			ancestors = "http://127.0.0.1:" + strconv.Itoa(framePort)
+			http.SetCookie(w, &http.Cookie{Name: embeddedCookie, Value: string(key), Path: "/", HttpOnly: true, Secure: true, Partitioned: true, SameSite: http.SameSiteNoneMode})
+			view = "?frame=" + url.QueryEscape(r.URL.Query().Get("frame")) + view
+		} else {
+			http.SetCookie(w, &http.Cookie{Name: cookieName, Value: string(key), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+		}
 		// Inbox and the protected snapshot are different sites. A server redirect
 		// stays in the cross-site chain, so a Strict cookie would be omitted
 		// on the first page load. Commit a minimal same-origin document first.
 		// Forward one fixed navigation hint, never a caller-provided return URL.
-		if r.URL.Query().Get("from-inbox") == "1" {
+		if framePort == 0 && r.URL.Query().Get("from-inbox") == "1" {
 			view = "?from-inbox=1" + view
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors "+ancestors+"; base-uri 'none'")
 		fmt.Fprintf(w, `<!doctype html><meta http-equiv="refresh" content="0;url=/%s"><title>Opening review</title><a href="/%s">Open review</a>`, view, view)
 		return false
 	}
 	if host == key.Host() {
+		if framePort > 0 || r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+			if cookie, err := r.Cookie(embeddedCookie); err == nil && key.Matches(cookie.Value) {
+				return true
+			}
+		}
 		if cookie, err := r.Cookie(cookieName); err == nil && key.Matches(cookie.Value) {
 			return true
 		}

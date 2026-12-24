@@ -101,9 +101,14 @@ function cardKey(card) {
 }
 
 async function open(card, scope, trigger) {
+  if (frameKey) return showReview(card, scope);
+  return requestReview(card, scope, trigger);
+}
+
+async function requestReview(card, scope, trigger) {
   if (opening) return;
   opening = true;
-  trigger.disabled = true;
+  if (trigger) trigger.disabled = true;
   openStatus.textContent = t('Opening review…', 'Открываю ревью…');
   try {
     const response = await fetch('/api/open', {
@@ -114,14 +119,15 @@ async function open(card, scope, trigger) {
     if (!response.ok) throw new Error((await response.text()).trim());
     const url = safeLocal((await response.json()).url);
     if (!url) throw new Error('Review returned an invalid URL.');
+    if (!trigger) { opening = false; return url; }
     location.assign(inboxHandoff(url));
   } catch (error) {
     openStatus.textContent = explain(error.message || t('Could not open the review.', 'Не удалось открыть ревью.'));
     opening = false;
-    trigger.disabled = false;
+    if (trigger) trigger.disabled = false;
     if (scope === 'stack' && error.message === 'plugin returned stack_changed') {
       rejectedStacks.add(cardKey(card));
-      trigger.hidden = true;
+      if (trigger) trigger.hidden = true;
     }
   }
 }
@@ -267,6 +273,11 @@ function renderCard(card) {
   if (localURL) {
     primary = element('a', card.title);
     primary.href = inboxHandoff(localURL);
+    primary.addEventListener('click', event => {
+      if (!frameKey || finished || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      showReview(card, card.scope || 'layer');
+    });
     primary.dataset.key = key;
   } else if (card.state === 'assigned' && card.plugin) {
     primary = button(card.title, key, e => open(card, 'layer', e.currentTarget));
@@ -419,6 +430,7 @@ function signal(cards, enabled) {
 
 async function reload(manual = false) {
   if (loading) return;
+  const poll = ++pollNumber;
   const retry = manual ? new Set(rejectedStacks) : null;
   if (manual && !opening) openStatus.textContent = '';
   loading = true;
@@ -432,6 +444,8 @@ async function reload(manual = false) {
       connection('off', t('Access required', 'Нужен ключ'));
       status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');
       reviews = [];
+      frameKey = '';
+      updateViewer(false, poll);
       renderAnalytics(null);
       render();
       $('empty').hidden = true;
@@ -443,6 +457,7 @@ async function reload(manual = false) {
     interval = data.refresh * 1000;
     status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
+    frameKey = data.frame_key || '';
     reviews = data.reviews;
     renderAnalytics(data.analytics);
     if (retry) for (const key of retry) rejectedStacks.delete(key);
@@ -452,13 +467,17 @@ async function reload(manual = false) {
     }
     if (!opening) render();
     signal(data.reviews, data.notifications);
+    updateViewer(!data.errors?.length, poll);
   } catch (error) {
     connection('off', t('Offline', 'Нет связи'));
+    updateViewer(false, poll);
     status.textContent = error.message || t('Could not load reviews.', 'Не удалось загрузить список ревью.');
   } finally {
     refresh.removeAttribute('aria-disabled');
     loading = false;
-    timer = window.setTimeout(reload, interval);
+    const wait = current?.done && $('nextReview').hidden && nextCandidate();
+    timer = window.setTimeout(reload, refreshAfterPoll ? 0 : wait ? Math.min(5000, interval) : interval);
+    refreshAfterPoll = false;
   }
 }
 
@@ -488,7 +507,7 @@ function showSearch(show) {
 }
 $('toggleSearch').addEventListener('click', () => showSearch($('tools').hidden));
 document.addEventListener('keydown', event => {
-  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (viewer.open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.target === search) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -543,5 +562,191 @@ document.addEventListener('keydown', event => {
     target.closest('.card').scrollIntoView({block: 'nearest'});
   }
 });
+
+// The Inbox owns navigation. The review can only signal a saved Finish or
+// veto leaving while it has drafts. A new iframe gets a new message port.
+const viewer = $('viewer');
+const viewerStatus = $('viewerStatus');
+const sequence = window.crit.reviewSequence;
+let frameKey = '';
+let pollNumber = 0;
+let moving = false;
+let current;
+let refreshAfterPoll = false;
+const passed = new Set();
+
+function identity(card) {
+  return card.plugin && card.head ?
+    [card.plugin, card.source_id || card.id, card.head].join(':') : cardKey(card);
+}
+
+function releaseFrame() {
+  clearTimeout(current?.timeout);
+  current?.channel?.close();
+  current?.frame?.remove();
+  current = null;
+}
+
+function mayLeave() {
+  const page = current;
+  if (!page?.channel || page.done) return Promise.resolve(true);
+  if (page.pending) return page.pending;
+  page.pending = new Promise(resolve => {
+    const id = ++page.request;
+    const timeout = setTimeout(() => page.reply(id, false), 3000);
+    page.reply = (replyID, ok) => {
+      if (id !== replyID) return;
+      clearTimeout(timeout);
+      page.pending = null;
+      if (!ok) viewerStatus.textContent = t('Save or discard your draft before leaving.', 'Сохрани или отмени черновик перед переходом.');
+      resolve(ok && page === current);
+    };
+    page.channel.postMessage({type:'leave', id});
+  });
+  return page.pending;
+}
+
+async function leaveReview() {
+  if (moving || !await mayLeave()) return;
+  releaseFrame();
+  viewer.close();
+  passed.clear();
+  $('directReview').removeAttribute('href');
+  openStatus.textContent = '';
+  render();
+  refreshQueue();
+}
+$('leaveReview').onclick = leaveReview;
+viewer.addEventListener('cancel', event => { event.preventDefault(); leaveReview(); });
+viewer.addEventListener('keydown', event => {
+  if (event.key === 'Enter' && event.repeat) event.preventDefault();
+});
+if (russian) $('ranges').setAttribute('aria-label', 'Диапазон ревью');
+
+function refreshQueue() {
+  if (loading) refreshAfterPoll = true;
+  else reload();
+}
+
+function controls() {
+  const nav = $('ranges');
+  const previous = nav.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
+  nav.replaceChildren();
+  if (!current || current.done || !sequence) return;
+  const route = sequence.linked(reviews, current.card);
+  if (route) sequence.controls(nav, route, current.scope, showReview, t);
+  if (previous) [...nav.children].find(node => node.getAttribute('aria-label') === previous)?.focus();
+}
+
+async function showReview(card, scope) {
+  if (moving || opening || !frameKey) return;
+  moving = true;
+  try {
+    if (!await mayLeave()) return;
+    const previous = current;
+    const wasDone = previous?.done;
+    const url = safeLocal(card.url) || await requestReview(card, scope);
+    if (!url) {
+      if (previous) viewerStatus.textContent = openStatus.textContent;
+      return;
+    }
+    // A provider can take seconds. Check again before removing an editor.
+    if (previous && (previous !== current || !await mayLeave() || previous.done !== wasDone)) return;
+    openStatus.textContent = '';
+    releaseFrame();
+    const frame = element('iframe');
+    const address = new URL(url);
+    address.searchParams.set('frame', frameKey);
+    frame.referrerPolicy = 'no-referrer';
+    frame.title = card.title;
+    frame.src = address.href;
+    const page = current = {card, scope, frame, origin:address.origin, request:0};
+    $('viewerTitle').textContent = card.title;
+    $('directReview').hidden = false;
+    $('directReview').href = url;
+    $('viewerBody').hidden = false;
+    $('continuation').hidden = true;
+    viewerStatus.textContent = t('Opening review…', 'Открываю ревью…');
+    controls();
+    if (!viewer.open) viewer.showModal();
+    $('viewerBody').replaceChildren(frame);
+    page.timeout = setTimeout(() => {
+      if (page === current && !page.channel) {
+        viewerStatus.textContent = t('Review unavailable here? Use Open separately.', 'Если ревью не открылось, нажми «Отдельно».');
+      }
+    }, 8000);
+  } finally {
+    moving = false;
+  }
+}
+
+window.addEventListener('message', event => {
+  const page = current;
+  if (!page || page.done || page.frame.contentWindow !== event.source || page.origin !== event.origin ||
+      event.data !== 'crit-team-viewer' || event.ports.length !== 1) return;
+  clearTimeout(page.timeout);
+  page.channel?.close();
+  const channel = page.channel = event.ports[0];
+  viewerStatus.textContent = '';
+  channel.onmessage = ({data}) => {
+    if (current !== page || channel !== page.channel || page.done) return;
+    if (data?.type === 'leave') page.reply?.(data.id, data.ok === true);
+    if (data?.type !== 'finished') return;
+    page.done = true;
+    $('directReview').hidden = true;
+    page.finishedAt = pollNumber;
+    passed.add(identity(page.card));
+    $('viewerBody').hidden = true;
+    $('continuation').hidden = false;
+    $('nextReview').hidden = true;
+    $('nextTitle').textContent = t('Checking the queue…', 'Проверяю очередь…');
+    viewerStatus.textContent = '';
+    controls();
+    refreshQueue();
+  };
+});
+
+function nextCandidate() {
+  const available = c => c && c.state !== 'finished' && !passed.has(identity(c)) &&
+    (c.state === 'assigned' || safeLocal(c.url));
+  const route = sequence?.linked(reviews, current.card);
+  if (route) {
+    const child = route.path[route.index + 1];
+    if (available(child)) return child;
+    if (!child && route.choices.length) return route.choices.find(available);
+  }
+  return reviews.filter(available).sort((a, b) => levelFor(a) - levelFor(b))[0];
+}
+
+function updateViewer(ok, poll) {
+  if (!current) return;
+  if (!current.done) {
+    if (!moving) controls();
+    return;
+  }
+  if (poll <= current.finishedAt) return;
+  const next = ok ? nextCandidate() : null;
+  const waiting = next && (next.preparation === 'preparing' || next.agent_guide === 'preparing');
+  const label = $('nextTitle');
+  const button = $('nextReview');
+  const show = !!next && !waiting;
+  const first = button.hidden;
+  button.hidden = !show;
+  if (!next) {
+    label.textContent = ok ? t('Queue complete.', 'В очереди больше нет ревью.') :
+      t('Refresh the queue in Inbox.', 'Обнови очередь в Inbox.');
+    $('leaveReview').focus();
+    return;
+  }
+  label.textContent = (waiting ? t('Preparing · ', 'Готовится · ') :
+    next.preparation === 'failed' ? t('Open manually · ', 'Открой вручную · ') : '') + next.title;
+  if (waiting) return;
+  button.onclick = () => {
+    const fresh = nextCandidate();
+    if (!fresh || cardKey(fresh) !== cardKey(next)) return refreshQueue();
+    showReview(fresh, fresh.scope || 'layer');
+  };
+  if (first) button.focus();
+}
 
 reload();
