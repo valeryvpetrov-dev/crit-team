@@ -8,7 +8,70 @@ window.crit.team = (() => {
   const ui = window.crit.teamUI;
   const {element} = ui;
 
-  async function init() {
+  let api, plugin;
+  const pending = new Map();
+
+  function save(key, write) {
+    if (!api.canAct() || pending.has(key)) return;
+    const result = Promise.resolve().then(write).then(saved => {
+      if (saved) api.changed();
+      return !!saved;
+    }).catch(error => {
+      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:error.message}));
+      return false;
+    }).finally(() => pending.delete(key));
+    pending.set(key, result);
+    return result;
+  }
+
+  const editors = new Map();
+
+  async function drain() {
+    while (pending.size) {
+      if (!(await Promise.all(pending.values())).every(Boolean)) return false;
+    }
+    for (const editor of editors.values()) {
+      if (!editor.form.getBody().trim()) continue;
+      if (!editor.form.el.getClientRects().length) await api.show(editor.pid);
+      if (!editor.form.el.isConnected) {
+        // The guide was replaced while a draft was open. Keep the text recoverable.
+        const modal = ui.dialog('Unsent comment', 'confirm-dialog');
+        const text = element('textarea');
+        text.value = editor.form.getBody();
+        text.readOnly = true;
+        const discard = ui.button('Discard draft');
+        discard.onclick = () => { editor.discard(); modal.close(); };
+        modal.append(element('p', 'This chapter changed. Copy your comment before discarding it.'), text, discard);
+        document.body.append(modal);
+        modal.showModal();
+        text.select();
+        return false;
+      }
+      editor.form.focus();
+      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft before finishing.'}));
+      return false;
+    }
+    return true;
+  }
+
+  function submit(body, target, textarea) {
+    const {filePath, startLine, endLine, side} = target;
+    const key = JSON.stringify(['request', filePath, startLine, endLine, side]);
+    return save(key, async () => {
+      const form = textarea?.closest('.comment-form');
+      if (form) form.inert = true;
+      try {
+        return await api.submit(body, textarea ? {...target, agentOnly:true} : {
+          formKey:'quick:' + key, quick:true, agentOnly:true, afterBlockIndex:null, ...target,
+        });
+      } finally {
+        if (form) form.inert = false;
+      }
+    });
+  }
+
+  async function init(callbacks) {
+    api = callbacks;
     try {
       const response = await fetch('/api/team/config');
       if (!response.ok) return;
@@ -28,7 +91,8 @@ window.crit.team = (() => {
       }
       if (config.reactions) {
         try {
-          const plugin = await import('/api/team/reactions.js');
+          plugin = await import('/api/team/reactions.js');
+          plugin.init?.({save, submit, canAct:api.canAct, hash:api.hash, custom:config.custom_reactions});
           reaction = plugin.reaction.bind(null, config.reactions);
         } catch {
           console.warn('Could not load reactions. Run crit-team doctor.');
@@ -58,6 +122,79 @@ window.crit.team = (() => {
     } catch {
       // The review UI still works without the team configuration.
     }
+  }
+
+  // Drafts stay outside the comment collection until the reviewer accepts.
+  const skipped = new Set();
+  const accepted = new Set();
+  function drafts() {
+    const story = api?.story();
+    return (story?.prologue?.review_drafts || []).map((d, index) => ({
+      ...d, id:'team-proposal-' + index, end_line:d.line,
+      key:JSON.stringify([story.head_sha, story.scope_fingerprint, d.path, d.side, d.line, d.body]),
+    })).filter(d => !accepted.has(d.key) && !api.file(d.path)?.comments?.some(c =>
+      c.end_line === d.line && (c.side === 'old') === (d.side === 'old') && c.body === d.body));
+  }
+
+  function proposals(path, keys) {
+    return drafts().filter(d => d.path === path && !skipped.has(d.key) &&
+      keys.has(d.line + ':' + (d.side === 'old' ? 'old' : '')));
+  }
+
+  function draftCard(path, id) {
+    const d = drafts().find(d => d.id === id && d.path === path && !skipped.has(d.key));
+    if (!d) return null;
+    const card = element('div', null, 'comment-card pierre-annotation crit-team-proposal ' +
+      (d.side === 'old' ? 'diff-comment-left' : 'diff-comment-right'));
+    card.dataset.proposal = id;
+    const header = element('div', null, 'comment-header');
+    const skip = ui.button('Skip');
+    const accept = ui.button('Add to review', 'btn btn-sm btn-primary');
+    const hash = api.hash(path);
+    skip.onclick = () => {
+      if (!api.canAct() || pending.has(d.key)) return;
+      skipped.add(d.key);
+      api.refresh(path);
+    };
+    accept.onclick = () => save(d.key, async () => {
+      card.inert = true;
+      try {
+        const saved = await api.submit(d.body, {filePath:path, fileHash:hash, quick:true,
+          formKey:'quick:' + id, startLine:d.line, endLine:d.line, side:d.side === 'old' ? 'old' : undefined});
+        if (saved) accepted.add(d.key);
+        return saved;
+      } finally {
+        card.inert = false;
+      }
+    });
+    header.append(element('strong', 'Agent draft · ' + d.line), skip, accept);
+    card.append(header, element('div', d.body, 'comment-body'));
+    return card;
+  }
+
+  function draftIndex(parent) {
+    const items = drafts();
+    if (!items.length) return;
+    const area = element('section', null, 'crit-team-proposals');
+    area.append(ui.divider('Agent drafts', items.length));
+    const hidden = items.filter(d => skipped.has(d.key));
+    for (const d of items) {
+      if (skipped.has(d.key)) continue;
+      const link = ui.button(d.path + ':' + d.line + ' · ' + d.side);
+      link.title = d.body;
+      link.onclick = () => api.jump(d);
+      area.append(link);
+    }
+    if (hidden.length) {
+      const restore = ui.button('Restore skipped · ' + hidden.length);
+      restore.onclick = () => {
+        hidden.forEach(d => skipped.delete(d.key));
+        area.remove();
+        draftIndex(parent);
+      };
+      area.append(restore);
+    }
+    parent.append(area);
   }
 
   function renderVisuals(parent, behavior, comparison, screenshots, onComment) {
@@ -108,8 +245,8 @@ window.crit.team = (() => {
           side.appendChild(frame);
           if (onComment) {
             const comment = ui.button('Comment on ' + label.toLowerCase() + ' screenshot', 'btn btn-sm crit-visual__comment');
-            comment.addEventListener('click', () => onComment(label, side, comment));
             side.appendChild(comment);
+            onComment(label, side, comment);
           }
         }
         row.appendChild(side);
@@ -119,10 +256,64 @@ window.crit.team = (() => {
     if (panel.childElementCount) parent.appendChild(panel);
   }
 
-  function screenshotComment(side, trigger, save) {
-    if (side.querySelector('.comment-form')) return;
+  function bindEditor(pid, key, label, prefix, side, trigger) {
+    if (!api) return;
+    const mount = editor => {
+      editor.trigger = trigger;
+      trigger.hidden = true;
+      side.append(editor.form.el);
+    };
+    if (editors.has(key)) mount(editors.get(key));
+    trigger.onclick = () => {
+      if (!api.canAct() || editors.has(key)) return;
+      const editor = createEditor(pid, key, label, prefix);
+      editors.set(key, editor);
+      mount(editor);
+      editor.form.focus();
+    };
+  }
+
+  function screenshotComment(pid, title, label, side, trigger) {
+    bindEditor(pid, JSON.stringify([pid, label]), 'Screenshot comment',
+      label + ' screenshot · ' + title, side, trigger);
+  }
+
+  function feedback(parent, pid, title, thread) {
+    if (!api) return;
+    const overview = pid === 'overview';
+    const area = element('section', null, 'crit-team-feedback');
+    area.dataset.storyRef = pid;
+    area.dataset.original = thread || '';
+    const button = ui.button(overview ? 'Comment on overview' : 'Comment on chapter');
+    area.append(button, element('div', null, 'crit-team-notes'));
+    parent.append(area);
+    bindEditor(pid, JSON.stringify([pid]), overview ? 'Overview comment' : 'Chapter comment',
+      (overview ? 'Overview' : 'Chapter') + ' · ' + title, area, button);
+  }
+
+  function refreshThreads() {
+    if (!api) return;
+    for (const area of document.querySelectorAll('#storyPane .crit-team-feedback')) {
+      const notes = area.querySelector('.crit-team-notes');
+      const comments = api.comments().filter(c => c.id === area.dataset.original ||
+        (!c.carried_forward && c.story_ref === area.dataset.storyRef));
+      const signature = JSON.stringify(comments);
+      if (notes.signature === signature) continue;
+      notes.signature = signature;
+      notes.replaceChildren();
+      for (const comment of comments) {
+        const card = api.thread(comment);
+        card.dataset.teamThread = comment.id;
+        notes.append(card);
+      }
+    }
+  }
+
+  function createEditor(pid, key, label, prefix) {
     let saving = false;
     function close() {
+      const {trigger} = editors.get(key);
+      editors.delete(key);
       form.destroy();
       trigger.hidden = false;
       trigger.focus();
@@ -140,7 +331,7 @@ window.crit.team = (() => {
       async onCancel() {
         if (saving) return;
         if (form.getBody().trim() && !await ui.confirmAction('Discard comment?',
-          'Your screenshot comment has not been saved.', 'Discard', true)) return;
+          'Your comment has not been saved.', 'Discard', true)) return;
         close();
       },
       async onSubmit(body) {
@@ -149,7 +340,7 @@ window.crit.team = (() => {
         saving = true;
         form.el.inert = true;
         try {
-          if (await save(body)) close();
+          if (await save(key, () => api.review(prefix + '\n\n' + body, pid))) close();
         } finally {
           saving = false;
           form.el.inert = false;
@@ -157,13 +348,11 @@ window.crit.team = (() => {
         }
       },
     });
-    form.getTextarea().setAttribute('aria-label', 'Screenshot comment');
-    trigger.hidden = true;
-    side.append(form.el);
-    form.focus();
+    form.getTextarea().setAttribute('aria-label', label);
+    return {pid, form, discard: close};
   }
 
-  function renderDiscussions(parent, paths) {
+  function renderDiscussions(parent, paths, pid) {
     const threads = discussions.filter(thread => !thread.notice && (!paths || paths.has(thread.path)));
     if (!threads.length) return;
     const container = element('section', null, 'crit-team-discussions');
@@ -178,6 +367,11 @@ window.crit.team = (() => {
         const line = element('div', null, 'comment-body crit-team-thread__message');
         if (message.author) line.appendChild(element('strong', message.author));
         line.appendChild(element('p', message.body));
+        // Reference the source conversation, never a line in a newer diff.
+        const address = 'Discussion ' + (discussions.indexOf(discussion) + 1) + ' · ' + location +
+          ' · message ' + (discussion.messages.indexOf(message) + 1);
+        plugin?.discussion?.(line, body => save('source:' + address, () =>
+          api.review(address + '\n\n' + body, pid, true)));
         thread.appendChild(line);
       }
       try {
@@ -217,5 +411,6 @@ window.crit.team = (() => {
     parent.appendChild(bar);
   }
 
-  return {init, reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
+  return {init, drain, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
+    hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
 })();

@@ -542,3 +542,15 @@ func TestRunCommentsSession(t *testing.T) {
 		t.Fatalf("output = %q, want session comment body", out)
 	}
 }
+
+func TestTeamReactionAndAudienceText(t *testing.T) {
+	got := formatCommentsText([]ListedComment{{Scope: "review", Comment: Comment{
+		ID: "one", Body: "Check holidays", AgentOnly: true, Reaction: "⭐", ReactionLabel: "Keep",
+		Replies: []Reply{{ID: "two", Body: "Edited", Reaction: "✍️", ReactionLabel: "Rewrite in my style"}},
+	}}}, true)
+	for _, detail := range []string{"audience: agent only", "reaction: ⭐ Keep", "reaction: ✍️ Rewrite in my style"} {
+		if !strings.Contains(got, detail) {
+			t.Fatalf("missing %q in %s", detail, got)
+		}
+	}
+}

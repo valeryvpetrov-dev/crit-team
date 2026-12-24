@@ -1,7 +1,7 @@
 package session
 
 // SetReaction records local feedback independently of replies, resolution and forge sync.
-func (s *Session) SetReaction(path, id, replyID, value string) bool {
+func (s *Session) SetReaction(path, id, replyID, value, label string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var c *Comment
@@ -19,13 +19,13 @@ func (s *Session) SetReaction(path, id, replyID, value string) bool {
 		return false
 	}
 	if replyID == "" {
-		c.Reaction = value
+		c.Reaction, c.ReactionLabel = value, label
 	} else {
 		// Readers can still hold a shallow copy of the previous thread.
 		for i, reply := range c.Replies {
 			if reply.ID == replyID {
 				c.Replies = append([]Reply(nil), c.Replies...)
-				c.Replies[i].Reaction = value
+				c.Replies[i].Reaction, c.Replies[i].ReactionLabel = value, label
 				s.scheduleWrite()
 				return true
 			}

@@ -547,3 +547,20 @@ func TestBucketComments_DOMAnchorFiltered(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentOnlyThreadStaysLocal(t *testing.T) {
+	cj := CritJSON{
+		Files: map[string]CritJSONFile{"hours.go": {Comments: []Comment{
+			{ID: "local", StartLine: 3, EndLine: 3, Body: "Explain this", AgentOnly: true},
+			{ID: "public", StartLine: 3, EndLine: 3, Body: "Check holidays"},
+		}}},
+		ReviewComments: []Comment{{AgentOnly: true, Body: "Draft a reply"}},
+	}
+	b := bucketCommentsForPush(cj, "", false)
+	if len(b.Postable) != 1 || b.Postable[0].Comment.ID != "public" || len(b.ReviewLevel)+len(b.Unmapped)+len(b.FullStack) != 0 {
+		t.Fatalf("unexpected push buckets: %+v", b)
+	}
+	if got := critJSONToGHComments(cj); len(got) != 1 || got[0]["body"] != "Check holidays" {
+		t.Fatalf("unexpected review comments: %+v", got)
+	}
+}

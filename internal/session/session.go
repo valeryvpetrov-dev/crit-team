@@ -80,12 +80,13 @@ func stampWithFocus(c Comment, f Focus) Comment { return StampWithFocus(c, f) }
 
 // Reply represents a single reply in a comment thread.
 type Reply struct {
-	Reaction  string `json:"reaction,omitempty"`
-	ID        string `json:"id"`
-	Body      string `json:"body"`
-	Author    string `json:"author,omitempty"`
-	UserID    string `json:"user_id,omitempty"`
-	CreatedAt string `json:"created_at"`
+	ReactionLabel string `json:"reaction_label,omitempty"`
+	Reaction      string `json:"reaction,omitempty"`
+	ID            string `json:"id"`
+	Body          string `json:"body"`
+	Author        string `json:"author,omitempty"`
+	UserID        string `json:"user_id,omitempty"`
+	CreatedAt     string `json:"created_at"`
 	// ReviewRound is the review round during which this reply was authored.
 	// Used by the per-round timeline to scope reply visibility independently
 	// of the parent comment. Legacy replies (no field set) are treated as
@@ -138,16 +139,19 @@ type DOMAnchor struct {
 
 // Comment represents a single inline review comment.
 type Comment struct {
-	Reaction    string `json:"reaction,omitempty"`
-	ID          string `json:"id"`
-	StartLine   int    `json:"start_line"`
-	EndLine     int    `json:"end_line"`
-	Side        string `json:"side,omitempty"`
-	Body        string `json:"body"`
-	Quote       string `json:"quote,omitempty"`
-	QuoteOffset *int   `json:"quote_offset,omitempty"`
-	Anchor      string `json:"anchor,omitempty"`
-	Drifted     bool   `json:"drifted,omitempty"`
+	StoryRef      string `json:"story_ref,omitempty"`
+	AgentOnly     bool   `json:"agent_only,omitempty"`
+	ReactionLabel string `json:"reaction_label,omitempty"`
+	Reaction      string `json:"reaction,omitempty"`
+	ID            string `json:"id"`
+	StartLine     int    `json:"start_line"`
+	EndLine       int    `json:"end_line"`
+	Side          string `json:"side,omitempty"`
+	Body          string `json:"body"`
+	Quote         string `json:"quote,omitempty"`
+	QuoteOffset   *int   `json:"quote_offset,omitempty"`
+	Anchor        string `json:"anchor,omitempty"`
+	Drifted       bool   `json:"drifted,omitempty"`
 	// DriftedOnRound is set to the review round that newly classified this pin
 	// as Drifted. Used to surface "Drifted on round N" in the live-mode side
 	// panel. Zero (omitempty) means "not stamped". Distinct from `Drifted bool`
@@ -727,15 +731,24 @@ type Story struct {
 	Coverage         *StoryCoverage      `json:"coverage,omitempty"` // post-validation report
 }
 
+// StoryAgentDraft is a proposal. It becomes a comment only on explicit acceptance.
+type StoryAgentDraft struct {
+	Path string `json:"path"`
+	Side string `json:"side"`
+	Line int    `json:"line"`
+	Body string `json:"body"`
+}
+
 // StoryPrologue is the story's opening overview. Guard rails: it is an
 // explainer, so there is deliberately no verdict field.
 type StoryPrologue struct {
-	Behavior   []StoryScenario `json:"behavior,omitempty"`
-	Title      string          `json:"title,omitempty"`       // <= 48 chars
-	Overview   string          `json:"overview,omitempty"`    // 1-3 sentences
-	KeyChanges []string        `json:"key_changes,omitempty"` // concise bullets
-	Risks      []string        `json:"risks,omitempty"`       // concise bullets
-	Diagram    string          `json:"diagram,omitempty"`     // Mermaid or empty
+	ReviewDrafts []StoryAgentDraft `json:"review_drafts,omitempty"`
+	Behavior     []StoryScenario   `json:"behavior,omitempty"`
+	Title        string            `json:"title,omitempty"`       // <= 48 chars
+	Overview     string            `json:"overview,omitempty"`    // 1-3 sentences
+	KeyChanges   []string          `json:"key_changes,omitempty"` // concise bullets
+	Risks        []string          `json:"risks,omitempty"`       // concise bullets
+	Diagram      string            `json:"diagram,omitempty"`     // Mermaid or empty
 }
 
 // StoryChapter is one thematic grouping of hunks. Chapters array position is
@@ -1474,6 +1487,10 @@ func (s *Session) AddComment(filePath string, startLine, endLine int, side, body
 // matches. Old-side comments point at the base version, which a working-tree
 // edit does not change, so they skip the check.
 func (s *Session) AddCommentWithFileHash(filePath string, startLine, endLine int, side, body, quote, author, userID, expectedHash string) (Comment, error) {
+	return s.AddCommentWithFileHashForAudience(filePath, startLine, endLine, side, body, quote, author, userID, expectedHash, false)
+}
+
+func (s *Session) AddCommentWithFileHashForAudience(filePath string, startLine, endLine int, side, body, quote, author, userID, expectedHash string, agentOnly bool) (Comment, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.fileByPathLocked(filePath)
@@ -1501,6 +1518,7 @@ func (s *Session) AddCommentWithFileHash(filePath string, startLine, endLine int
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	c := StampWithFocus(Comment{
+		AgentOnly:   agentOnly,
 		ID:          RandomCommentID(),
 		StartLine:   startLine,
 		EndLine:     endLine,
@@ -1522,6 +1540,10 @@ func (s *Session) AddCommentWithFileHash(filePath string, startLine, endLine int
 
 // AddFileComment adds a file-level comment (not tied to specific lines).
 func (s *Session) AddFileComment(filePath, body, author, userID string) (Comment, bool) {
+	return s.AddFileCommentForAudience(filePath, body, author, userID, false)
+}
+
+func (s *Session) AddFileCommentForAudience(filePath, body, author, userID string, agentOnly bool) (Comment, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f := s.fileByPathLocked(filePath)
@@ -1530,6 +1552,7 @@ func (s *Session) AddFileComment(filePath, body, author, userID string) (Comment
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	c := StampWithFocus(Comment{
+		AgentOnly:   agentOnly,
 		ID:          RandomCommentID(),
 		Body:        body,
 		Author:      author,
@@ -1602,10 +1625,16 @@ func (s *Session) AddLivePin(filePath, body, author, userID string, anchor *DOMA
 
 // AddReviewComment adds a review-level comment (not tied to any file).
 func (s *Session) AddReviewComment(body, author, userID string) Comment {
+	return s.AddReviewCommentForAudience(body, author, userID, "", false)
+}
+
+func (s *Session) AddReviewCommentForAudience(body, author, userID, storyRef string, agentOnly bool) Comment {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC().Format(time.RFC3339)
 	c := StampWithFocus(Comment{
+		AgentOnly:   agentOnly,
+		StoryRef:    storyRef,
 		ID:          randomReviewCommentID(),
 		Body:        body,
 		Author:      author,

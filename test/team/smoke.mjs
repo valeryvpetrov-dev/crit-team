@@ -144,7 +144,7 @@ try {
   const localInbox = join(project, 'plugins', 'inbox', 'index.html');
   await writeFile(localInbox, (await readFile(localInbox, 'utf8')).replace('Crit Team Inbox', 'Sample Inbox'));
   const reactionScript = join(project, 'plugins', 'reactions', 'reactions.js');
-  await writeFile(reactionScript, (await readFile(reactionScript, 'utf8')).replace("'React'", "'Choose reaction'"));
+  await writeFile(reactionScript, (await readFile(reactionScript, 'utf8')) + '\n// Choose reaction');
   await run(['plugins', 'enable', '--local', 'reactions', '--labels', '{"👍":"Useful"}']);
   await run(['plugins', 'enable', '--local', 'inbox', '--refresh', '20']);
   assert.match(await run(['plugins', 'status']), /reactions · installed/);
@@ -317,6 +317,11 @@ try {
   const apply = [...author,'--apply',draftFile];
   await writeFile(draftFile, JSON.stringify({revision:draft.revision,story:{}}));
   await assert.rejects(run(apply), /prologue/);
+  const proposal = {path:'plan.md', side:'new', line:3, body:'Check Sunday hours on holidays.'};
+  story.prologue.review_drafts = [{...proposal, line:777}];
+  await writeFile(draftFile, JSON.stringify({revision:draft.revision,story}));
+  await assert.rejects(run(apply), /review_drafts/);
+  story.prologue.review_drafts = [proposal];
   story.prologue.diagram = 'flowchart LR\n  A[Check] --> B[Open]';
   story.chapters[0].comparison = {before: 'Saturday', after: 'Sunday'};
   story.chapters[0].screenshots = {before, after, focus: [10, 10, 50, 50]};
@@ -355,6 +360,66 @@ try {
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
   await page.waitForFunction(() => document.querySelector('.crit-visual__image')?.naturalWidth > 0);
   const group = page.locator('.crit-story-file-group').first();
+  const suggestion = group.locator('.crit-team-proposal');
+  await suggestion.getByRole('button', {name:'Skip'}).click({timeout:5000});
+  await suggestion.waitFor({state:'detached'});
+  await page.locator('[data-story-target="overview"]').first().click();
+  await page.getByRole('button', {name:/Restore skipped/}).click();
+  await page.getByRole('button', {name:'plan.md:3 · new'}).click();
+  const savedComment = () => page.waitForResponse(r => r.url().includes('/api/file/comments?') && r.request().method() === 'POST');
+  const narrow = await browser.newPage({locale:'ru-RU', viewport:{width:375, height:680}});
+  await narrow.goto(page.url());
+  await narrow.getByRole('button', {name:'Просьба по файлу'}).first().click({timeout:6000});
+  const localized = narrow.locator('.crit-team-menu');
+  await localized.getByText('Покрой этот сценарий тестами').waitFor();
+  assert.ok(await localized.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  }));
+  await narrow.keyboard.press('Escape');
+  await narrow.close();
+  const accepted = savedComment();
+  await suggestion.getByRole('button', {name:'Add to review'}).click();
+  assert.equal((await (await accepted).json()).body, proposal.body);
+  await suggestion.waitFor({state:'detached'});
+  const menu = page.locator('.crit-team-menu');
+  const trigger = group.locator('summary .crit-team-request').first();
+  await trigger.click();
+  assert.equal(await menu.getByRole('menuitem').count(), 7);
+  await page.keyboard.press('ArrowUp');
+  assert.match(await menu.locator(':focus').innerText(), /Remove this change/);
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Escape');
+  assert.ok(await trigger.evaluate(el => el === document.activeElement));
+  await trigger.click();
+  const requested = savedComment();
+  await menu.getByText('Suggest alternatives').click();
+  assert.equal((await (await requested).json()).scope, 'file');
+  const fileReaction = group.locator('.file-comments .crit-team-reaction').first();
+  const savedReaction = () => page.waitForResponse(r => r.url().endsWith('/api/team/reaction'));
+  await page.route('**/api/team/reaction', route => route.fulfill({status:503}), {times:1});
+  await fileReaction.click();
+  const failed = savedReaction();
+  await menu.getByText('Useful').click();
+  assert.equal((await failed).status(), 503);
+  await page.getByText('Could not save reaction.', {exact:true}).first().waitFor();
+  assert.equal(await fileReaction.getAttribute('data-selected'), '');
+  await fileReaction.click();
+  const custom = savedReaction();
+  await menu.getByText('Useful').click();
+  assert.equal((await (await custom).json()).reaction, '👍');
+  await group.locator('.file-comments [data-selected="👍"]').first().click();
+  const cleared = savedReaction();
+  await menu.getByText('Remove reaction').click();
+  assert.equal((await (await cleared).json()).reaction, '');
+  await group.locator('code[data-deletions] [data-content] > [data-line="3"]').hover();
+  await page.locator('.crit-team-hover').click({timeout:4000});
+  const oldRequest = savedComment();
+  await menu.getByText('Explain why this code is needed').click();
+  const oldLine = await (await oldRequest).json();
+  assert.equal(oldLine.agent_only, true);
+  assert.equal(oldLine.side, 'old');
+  assert.equal(oldLine.start_line, 3);
   for (const scope of ['file', 'line']) {
     if (scope === 'file') await group.getByRole('button', {name:'Add file-level comment'}).click();
     else {
@@ -371,8 +436,17 @@ try {
       assert.deepEqual(await input.evaluate(node =>
         [node.matches(':focus'), node.selectionStart, node.selectionEnd]), [true,1,4]);
     }
-    await input.fill('');
-    await input.press('Escape');
+    if (scope === 'line') {
+      await group.locator('.comment-form .crit-team-request').click();
+      const withDetails = savedComment();
+      await menu.getByText('Add tests for this scenario').click();
+      const line = await (await withDetails).json();
+      assert.equal(line.body, '🧪 Add tests for this scenario\n\nDraft for line');
+      assert.equal(line.end_line, 3);
+    } else {
+      await input.fill('');
+      await input.press('Escape');
+    }
     await input.waitFor({state:'detached'});
   }
   await page.getByRole('button', {name:'Comment on before screenshot'}).click();
@@ -470,16 +544,35 @@ try {
   assert.ok((await teamConfig()).reactions['👍']);
   await page.goto(first.url);
   await page.locator('.crit-team-reaction').first().waitFor({state:'attached'});
+  const showReplies = async () => {
+    if (!await page.locator('#commentsPanel').isVisible() ||
+        await page.locator('#commentsPanel.comments-panel-hidden').count()) await page.locator('#commentCount').click();
+    const expand = page.locator('#commentsPanelExpandAll');
+    if (await expand.isVisible() && await expand.innerText() === 'Expand all') await expand.click();
+  };
+  await showReplies();
+  const replyReaction = page.locator('#commentsPanel .reply-actions .crit-team-reaction').first();
+  await replyReaction.click({timeout:5000});
+  const onReply = savedReaction();
+  await menu.getByText('Rewrite in my style').click();
+  assert.equal((await (await onReply).json()).reaction, '✍️');
   assert.equal(await page.locator('#teamInboxLink').isVisible(), false);
   await run(['plugins', 'disable', 'reactions']);
   await page.reload();
   await page.getByRole('button', {name:'Finish Review', exact:true}).waitFor();
   assert.equal(await page.locator('.crit-team-reaction').count(), 0);
+  await page.keyboard.press('Shift+J');
+  await page.locator('.crit-story-file-group').first().waitFor();
+  assert.equal(await page.locator('.crit-team-request').count(), 0);
   await run(['plugins', 'enable', 'inbox']);
   await run(['plugins', 'enable', 'reactions']);
   const firstReceipt = await finish(page, first.url, first, true);
   assert.equal(firstReceipt.result.approved, false);
+  assert.ok(firstReceipt.result.comments.some(c => c.agent_only && c.side === 'old' && c.start_line === 3));
+  assert.ok(firstReceipt.result.comments.some(c => c.replies?.[0]?.reaction === '✍️'));
   assert.equal(firstReceipt.review.review_comments[0].reaction, '👍');
+  assert.equal(firstReceipt.review.review_comments[0].replies[0].reaction_label, 'Rewrite in my style');
+  assert.equal(firstReceipt.review.files['plan.md'].comments.filter(c => c.body === proposal.body).length, 1);
   assert.equal(firstReceipt.review.review_comments[0].replies[0].body, 'Added the time.');
   const duplicate = await fetch(first.url + '/api/finish', {method: 'POST'});
   assert.equal(duplicate.status, 200);
@@ -512,13 +605,32 @@ try {
   await page.keyboard.press('Escape');
   await chatDialog.waitFor({state:'detached'});
   assert.ok(await page.locator('#teamChatButton').isEnabled());
+  // Finish must wait for the pending reaction, even via the chat shortcut.
+  await showReplies();
+  let releaseReaction;
+  const blocked = new Promise(resolve => { releaseReaction = resolve; });
+  await page.route('**/api/team/reaction', async route => {
+    await blocked;
+    await route.continue();
+  }, {times:1});
+  await replyReaction.click({timeout:5000});
+  const pendingRemoval = page.waitForRequest('**/api/team/reaction');
+  await menu.getByText('Remove reaction').click();
+  await pendingRemoval;
+  let sentFinish = false;
+  page.on('request', request => { if (request.url().includes('/api/finish?feedback=chat')) sentFinish = true; });
   const discussed = page.waitForResponse(response => response.url().endsWith('/api/finish?feedback=chat'));
   await page.locator('#teamChatButton').click();
   await chatDialog.getByRole('button', {name:'Finish review'}).click();
+  await page.waitForTimeout(150);
+  releaseReaction();
+  assert.equal(sentFinish, false);
   assert.ok((await discussed).ok());
   const result = JSON.parse(await run(['team', 'result', '--session', delta.id,
     '--generation', delta.generation, '--round', String(delta.round)]));
   assert.equal(result.result.feedback_source, 'chat');
+  assert.equal(result.review.review_comments[0].replies[0].reaction, undefined);
+  assert.equal(result.review.review_comments[0].replies[0].reaction_label, undefined);
   assert.equal(result.result.approved, false);
   // The catalog must preserve the configured source and produce a valid Story.
   await run(['plugins', 'enable', 'file-guide']);
@@ -600,6 +712,30 @@ try {
   await page.locator('.crit-team-discussions .crit-story-divider .comments-panel-count-badge').first().waitFor();
   await page.locator('.crit-team-thread .comment-body').first().waitFor();
   await page.getByText('Does this cover Sundays?', {exact:true}).first().waitFor();
+  const storyPost = () => page.waitForResponse(r => r.url().endsWith('/api/comments') && r.request().method() === 'POST');
+  await page.getByRole('button', {name:'Ask the agent about this message'}).first().click();
+  const privateNote = storyPost();
+  await menu.getByText('Draft a reply in my style').click();
+  const note = await (await privateNote).json();
+  assert.equal(note.agent_only, true);
+  assert.match(note.body, /plan.md:3 · message 1/);
+  const chapter = page.getByRole('textbox', {name:'Chapter comment'});
+  await page.getByRole('button', {name:'Comment on chapter'}).click();
+  await chapter.fill('Check the holiday schedule.');
+  await page.locator('[data-story-target="overview"]').first().click();
+  await page.locator('#finishBtn').click();
+  await chapter.waitFor({timeout:5000});
+  assert.equal(await chapter.inputValue(), 'Check the holiday schedule.');
+  const chapterPosted = storyPost();
+  await chapter.press('Control+Enter');
+  const posted = await (await chapterPosted).json();
+  assert.equal(posted.story_ref, note.story_ref);
+  assert.equal(posted.agent_only, undefined);
+  const thread = page.locator('.crit-team-notes [data-team-thread="' + posted.id + '"]');
+  await thread.locator('.reply-input').click();
+  await thread.locator('.reply-textarea').fill('Also check Sundays.');
+  await thread.locator('.reply-textarea').press('Control+Enter');
+  await thread.getByText('Also check Sundays.', {exact:true}).waitFor({timeout:5000});
   const direct = new URL(page.url());
   direct.hostname = '127.0.0.1';
   direct.hash = '';

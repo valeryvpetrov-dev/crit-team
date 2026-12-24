@@ -106,6 +106,7 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if labels, _, err := cfg.ReactionPlugin(); err == nil {
 		response["reactions"] = labels
+		response["custom_reactions"] = cfg.Reactions != nil
 	}
 	writeJSON(w, response)
 }
@@ -303,7 +304,7 @@ func (s *Server) handleTeamReaction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sess := s.session.Load()
-	if !sess.SetReaction(req.Path, req.ID, req.ReplyID, *req.Reaction) {
+	if !sess.SetReaction(req.Path, req.ID, req.ReplyID, *req.Reaction, labels[*req.Reaction]) {
 		http.Error(w, "Comment or reply not found", http.StatusNotFound)
 		return
 	}
@@ -447,6 +448,10 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	if !reflect.DeepEqual(liveInput, input) || liveFingerprint != request.ScopeFingerprint ||
 		(mode == "apply" && (s.session.Load() != sess || guideRevision(s.teamCard(), live, sess.GetStory()) != guideRevision(card, scope, previous))) {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
+		return
+	}
+	if err := validateReviewDrafts(guide.Prologue, live); err != nil {
+		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
 	// Ingest rebuilds ignored support from the current scope. An exported

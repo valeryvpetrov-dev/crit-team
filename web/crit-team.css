@@ -75,3 +75,47 @@ button.crit-visual__frame { border: 0; padding: 0; background: transparent; curs
 .crit-visual__dialog img { max-height: none; max-width: none; }
 .header.has-team-notice { flex-wrap: wrap; }
 .crit-team-notice:not(:empty) { flex: 0 0 100%; margin: 6px 0 0; color: var(--crit-fg-primary); font-size: 13px; padding: 6px 10px; border-left: 3px solid var(--crit-visual-accent); background: var(--crit-l-surface-2); overflow-wrap: anywhere; }
+
+/* The menu lives above sticky headers and clipped diff cards. */
+button.crit-team-picker {
+  display: inline-flex; flex: none; align-items: center; justify-content: center;
+  vertical-align: middle; width: 26px; height: 26px; margin-inline: 3px; padding: 0;
+  border: 0; border-radius: var(--crit-r-sm); color: var(--crit-fg-secondary);
+  background: transparent; cursor: pointer; font-size: 15px;
+}
+.reply-actions:has(button.crit-team-picker) { opacity: 1; }
+.crit-team-picker:is(:hover, :focus-visible, [aria-expanded=true]),
+.crit-team-picker[data-selected]:not([data-selected=""]) {
+  background: var(--crit-brand-subtle); color: var(--crit-brand);
+}
+button.crit-team-hover, .crit-team-menu {
+  position: fixed; z-index: 1200; box-sizing: border-box;
+  background: var(--crit-bg-elevated); box-shadow: var(--crit-shadow);
+  border: 1px solid var(--crit-border); margin: 0;
+}
+.crit-team-menu {
+  z-index: 1201; overflow: auto; overscroll-behavior: contain;
+  width: max-content; max-width: min(23rem, 100vw - 12px); padding: 4px; border-radius: var(--crit-r-md);
+}
+.crit-team-menu-item {
+  display: flex; width: 100%; align-items: center; gap: 10px; text-align: left;
+  background: transparent; border: 0; border-radius: var(--crit-r-sm); padding: 7px 10px;
+  color: var(--crit-fg-primary); font: inherit; font-size: 13px; overflow-wrap: anywhere; cursor: pointer;
+}
+.crit-team-menu-item span:first-child { font-size: 17px; }
+.crit-team-menu-item:is(:hover, :focus) { background: var(--crit-brand-subtle); color: var(--crit-brand); }
+.crit-team-proposals, .crit-team-proposal .comment-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+}
+.crit-team-proposals { margin: 12px 0; }
+.crit-team-proposals .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.crit-team-proposal .comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.crit-team-proposal .comment-header strong { margin-right: auto; color: var(--crit-brand); }
+.crit-team-feedback { margin-block: 12px; }
+.crit-team-feedback > button[hidden] { display: none; }
+.crit-team-notes:not(:empty) { margin-top: 8px; }
+.crit-team-notes .panel-comment-block { cursor: auto; }
+.crit-team-picker svg { pointer-events: none; }
+.comment-actions button.crit-team-picker svg, .reply-actions button.crit-team-picker svg {
+  width: 18px; height: 18px; opacity: 1;
+}

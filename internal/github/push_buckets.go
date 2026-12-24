@@ -87,7 +87,7 @@ func bucketCommentsForPush(cj CritJSON, currentHeadSHA string, inRangeMode bool)
 	for _, path := range paths {
 		fe := cj.Files[path]
 		for _, c := range fe.Comments {
-			if c.Resolved {
+			if c.AgentOnly || c.Resolved {
 				continue
 			}
 			if c.GitHubID != 0 {
@@ -110,7 +110,7 @@ func bucketCommentsForPush(cj CritJSON, currentHeadSHA string, inRangeMode bool)
 	}
 
 	for _, rc := range cj.ReviewComments {
-		if rc.Resolved {
+		if rc.AgentOnly || rc.Resolved {
 			continue
 		}
 		buckets.ReviewLevel = append(buckets.ReviewLevel, scopedComment{
@@ -300,7 +300,7 @@ func bucketsToGHComments(postable []scopedComment, rewrite bodyRewriter) []map[s
 	out := make([]map[string]any, 0, len(postable))
 	for _, sc := range postable {
 		c := sc.Comment
-		if c.Resolved || c.GitHubID != 0 {
+		if c.AgentOnly || c.Resolved || c.GitHubID != 0 {
 			continue
 		}
 		comment := map[string]any{

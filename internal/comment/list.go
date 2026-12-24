@@ -123,6 +123,12 @@ func formatCommentsText(entries []ListedComment, unresolvedOnly bool) string {
 		}
 		b.WriteByte('\n')
 		b.WriteString(indentLines(2, "body:   "+e.Body))
+		if e.AgentOnly {
+			b.WriteString("\n  audience: agent only")
+		}
+		if e.Reaction != "" {
+			b.WriteString("\n" + indentLines(2, "reaction: "+strings.TrimSpace(e.Reaction+" "+e.ReactionLabel)))
+		}
 		if len(e.Replies) > 0 {
 			b.WriteString("\n  replies:")
 			for _, r := range e.Replies {
@@ -132,6 +138,9 @@ func formatCommentsText(entries []ListedComment, unresolvedOnly bool) string {
 				}
 				b.WriteByte('\n')
 				b.WriteString(indentLines(4, fmt.Sprintf("- [%s] %s: %s", r.ID, author, r.Body)))
+				if r.Reaction != "" {
+					b.WriteString("\n" + indentLines(6, "reaction: "+strings.TrimSpace(r.Reaction+" "+r.ReactionLabel)))
+				}
 			}
 		}
 	}

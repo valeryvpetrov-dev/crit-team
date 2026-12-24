@@ -2021,6 +2021,7 @@ func (s *Server) handleFileComments(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20) // 10MB
 		var req struct {
+			AgentOnly bool       `json:"agent_only"`
 			StartLine int        `json:"start_line"`
 			EndLine   int        `json:"end_line"`
 			Side      string     `json:"side"`
@@ -2069,7 +2070,7 @@ func (s *Server) handleFileComments(w http.ResponseWriter, r *http.Request) {
 		sess.EnsureFileEntry(path)
 
 		if req.Scope == "file" {
-			c, ok := sess.AddFileComment(path, req.Body, req.Author, s.authUserID())
+			c, ok := sess.AddFileCommentForAudience(path, req.Body, req.Author, s.authUserID(), req.AgentOnly)
 			if !ok {
 				http.Error(w, "File not found", http.StatusNotFound)
 				return
@@ -2083,7 +2084,7 @@ func (s *Server) handleFileComments(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		c, err := sess.AddCommentWithFileHash(path, req.StartLine, req.EndLine, normalizeCommentSide(req.Side), req.Body, req.Quote, req.Author, s.authUserID(), req.FileHash)
+		c, err := sess.AddCommentWithFileHashForAudience(path, req.StartLine, req.EndLine, normalizeCommentSide(req.Side), req.Body, req.Quote, req.Author, s.authUserID(), req.FileHash, req.AgentOnly)
 		if errors.Is(err, session.ErrCommentFileChanged) {
 			http.Error(w, "File changed since the comment was opened", http.StatusConflict)
 			return
@@ -2468,8 +2469,10 @@ func (s *Server) handleReviewComments(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 10<<20)
 		var req struct {
-			Body   string `json:"body"`
-			Author string `json:"author"`
+			StoryRef  string `json:"story_ref"`
+			AgentOnly bool   `json:"agent_only"`
+			Body      string `json:"body"`
+			Author    string `json:"author"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -2479,7 +2482,7 @@ func (s *Server) handleReviewComments(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Comment body is required", http.StatusBadRequest)
 			return
 		}
-		c := s.session.Load().AddReviewComment(req.Body, req.Author, s.authUserID())
+		c := s.session.Load().AddReviewCommentForAudience(req.Body, req.Author, s.authUserID(), req.StoryRef, req.AgentOnly)
 		writeJSONStatus(w, http.StatusCreated, c)
 
 	case http.MethodDelete:

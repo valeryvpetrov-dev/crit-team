@@ -51,3 +51,17 @@ func TestGitLabDeleteNoteIDs(t *testing.T) {
 		t.Fatalf("reply delete IDs = %v, want [11]", replyDelete)
 	}
 }
+
+func TestAgentOnlyThreadStaysLocal(t *testing.T) {
+	cj := session.CritJSON{Files: map[string]session.CritJSONFile{
+		"hours.go": {Comments: []session.Comment{
+			{ID: "local", StartLine: 3, EndLine: 3, Body: "Explain this", AgentOnly: true,
+				GitLabDiscussionID: "example", Replies: []session.Reply{{Body: "Details"}}},
+			{ID: "public", StartLine: 3, EndLine: 3, Body: "Check holidays"},
+		}},
+	}}
+	got, _ := collectPushCandidates(cj, "")
+	if len(got) != 1 || got[0].CommentID != "public" {
+		t.Fatalf("unexpected candidates: %+v", got)
+	}
+}

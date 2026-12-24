@@ -573,7 +573,7 @@ func loadCommentsFromCritJSON(critPath string, filePaths []string, includeResolv
 			continue
 		}
 		for _, c := range cf.Comments {
-			if !includeResolved && c.Resolved {
+			if c.AgentOnly || (!includeResolved && c.Resolved) {
 				continue
 			}
 			scope := c.Scope
@@ -581,7 +581,7 @@ func loadCommentsFromCritJSON(critPath string, filePaths []string, includeResolv
 		}
 	}
 	for _, c := range cj.ReviewComments {
-		if !includeResolved && c.Resolved {
+		if c.AgentOnly || (!includeResolved && c.Resolved) {
 			continue
 		}
 		comments = append(comments, commentToShareComment(c, "", "review", fallbackAuthor, critPath, includeResolved, setExternalID))

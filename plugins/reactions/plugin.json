@@ -1,5 +1,5 @@
 {
-  "description": "React to comments and replies with a configurable vocabulary.",
+  "description": "React to messages and add requests to files or selected lines.",
   "kind": "reactions",
   "arguments": []
 }

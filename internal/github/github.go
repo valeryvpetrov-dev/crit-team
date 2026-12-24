@@ -1002,7 +1002,7 @@ func collectNewRepliesForPush(cf session.CritJSONFile, rewrite bodyRewriter) []g
 	}
 	var replies []ghReplyForPush
 	for _, c := range cf.Comments {
-		if c.GitHubID == 0 {
+		if c.AgentOnly || c.GitHubID == 0 {
 			continue // root not on GitHub, can't reply to it
 		}
 		for _, r := range c.Replies {
@@ -1052,7 +1052,7 @@ func collectEditedForPush(cj session.CritJSON) []ghEditForPush {
 	for _, path := range paths {
 		cf := cj.Files[path]
 		for _, c := range cf.Comments {
-			if c.Resolved {
+			if c.AgentOnly || c.Resolved {
 				continue
 			}
 			if c.GitHubID != 0 && c.LastPushedBodyHash != bodyHashAtPush(c.Body) {
@@ -1217,7 +1217,7 @@ func critJSONToGHComments(cj session.CritJSON) []map[string]any {
 	var result []map[string]any
 	for path, cf := range cj.Files {
 		for _, c := range cf.Comments {
-			if c.Resolved {
+			if c.AgentOnly || c.Resolved {
 				continue // don't post resolved comments
 			}
 			if c.GitHubID != 0 {
@@ -1404,6 +1404,9 @@ func updateCritJSONWithGitHubIDs(critPath string, commentIDs map[string]int64, r
 	return updateReviewFile(critPath, func(cj *session.CritJSON) {
 		for path, cf := range cj.Files {
 			for i, c := range cf.Comments {
+				if c.AgentOnly {
+					continue
+				}
 				if c.GitHubID == 0 {
 					key := fmt.Sprintf("%s:%d", path, c.EndLine)
 					if id, ok := commentIDs[key]; ok {

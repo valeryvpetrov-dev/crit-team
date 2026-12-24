@@ -269,7 +269,9 @@
       onLineNumberClick: function(props, context) {
         if (opts.onLineNumberClick) opts.onLineNumberClick(props, pathOf(context));
       },
-      onLineEnter: opts.onLineEnter,
+      onLineEnter: function(props, context) {
+        if (opts.onLineEnter) opts.onLineEnter(props, pathOf(context));
+      },
       onGutterUtilityClick: function(range, context) {
         var r = adapter.formRangeFromSelection(range);
         // File items (document view) have one side; comments are new-side.

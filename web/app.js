@@ -1324,7 +1324,39 @@
     if (configRes.team_enabled && window.crit.team) {
       document.body.classList.add("crit-team-enabled");
       window.addEventListener('crit-team-error', event => showMiniToast(event.detail));
-      await window.crit.team.init();
+      await window.crit.team.init({
+        canAct: () => !finishInFlight && uiState === 'reviewing',
+        changed: () => { userActedThisRound = true; },
+        hash: path => getFileByPath(path)?.fileHash,
+        submit: submitComment,
+        review: addReviewComment,
+        comments: () => reviewComments,
+        thread: comment => createPanelCommentCard(comment, '', true),
+        show: async id => {
+          if (storyHidden) await showStoryView();
+          showStory(id);
+        },
+        file: getFileByPath,
+        refresh: renderFileByPath,
+        story: () => session?.story,
+        jump: async draft => {
+          const file = getFileByPath(draft.path);
+          if (!file) return;
+          if (file.lazy) await ensureStoryLazyFile(file);
+          const id = storyPageForLine(draft.path, draft.line, draft.side);
+          if (!id) return showMiniToast('This line is no longer in the diff.');
+          file.collapsed = false;
+          showStory(id);
+          requestAnimationFrame(() => {
+            const node = document.querySelector('#storyPane [data-proposal="' + draft.id + '"]');
+            if (node) {
+              openStoryFileGroup(node);
+              node.scrollIntoView({block:'center'});
+              node.querySelector('button')?.focus({preventScroll:true});
+            }
+          });
+        },
+      });
       const chat = document.getElementById('teamChatButton');
       chat.hidden = false;
       chat.addEventListener('click', async () => {
@@ -2235,6 +2267,9 @@
       return out;
     }
     const lineKeys = renderedDiffLineKeys(pierrePreparedHunks(file));
+    for (const draft of window.crit.team?.proposals(file.path, lineKeys) || []) {
+      out.push(A.annotationForComment(draft));
+    }
     // File-level threads and the outdated notice sit together, on the old
     // side (left of a split diff) unless the file has none.
     const fileSide = A.fileLevelSide(file.status);
@@ -2495,6 +2530,7 @@
   }
 
   function buildPierreThread(filePath, commentId) {
+    if (commentId.startsWith('team-proposal-')) return window.crit.team?.draftCard(filePath, commentId);
     const file = getFileByPath(filePath);
     if (!file) return null;
     const comment = file.comments.find(function(c) { return c.id === commentId; });
@@ -3132,7 +3168,7 @@
       disableFileHeader: true,
       unsafeCSS: PIERRE_UNSAFE_CSS,
       onLineNumberClick: function(props) { pierreTouchComment(props, clone.path); },
-      onLineEnter: pierreLineEnter,
+      onLineEnter: props => pierreLineEnter(props, clone.path),
       onPostRender: function(node, _instance, phase) { onPierrePostRender(clone.path, node, phase); },
       renderAnnotation: function(annotation) {
         const m = annotation.metadata;
@@ -3328,7 +3364,8 @@
       side: props.annotationSide === 'deletions' ? 'old' : undefined });
   }
 
-  function pierreLineEnter(props) {
+  function pierreLineEnter(props, path) {
+    window.crit.team?.hover(props, path);
     if (props.event.pointerType === 'mouse' && !pierreVisualAnchor) hidePierreSelection();
   }
 
@@ -4066,6 +4103,7 @@
         openFileCommentForm(file.path);
       });
       header.appendChild(fileCommentBtn);
+      window.crit.team?.request(header, {scope:'file', filePath:file.path});
     }
 
     // Viewed checkbox
@@ -5599,6 +5637,9 @@
     textarea.dir = 'auto';
     textarea.dataset.formKey = formObj.formKey;
     if (opts.initialBody) textarea.value = opts.initialBody;
+    if (formObj.filePath && !formObj.editingId && !opts.onSubmit) {
+      window.crit.team?.request(header, formObj, textarea);
+    }
 
     attachFilePicker(textarea);
     attachImageUploads(textarea);
@@ -5759,7 +5800,7 @@
 
   async function submitComment(body, formObj) {
     if (!body.trim() || !formObj) return null;
-    rememberKeyboardFocusFromForm(formObj);
+    if (!formObj.quick) rememberKeyboardFocusFromForm(formObj);
     let created;
     const filePath = formObj.filePath;
     const file = getFileByPath(filePath);
@@ -5781,6 +5822,7 @@
         const payload = {
           body: body.trim()
         };
+        if (formObj.agentOnly) payload.agent_only = true;
         if (formObj.scope === 'file') {
           payload.scope = 'file';
         } else {
@@ -5800,7 +5842,7 @@
         if (res.status === 409 && formObj.fileHash) {
           if (file.fileHash === formObj.fileHash) showFilesChangedToast();
           // A pinned-template submit has no form or draft, so there is no text to keep.
-          const keepsText = !String(formObj.formKey || '').startsWith('pinned:');
+          const keepsText = !formObj.quick && !String(formObj.formKey || '').startsWith('pinned:');
           window.crit.shared.showToast('This file changed after you selected these lines. Reload the file if needed, then select the lines again.' + (keepsText ? ' Your text is kept.' : ''), { kind: 'error' });
           return null;
         }
@@ -5816,9 +5858,11 @@
       return null;
     }
 
-    clearDraft(formObj);
-    removeForm(formObj.formKey);
-    if (getFormsForFile(filePath).length === 0) {
+    if (!formObj.quick) {
+      clearDraft(formObj);
+      removeForm(formObj.formKey);
+    }
+    if (!formObj.quick && getFormsForFile(filePath).length === 0) {
       if (activeFilePath === filePath) {
         activeFilePath = null;
         selectionStart = null;
@@ -6050,6 +6094,7 @@
       linkifyDom: linkifyCommentRefsInDom,
     }, opts.deps || {});
     const parts = window.crit.commentCard.buildCommentCard(comment, filePath, merged);
+    if (comment.agent_only && window.crit.teamUI) parts.actions.before(window.crit.teamUI.element('span', 'Agent only', 'crit-visual__label'));
     parts.actions.appendChild(createCommentLinkButton(comment.id));
     window.crit.team?.reaction(parts.actions, comment, filePath);
     return parts;
@@ -6464,7 +6509,7 @@
 
   // ===== Review-Level (General) Comments =====
   let reviewCommentSubmitting = false;
-  async function addReviewComment(body) {
+  async function addReviewComment(body, storyRef, agentOnly) {
     if (!body.trim() || reviewCommentSubmitting) return null;
     reviewCommentSubmitting = true;
     let newComment;
@@ -6472,7 +6517,7 @@
       const res = await fetch('/api/comments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: body.trim(), author: configAuthor })
+        body: JSON.stringify({body:body.trim(), author:configAuthor, story_ref:storyRef, agent_only:agentOnly})
       });
       if (!res.ok) throw new Error('Server returned ' + res.status);
       newComment = await res.json();
@@ -6485,13 +6530,15 @@
       return null;
     }
     reviewCommentSubmitting = false;
-    reviewCommentFormActive = false;
-    reviewCommentEditingId = null;
-    // Clear the just-submitted textarea so renderReviewConversation's draft
-    // snapshot (line ~5670) doesn't mistake it for in-progress typing and
-    // re-open the form pre-populated with the submitted text.
-    const submittedTa = document.querySelector('#reviewConversation .comment-form[data-form-key="review:new"] textarea');
-    if (submittedTa) submittedTa.value = '';
+    if (!storyRef) {
+      reviewCommentFormActive = false;
+      reviewCommentEditingId = null;
+      // Clear the just-submitted textarea so renderReviewConversation's draft
+      // snapshot (line ~5670) doesn't mistake it for in-progress typing and
+      // re-open the form pre-populated with the submitted text.
+      const submittedTa = document.querySelector('#reviewConversation .comment-form[data-form-key="review:new"] textarea');
+      if (submittedTa) submittedTa.value = '';
+    }
     updateCommentCount();
     renderReviewConversation();
     renderCommentsPanel();
@@ -6713,6 +6760,7 @@
     '<path d="M4 6l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   function renderReviewConversation() {
+    window.crit.team?.refreshThreads();
     const section = document.getElementById('reviewConversation');
     if (!section) return;
 
@@ -6910,7 +6958,8 @@
   }
 
   async function editReply(commentId, replyId, filePath) {
-    const replyEl = document.querySelector('[data-reply-id="' + replyId + '"]');
+    const selector = '[data-reply-id="' + CSS.escape(replyId) + '"]';
+    const replyEl = Array.from(document.querySelectorAll(selector)).find(el => el.getClientRects().length);
     if (!replyEl) return;
     const bodyEl = replyEl.querySelector('.reply-body');
     if (!bodyEl) return;
@@ -7249,8 +7298,8 @@
     }
   }
 
-  function createPanelCommentCard(comment, filePath) {
-    // Build a real comment card for the panel, but without reply input/buttons
+  function createPanelCommentCard(comment, filePath, inStory = false) {
+    // Inline Story threads share the panel controls and also allow replies.
     const isGeneral = !filePath;
     const isResolved = comment.resolved;
 
@@ -7265,7 +7314,7 @@
       collapseDefault: isResolved,
       showLineRef: !isGeneral,
       repliesExtraClass: 'panel-replies',
-      showReplyInput: false,
+      showReplyInput: inStory,
     });
 
     // Resolve/unresolve button — works for both file and review comments
@@ -7287,6 +7336,7 @@
     });
     parts.actions.appendChild(resolveBtn);
 
+    if (inStory) return parts.wrapper;
     if (isGeneral) {
       parts.wrapper.style.cursor = 'pointer';
       parts.wrapper.addEventListener('click', function(e) {
@@ -7760,6 +7810,7 @@
   // this thin wrapper preserves the app.js-specific waitingNotApproved flag
   // and uiState transition (live-mode wires its own state machine).
   async function doFinishReview(endpoint) {
+    if (window.crit.team && !await window.crit.team.drain()) return;
     return await window.crit.shared.runFinishReview({
       endpoint,
       dedup: finishDedup,
@@ -7774,6 +7825,7 @@
   }
 
   async function resolveAllAndFinish() {
+    if (window.crit.team && !await window.crit.team.drain()) return;
     // Resolve all unresolved file comments
     for (let fi = 0; fi < files.length; fi++) {
       const fileComments = files[fi].comments || [];
@@ -7828,6 +7880,7 @@
 
   document.getElementById('finishBtn').addEventListener('click', async function() {
     if (uiState !== 'reviewing') return;
+    if (window.crit.team && !await window.crit.team.drain()) return;
 
     // Check if user took no action but there are unresolved comments.
     // Only warn when ALL unresolved comments are carried-forward (from a previous round)
@@ -8006,6 +8059,9 @@
           if (before === after) continue;
           if (inStory) renderStoryFileByPath(files[i].path);
           else renderFileByPath(files[i].path);
+        }
+        if (inStory && JSON.stringify(reviewComments || []) !== previousReviewSignature) {
+          window.crit.team?.refreshThreads();
         }
         if (!inStory && JSON.stringify(reviewComments || []) !== previousReviewSignature) {
           renderReviewConversation();
@@ -11765,6 +11821,8 @@
       overview.innerHTML = commentMd.render(prologue.overview);
       prologueEl.appendChild(overview);
     }
+    window.crit.team?.feedback(prologueEl, 'overview', prologue.title || 'Overview');
+    window.crit.team?.draftIndex(prologueEl);
     window.crit.team?.renderVisuals(prologueEl, prologue.behavior);
     const bullets = renderStoryPrologueBullets(prologue);
     if (bullets) prologueEl.appendChild(bullets);
@@ -11816,7 +11874,7 @@
       toc.appendChild(item);
     });
     view.appendChild(toc);
-    window.crit.team?.renderDiscussions(view);
+    window.crit.team?.renderDiscussions(view, null, 'overview');
 
     inner.appendChild(view);
   }
@@ -11885,20 +11943,11 @@
       sum.innerHTML = commentMd.render(page.summary);
       view.appendChild(sum);
     }
-    window.crit.team?.renderDiscussions(view, page.refsByFile);
+    window.crit.team?.feedback(view, pid, title, page.threadID);
+    window.crit.team?.renderDiscussions(view, page.refsByFile, pid);
     if (!isSupport && window.crit.team) {
       window.crit.team.renderVisuals(view, null, page.comparison, page.screenshots,
-        (label, side, trigger) => window.crit.team.screenshotComment(side, trigger,
-          body => addReviewComment(label + ' screenshot · ' + page.title + '\n\n' + body)));
-      if (page.threadID) {
-        const original = reviewComments.find(comment => comment.id === page.threadID);
-        if (original) {
-          const heading = window.crit.teamUI.divider('Discussion');
-          const thread = createPanelCommentCard(original, '');
-          thread.dataset.teamThread = original.id;
-          view.append(heading, thread);
-        }
-      }
+        (label, side, trigger) => window.crit.team.screenshotComment(pid, page.title, label, side, trigger));
     }
     if (!isSupport && page.diagram) {
       const dia = document.createElement('div');
@@ -12089,6 +12138,7 @@
         openFileCommentForm(file.path);
       });
       header.appendChild(fileCommentBtn);
+      window.crit.team?.request(header, {scope:'file', filePath:file.path});
     }
 
     const viewedLabel = document.createElement('label');
@@ -12230,6 +12280,7 @@
     } else {
       renderStoryPage(storyPageById(storyView));
     }
+    window.crit.team?.refreshThreads();
     renderStoryRail();
     renderPluggableBlocks();
     rebuildNavList();
