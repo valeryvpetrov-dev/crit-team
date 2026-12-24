@@ -531,7 +531,8 @@ try {
   await git('remote', 'add', 'origin', 'git@gitlab.example.org:demo/library.git');
   const responses = {
     user: {id: 1},
-    'projects/42': {id: 42, path_with_namespace: 'demo/library', ssh_url_to_repo: 'git@gitlab.example.org:demo/library.git'},
+    'projects/42': {id: 42, path_with_namespace: 'demo/library',
+      ssh_url_to_repo: 'git@gitlab.example.org:demo/library.git', http_url_to_repo: 'https://gitlab.example.org/demo/library.git'},
     'projects/42/merge_requests/17': {
       iid: 17, target_project_id: 42, source_project_id: 42, state: 'opened', draft: false,
       author: {id: 1}, reviewers: [], sha: next, title: 'Weekend lending', updated_at: '2026-01-01T10:00:00Z',

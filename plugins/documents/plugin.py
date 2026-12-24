@@ -40,6 +40,9 @@ def card(key, path):
 def listing(data, state, folder):
     # Only reuse a digest for the list. Open always rereads and verifies the
     # actual bytes, even on filesystems with coarse timestamps.
+    # Local updates keep the data directory. Rebuild cached cards if the
+    # installed plugin changed, even when the document itself did not.
+    revision = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
     cache = state / "index.json"
     try:
         index = json.loads(cache.read_text(encoding="utf-8"))
@@ -53,7 +56,7 @@ def listing(data, state, folder):
             info = path.lstat()
             if not stat.S_ISREG(info.st_mode) or info.st_size > LIMIT:
                 continue
-            signature = [info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+            signature = [revision, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
             cached = index.get(key)
             if isinstance(cached, dict) and cached.get("signature") == signature:
                 item = cached.get("card")
