@@ -26,6 +26,25 @@ window.crit.team = (() => {
 
   const editors = new Map();
 
+  function recoverDraft(body, remove) {
+    // The target went away. Keep the text available without posting it elsewhere.
+    const modal = ui.dialog('Unsent comment', 'confirm-dialog');
+    const text = element('textarea');
+    text.value = body;
+    text.readOnly = true;
+    const discard = ui.button('Discard draft');
+    discard.onclick = () => { remove(); modal.close(); };
+    modal.append(element('p', 'This chapter changed. Copy your comment before discarding it.'), text, discard);
+    document.body.append(modal);
+    modal.showModal();
+    text.select();
+  }
+
+  function focusDraft(field) {
+    field.focus();
+    window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft first.'}));
+  }
+
   async function drain() {
     while (pending.size) {
       if (!(await Promise.all(pending.values())).every(Boolean)) return false;
@@ -33,22 +52,17 @@ window.crit.team = (() => {
     for (const editor of editors.values()) {
       if (!editor.form.getBody().trim()) continue;
       if (!editor.form.el.getClientRects().length) await api.show(editor.pid);
-      if (!editor.form.el.isConnected) {
-        // The guide was replaced while a draft was open. Keep the text recoverable.
-        const modal = ui.dialog('Unsent comment', 'confirm-dialog');
-        const text = element('textarea');
-        text.value = editor.form.getBody();
-        text.readOnly = true;
-        const discard = ui.button('Discard draft');
-        discard.onclick = () => { editor.discard(); modal.close(); };
-        modal.append(element('p', 'This chapter changed. Copy your comment before discarding it.'), text, discard);
-        document.body.append(modal);
-        modal.showModal();
-        text.select();
-        return false;
-      }
-      editor.form.focus();
-      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft before finishing.'}));
+      if (editor.form.el.isConnected) focusDraft(editor.form.getTextarea());
+      else recoverDraft(editor.form.getBody(), editor.discard);
+      return false;
+    }
+    for (const [id, draft] of api?.replies || []) {
+      if (!draft.page || !draft.text.trim()) continue;
+      const selector = '.crit-team-notes [data-team-thread="' + CSS.escape(id) + '"] .reply-textarea';
+      if (!document.querySelector(selector)?.getClientRects().length) await api.show(draft.page);
+      const field = document.querySelector(selector);
+      if (field) focusDraft(field);
+      else recoverDraft(draft.text, () => api.replies.delete(id));
       return false;
     }
     return true;
@@ -108,9 +122,11 @@ window.crit.team = (() => {
       guide.addEventListener('click', async () => {
         guide.disabled = true;
         try {
+          if (!await drain()) return;
           const resp = await fetch('/api/team/guide', {method: 'POST'});
           if (resp.status === 204) throw new Error('No changed hunks to guide.');
           if (!resp.ok) throw new Error((await resp.text()).trim());
+          if (!await drain()) return;
           if (location.hash === '#story') location.reload();
           else location.hash = 'story';
         } catch (error) {
@@ -127,23 +143,37 @@ window.crit.team = (() => {
   // Drafts stay outside the comment collection until the reviewer accepts.
   const skipped = new Set();
   const accepted = new Set();
-  function drafts() {
-    const story = api?.story();
-    return (story?.prologue?.review_drafts || []).map((d, index) => ({
-      ...d, id:'team-proposal-' + index, end_line:d.line,
-      key:JSON.stringify([story.head_sha, story.scope_fingerprint, d.path, d.side, d.line, d.body]),
-    })).filter(d => !accepted.has(d.key) && !api.file(d.path)?.comments?.some(c =>
-      c.end_line === d.line && (c.side === 'old') === (d.side === 'old') && c.body === d.body));
+  let indexedStory, byId = new Map(), byPath = new Map();
+  function indexDrafts() {
+    const story = api?.fullDiff() ? api.story() : null;
+    if (story === indexedStory) return;
+    indexedStory = story;
+    byId.clear();
+    byPath.clear();
+    for (const [index, item] of (story?.prologue?.review_drafts || []).entries()) {
+      const draft = {...item, id:'team-proposal-' + index, end_line:item.line,
+        key:JSON.stringify([story.head_sha, story.scope_fingerprint, item.path, item.side, item.line, item.body])};
+      byId.set(draft.id, draft);
+      if (!byPath.has(draft.path)) byPath.set(draft.path, []);
+      byPath.get(draft.path).push(draft);
+    }
+  }
+
+  function outstanding(d) {
+    return !accepted.has(d.key) && !api.file(d.path)?.comments?.some(c =>
+      c.end_line === d.line && (c.side === 'old') === (d.side === 'old') && c.body === d.body);
   }
 
   function proposals(path, keys) {
-    return drafts().filter(d => d.path === path && !skipped.has(d.key) &&
+    indexDrafts();
+    return (byPath.get(path) || []).filter(d => !skipped.has(d.key) && outstanding(d) &&
       keys.has(d.line + ':' + (d.side === 'old' ? 'old' : '')));
   }
 
   function draftCard(path, id) {
-    const d = drafts().find(d => d.id === id && d.path === path && !skipped.has(d.key));
-    if (!d) return null;
+    indexDrafts();
+    const d = byId.get(id);
+    if (!d || d.path !== path || skipped.has(d.key) || !outstanding(d)) return null;
     const card = element('div', null, 'comment-card pierre-annotation crit-team-proposal ' +
       (d.side === 'old' ? 'diff-comment-left' : 'diff-comment-right'));
     card.dataset.proposal = id;
@@ -157,6 +187,8 @@ window.crit.team = (() => {
       api.refresh(path);
     };
     accept.onclick = () => save(d.key, async () => {
+      indexDrafts();
+      if (byId.get(id) !== d || !outstanding(d)) return false;
       card.inert = true;
       try {
         const saved = await api.submit(d.body, {filePath:path, fileHash:hash, quick:true,
@@ -173,7 +205,8 @@ window.crit.team = (() => {
   }
 
   function draftIndex(parent) {
-    const items = drafts();
+    indexDrafts();
+    const items = [...byId.values()].filter(outstanding);
     if (!items.length) return;
     const area = element('section', null, 'crit-team-proposals');
     area.append(ui.divider('Agent drafts', items.length));
@@ -256,8 +289,19 @@ window.crit.team = (() => {
     if (panel.childElementCount) parent.appendChild(panel);
   }
 
+  // Server IDs may be reused after a guide is regenerated. Compare the
+  // content once per new Story object, including screenshot and hunk changes.
+  let editorStory, editorContent, revision = 0;
   function bindEditor(pid, key, label, prefix, side, trigger) {
     if (!api) return;
+    const story = api.story();
+    if (story !== editorStory) {
+      const content = JSON.stringify(story);
+      if (content !== editorContent) revision++;
+      editorStory = story;
+      editorContent = content;
+    }
+    key = revision + ':' + key;
     const mount = editor => {
       editor.trigger = trigger;
       trigger.hidden = true;

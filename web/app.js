@@ -1331,6 +1331,8 @@
         submit: submitComment,
         review: addReviewComment,
         comments: () => reviewComments,
+        replies: activeReplyForms,
+        fullDiff: () => !diffCommit && currentFileDataScope() === 'all',
         thread: comment => createPanelCommentCard(comment, '', true),
         show: async id => {
           if (storyHidden) await showStoryView();
@@ -3365,7 +3367,8 @@
   }
 
   function pierreLineEnter(props, path) {
-    window.crit.team?.hover(props, path);
+    const gutter = props.numberElement || props.event.composedPath?.().find(node => node.hasAttribute?.('data-column-number'));
+    window.crit.team?.hover(props, path, gutter);
     if (props.event.pointerType === 'mouse' && !pierreVisualAnchor) hidePierreSelection();
   }
 
@@ -7100,7 +7103,7 @@
       input.replaceWith(textarea);
       form.appendChild(buttons);
       textarea.focus();
-      activeReplyForms.set(commentId, { text: textarea.value, expanded: true });
+      rememberReply(textarea.value, true);
       // The taller textarea can push the actions off screen, and focusing it
       // does not bring them along.
       buttons.scrollIntoView({ block: 'nearest' });
@@ -7117,12 +7120,18 @@
 
     input.addEventListener('focus', expand);
 
+    // Keep the chapter address when navigation unmounts a reply editor.
+    function rememberReply(text, expanded) {
+      const inChapter = form.closest('.crit-team-notes');
+      activeReplyForms.set(commentId, {text, expanded, page:inChapter ? storyView : null});
+    }
+
     // Keep reply form state in sync for surviving re-renders
     textarea.addEventListener('input', function() {
-      activeReplyForms.set(commentId, { text: textarea.value, expanded: true });
+      rememberReply(textarea.value, true);
     });
     input.addEventListener('input', function() {
-      activeReplyForms.set(commentId, { text: input.value, expanded: false });
+      rememberReply(input.value, false);
     });
 
     cancelBtn.addEventListener('click', collapse);
@@ -9648,7 +9657,9 @@
     const requestVersion = ++reloadRequestVersion;
     reloadInFlight = (async function() {
       try {
-        activeReplyForms.clear();
+        for (const [id, draft] of activeReplyForms) {
+          if (!draft.page || !draft.text.trim()) activeReplyForms.delete(id);
+        }
         // Scope/base/commit changes can replace diff hunks without changing
         // the final file content hash. Cached Story clones are keyed by that
         // hash, so invalidate them before loading the new scoped file data.

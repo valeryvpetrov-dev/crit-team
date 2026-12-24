@@ -54,6 +54,9 @@ func idRef(h HunkID) session.StoryHunkRef {
 // Ingest is the input to Run: a parsed story plus the live diff scope it must
 // be validated against.
 type Ingest struct {
+	// Scope provides side-specific line numbers for agent proposals.
+	Scope session.StoryScope
+
 	// Story is the parsed editorial JSON. Run mutates it in place (support
 	// back-fill, coverage) when it decides to save.
 	Story *session.Story
@@ -123,6 +126,10 @@ func Run(in Ingest) (Result, error) {
 	if in.Story.ScopeFingerprint != "" && in.LiveFingerprint != "" &&
 		in.Story.ScopeFingerprint != in.LiveFingerprint {
 		return Result{Coverage: coverage}, ErrDrift
+	}
+
+	if err := validateReviewDrafts(in.Story.Prologue, in.Scope); err != nil {
+		return Result{Coverage: coverage}, err
 	}
 
 	indexedSet := make(map[HunkID]struct{}, len(in.Indexed))

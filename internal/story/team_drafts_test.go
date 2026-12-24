@@ -1,4 +1,4 @@
-package server
+package story
 
 import (
 	"testing"
@@ -32,4 +32,17 @@ func TestTeamDraftAnchors(t *testing.T) {
 	d.Path = "hours.go"
 	d.Body = " "
 	check(false, d)
+}
+
+func TestRunValidatesProposalScope(t *testing.T) {
+	st := &session.Story{Version: 1, Chapters: []session.StoryChapter{chapter("hours", "Hours", ref("hours.go", 3))}}
+	in := baseScope(t, st, []HunkID{hunk("hours.go", 3)})
+	st.Prologue.ReviewDrafts = []session.StoryAgentDraft{{Path: "hours.go", Side: "new", Line: 3, Body: "Check holidays"}}
+	if _, err := Run(in); err == nil {
+		t.Fatal("proposal accepted without line data")
+	}
+	in.Scope.Files = []session.StoryScopeFile{{Path: "hours.go", Hunks: []session.StoryScopeHunk{{OldStart: 3, RawLines: []session.StoryScopeLine{{Type: "add", NewNum: 3}}}}}}
+	if _, err := Run(in); err != nil {
+		t.Fatal(err)
+	}
 }

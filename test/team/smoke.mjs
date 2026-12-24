@@ -321,6 +321,11 @@ try {
   story.prologue.review_drafts = [{...proposal, line:777}];
   await writeFile(draftFile, JSON.stringify({revision:draft.revision,story}));
   await assert.rejects(run(apply), /review_drafts/);
+  const invalidStory = await fetch(first.url + '/api/story', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({story}),
+  });
+  assert.equal(invalidStory.status, 422);
+  assert.match(invalidStory.headers.get('x-story-ingest-error'), /review_drafts/);
   story.prologue.review_drafts = [proposal];
   story.prologue.diagram = 'flowchart LR\n  A[Check] --> B[Open]';
   story.chapters[0].comparison = {before: 'Saturday', after: 'Sunday'};
@@ -355,6 +360,15 @@ try {
   await page.setViewportSize(reviewSize);
   await page.locator('.crit-story-prologue .crit-render svg').first().waitFor();
   await page.getByRole('button', {name:'Start review', exact:true}).waitFor();
+  await page.getByRole('button', {name:'Comment on overview'}).click();
+  const overviewDraft = page.getByRole('textbox', {name:'Overview comment'});
+  await overviewDraft.fill('Keep this overview.');
+  await page.locator('#teamGuideButton').click();
+  await page.getByText('Save or discard your draft first.', {exact:true}).first().waitFor();
+  assert.equal(await overviewDraft.inputValue(), 'Keep this overview.');
+  await overviewDraft.fill('');
+  await overviewDraft.press('Escape');
+  await overviewDraft.waitFor({state:'detached'});
   await page.keyboard.press('Shift+J');
   await page.getByText('Saturday', {exact: true}).first().waitFor();
   await page.getByRole('img', {name: 'Before: Saturday'}).waitFor();
@@ -394,7 +408,9 @@ try {
   await trigger.click();
   const requested = savedComment();
   await menu.getByText('Suggest alternatives').click();
-  assert.equal((await (await requested).json()).scope, 'file');
+  const fileRequest = await (await requested).json();
+  assert.equal(fileRequest.scope, 'file');
+  assert.equal(fileRequest.agent_only, true);
   const fileReaction = group.locator('.file-comments .crit-team-reaction').first();
   const savedReaction = () => page.waitForResponse(r => r.url().endsWith('/api/team/reaction'));
   await page.route('**/api/team/reaction', route => route.fulfill({status:503}), {times:1});
@@ -526,7 +542,13 @@ try {
     method:'PUT', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({id:comments[0].id, reaction:''}),
   })).status, 404);
+  const dictionary = join(project, 'plugins', 'reactions', 'defaults.json');
+  const defaults = JSON.parse(await readFile(dictionary, 'utf8'));
+  await writeFile(dictionary, JSON.stringify({...defaults, '⭐':'Keep this'}));
+  await run(['plugins', 'enable', '--local', 'reactions', '--labels', 'default']);
+  assert.equal((await teamConfig()).custom_reactions, true);
   await run(['plugins', 'enable', 'reactions', '--labels', 'default']);
+  assert.equal((await teamConfig()).custom_reactions, false);
   assert.ok(Object.keys((await teamConfig()).reactions).length > 1);
   assert.equal((await fetch(first.url + '/api/team/reactions.js')).status, 200);
   const reaction = await fetch(first.url + '/api/team/reaction', {
@@ -734,6 +756,10 @@ try {
   const thread = page.locator('.crit-team-notes [data-team-thread="' + posted.id + '"]');
   await thread.locator('.reply-input').click();
   await thread.locator('.reply-textarea').fill('Also check Sundays.');
+  await page.locator('[data-story-target="overview"]').first().click();
+  await page.locator('#finishBtn').click();
+  await thread.locator('.reply-textarea:focus').waitFor({timeout:5000});
+  assert.equal(await thread.locator('.reply-textarea').inputValue(), 'Also check Sundays.');
   await thread.locator('.reply-textarea').press('Control+Enter');
   await thread.getByText('Also check Sundays.', {exact:true}).waitFor({timeout:5000});
   const direct = new URL(page.url());

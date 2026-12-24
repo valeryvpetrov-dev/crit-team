@@ -520,6 +520,7 @@ func runStoryIngestFile(f storyFlags, critPath string, cj review.CritJSON) error
 	_, indexed, ignored := story.FromScope(scope)
 
 	res, ingestErr := story.Run(story.Ingest{
+		Scope:           scope,
 		Story:           &st,
 		Indexed:         indexed,
 		Ignored:         ignored,
@@ -623,6 +624,7 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 	// Ingest against the live diff scope (same validation as --story-file).
 	_, indexed, ignored := story.FromScope(scope)
 	res, ingestErr := story.Run(story.Ingest{
+		Scope:           scope,
 		Story:           st,
 		Indexed:         indexed,
 		Ignored:         ignored,

@@ -1225,6 +1225,7 @@ func TestUpdateCritJSONWithGitHubIDs(t *testing.T) {
 				Comments: []Comment{
 					{ID: "c1", StartLine: 1, EndLine: 5, Body: "fix this", GitHubID: 0},
 					{ID: "c2", StartLine: 10, EndLine: 10, Body: "also fix", GitHubID: 0},
+					{ID: "local", StartLine: 10, EndLine: 10, Body: "Explain this", AgentOnly: true},
 				},
 			},
 		},
@@ -1252,6 +1253,9 @@ func TestUpdateCritJSONWithGitHubIDs(t *testing.T) {
 	}
 	if comments[1].GitHubID != 222 {
 		t.Errorf("c2: expected GitHubID=222, got %d", comments[1].GitHubID)
+	}
+	if comments[2].GitHubID != 0 || comments[2].LastPushedBodyHash != "" {
+		t.Error("private request inherited a GitHub ID or body hash")
 	}
 }
 

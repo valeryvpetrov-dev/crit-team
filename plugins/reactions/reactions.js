@@ -106,7 +106,7 @@ export function reaction(vocabulary, actions, comment, path, reply) {
       window.dispatchEvent(new CustomEvent('crit-team-error', {detail:error.message})))};
   }
   const target = reply || comment;
-  const labels = host.custom || vocabulary['✍️'] !== 'Rewrite in my style' ? Object.entries(vocabulary) :
+  const labels = host.custom ? Object.entries(vocabulary) :
     [['✍️', local('Rewrite in my style', 'Перепиши в моём стиле')]];
   if (!labels.length && !target.reaction) return;
   const key = JSON.stringify([path || '', comment.id, reply?.id]);
@@ -164,12 +164,11 @@ function hideHover() {
   }
 }
 
-export function hover(props, filePath) {
+export function hover(props, filePath, gutter) {
   if (active) return;
   hideHover();
   const e = props.event;
   if (!host.canAct() || !filePath || !props.lineNumber || e.buttons || e.pointerType !== 'mouse') return;
-  const gutter = props.numberElement || e.composedPath().find(node => node.hasAttribute?.('data-column-number'));
   if (!gutter) return;
   const box = gutter.getBoundingClientRect();
   floating = request(document.body, {filePath, startLine:props.lineNumber, endLine:props.lineNumber,

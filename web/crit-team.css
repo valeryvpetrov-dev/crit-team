@@ -119,3 +119,7 @@ button.crit-team-hover, .crit-team-menu {
 .comment-actions button.crit-team-picker svg, .reply-actions button.crit-team-picker svg {
   width: 18px; height: 18px; opacity: 1;
 }
+@media (pointer: coarse) {
+  button.crit-team-picker { min-width: 44px; min-height: 44px; }
+  .crit-team-menu-item { min-height: 44px; }
+}

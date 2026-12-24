@@ -63,6 +63,7 @@ func (s *Server) handleStoryPost(w http.ResponseWriter, r *http.Request) {
 	_, indexed, ignored := story.FromScope(scope)
 
 	res, ingestErr := story.Run(story.Ingest{
+		Scope:           scope,
 		Story:           req.Story,
 		Indexed:         indexed,
 		Ignored:         ignored,

@@ -106,7 +106,8 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if labels, _, err := cfg.ReactionPlugin(); err == nil {
 		response["reactions"] = labels
-		response["custom_reactions"] = cfg.Reactions != nil
+		defaults, _, _ := (adapter.Config{}).ReactionPlugin()
+		response["custom_reactions"] = cfg.Reactions != nil || !reflect.DeepEqual(labels, defaults)
 	}
 	writeJSON(w, response)
 }
@@ -450,10 +451,6 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The review changed while generating the guide", http.StatusConflict)
 		return
 	}
-	if err := validateReviewDrafts(guide.Prologue, live); err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
 	// Ingest rebuilds ignored support from the current scope. An exported
 	// Story may already contain that generated section.
 	guide.Support = slices.DeleteFunc(guide.Support, func(entry session.StorySupportEntry) bool {
@@ -463,6 +460,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 	guide.HeadSHA = scope.HeadSHA
 	guide.ScopeFingerprint = request.ScopeFingerprint
 	_, err = story.Run(story.Ingest{
+		Scope: live,
 		Story: &guide, Indexed: liveIndexed, Ignored: liveIgnored, LiveFingerprint: liveFingerprint,
 	})
 	if err != nil {
