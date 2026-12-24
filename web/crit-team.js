@@ -332,8 +332,13 @@ window.crit.team = (() => {
   }
 
   function screenshotComment(pid, title, label, side, trigger) {
+    const reference = screenshotRef(pid);
+    if (!reference) {
+      trigger.hidden = true;
+      return;
+    }
     bindEditor(pid, JSON.stringify([pid, label]), 'Screenshot comment',
-      label + ' screenshot · ' + title, side, trigger, screenshotRef(pid) || pid);
+      label + ' screenshot · ' + title, side, trigger, reference);
   }
 
   function feedback(parent, pid, title, thread) {

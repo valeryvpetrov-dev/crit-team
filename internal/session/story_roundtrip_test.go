@@ -265,3 +265,33 @@ func containsKey(jsonStr, key string) bool {
 	_, ok := m[key]
 	return ok
 }
+
+func TestScreenshotRevisionOnRestoredStory(t *testing.T) {
+	var old Story
+	if err := json.Unmarshal([]byte(`{"chapters":[{"id":"hours","screenshots":{"before":"a","after":"bc"}}]}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	pair := old.Chapters[0].Screenshots
+	revision := func() string {
+		t.Helper()
+		data, err := json.Marshal(pair)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]string
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["before"] != pair.Before || fields["after"] != pair.After || fields["revision"] == "" {
+			t.Fatalf("missing screenshot data: %s", data)
+		}
+		return fields["revision"]
+	}
+	original := revision()
+	if err := json.Unmarshal([]byte(`{"before":"ab","after":"c","revision":"`+original+`"}`), pair); err != nil {
+		t.Fatal(err)
+	}
+	if revision() == original {
+		t.Fatal("revision survived screenshot replacement")
+	}
+}

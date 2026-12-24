@@ -11410,6 +11410,14 @@
 
   function sessionIsMissingStoryFiles(nextSession) {
     if (!nextSession || !storyHasContent(nextSession.story)) return false;
+    // Branch listings may omit the content hash for client-side lazy files.
+    // Ask for the full listing once, without fetching each file individually.
+    const proposals = nextSession.story.prologue?.review_drafts || [];
+    if (proposals.length) {
+      const paths = new Set(proposals.filter(d => d.file_hash).map(d => d.path));
+      if ((nextSession.files || []).some((fi, i) =>
+        !loadsEagerly(fi, i) && !fi.file_hash && paths.has(fi.path))) return true;
+    }
     const sessionPaths = new Set((nextSession.files || []).map(function (fileInfo) { return fileInfo.path; }));
     const storyPaths = storyReferencedFilePaths(nextSession.story);
     for (const filePath of storyPaths) {
