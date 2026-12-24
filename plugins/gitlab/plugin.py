@@ -134,7 +134,7 @@ def open_review(data, state, *args):
     except (PluginError, KeyError, TypeError, ValueError, AttributeError):
         discussions = [{"notice": "GitLab discussions could not be loaded. Check the original MR before approving."}]
     target = {"own": row["author"]["id"] == project.uid, "repository": project.repo, "base": base, "head": data["head"],
-              "project": project.label, "title": row["title"], "discussions": discussions}
+              "project": project.label, "title": f"!{row['iid']} {row['title']}", "discussions": discussions}
     if data.get("scope") in ("layer", "delta"):
         return target
     parents = project.stack(row, project.reviews())
