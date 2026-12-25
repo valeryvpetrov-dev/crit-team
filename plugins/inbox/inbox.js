@@ -65,6 +65,51 @@ for (const [value, title] of groups) {
 }
 search.addEventListener('input', render);
 
+const projectScope = $('projectScope');
+const projectKey = 'crit-team-inbox-project';
+let selectedProject = '';
+try { selectedProject = sessionStorage.getItem(projectKey) || ''; } catch { /* Storage is optional. */ }
+projectScope.setAttribute('aria-label', t('Project', 'Проект'));
+projectScope.addEventListener('change', () => {
+  selectedProject = projectScope.value;
+  try {
+    if (selectedProject) sessionStorage.setItem(projectKey, selectedProject);
+    else sessionStorage.removeItem(projectKey);
+  } catch { /* Keep the choice in memory in restricted browsers. */ }
+  render();
+});
+
+function projectName(card) {
+  return card.project || card.plugin || t('Local', 'Локально');
+}
+
+function projectReviews() {
+  return selectedProject ? reviews.filter(card => projectName(card) === selectedProject) : reviews;
+}
+
+function syncProjects() {
+  // Keep the selection even when the last review finishes or a source is offline.
+  const counts = new Map();
+  if (selectedProject) counts.set(selectedProject, 0);
+  let total = 0;
+  for (const card of reviews) {
+    const name = projectName(card);
+    const active = card.state === 'finished' ? 0 : 1;
+    counts.set(name, (counts.get(name) || 0) + active);
+    total += active;
+  }
+  const projects = [...counts].sort(([a], [b]) => a.localeCompare(b));
+  const options = [['', t('All projects', 'Все проекты') + ' · ' + total],
+    ...projects.map(([name, count]) => [name, name + ' · ' + count])];
+  // Replacing identical options interrupts native keyboard navigation on refresh.
+  if (projectScope.length !== options.length || options.some(([value, label], i) =>
+    projectScope.options[i].value !== value || projectScope.options[i].text !== label)) {
+    projectScope.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+  }
+  projectScope.value = selectedProject;
+  projectScope.hidden = !counts.size;
+}
+
 const key = new URLSearchParams(location.hash.slice(1)).get('key');
 if (key && /^[a-zA-Z0-9_-]{43}$/.test(key)) {
   localStorage.setItem('crit-team-inbox-key', key);
@@ -255,7 +300,7 @@ function renderCard(card) {
   const key = cardKey(card);
   row.dataset.state = card.state;
   const finished = card.state === 'finished';
-  const project = card.project || card.plugin || t('Local', 'Локально');
+  const project = projectName(card);
   const tag = element('span', project, 'project');
   // Give a project the same palette colour across filters and refreshes.
   let color = 0;
@@ -365,9 +410,9 @@ function column(id, label, cards) {
 
 function render() {
   const terms = search.value.toLowerCase().trim().split(/\s+/);
-  const matches = reviews.filter(card => {
+  const matches = projectReviews().filter(card => {
     const verdict = Object.hasOwn(verdicts, card.verdict) ? verdicts[card.verdict] : '';
-    const text = [card.title, card.project, card.kind, cardKind(card), card.head,
+    const text = [card.title, projectName(card), card.kind, cardKind(card), card.head,
       card.plugin, verdict, card.verdict?.replaceAll('_', ' ')].join(' ').toLowerCase();
     return terms.every(term => text.includes(term));
   });
@@ -382,12 +427,14 @@ function render() {
   const finished = cards.filter(card => card.state === 'finished');
   const focused = queue.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   const previous = $('history');
-  const expanded = previous?.dataset.query === search.value && previous.dataset.filter === filter ? previous.open : null;
+  const expanded = previous?.dataset.query === search.value && previous.dataset.filter === filter &&
+    previous.dataset.project === selectedProject ? previous.open : null;
   queue.replaceChildren();
   $('count').textContent = active.length;
   $('empty').hidden = cards.length > 0;
   if (!cards.length) {
-    $('empty').querySelector('h2').textContent = reviews.length ?
+    $('empty').querySelector('h2').textContent = selectedProject && !search.value && filter === 'all' ?
+      t('No reviews for this project. Try All projects.', 'В этом проекте нет ревью. Выбери «Все проекты».') : reviews.length ?
       t('No matching reviews. Try a different filter or search.', 'Ничего не найдено. Измени поиск или фильтр.') :
       t('Your Inbox is empty.', 'Нет активных ревью');
   }
@@ -404,6 +451,7 @@ function render() {
     history.id = 'history';
     history.dataset.query = search.value;
     history.dataset.filter = filter;
+    history.dataset.project = selectedProject;
     history.open = expanded ?? (!active.length || !!search.value.trim());
     const summary = element('summary', t('Finished', 'Завершённые') + ' · ' + finished.length);
     summary.dataset.key = 'history';
@@ -444,6 +492,8 @@ async function reload(manual = false) {
       connection('off', t('Access required', 'Нужен ключ'));
       status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');
       reviews = [];
+      projectScope.hidden = true;
+      projectScope.replaceChildren();
       frameKey = '';
       updateViewer(false, poll);
       renderAnalytics(null);
@@ -459,6 +509,7 @@ async function reload(manual = false) {
     if (!seen && !data.reviews.length) $('start').open = true;
     frameKey = data.frame_key || '';
     reviews = data.reviews;
+    syncProjects();
     renderAnalytics(data.analytics);
     if (retry) for (const key of retry) rejectedStacks.delete(key);
     if (!data.errors?.length && rejectedStacks.size) {
@@ -508,6 +559,7 @@ function showSearch(show) {
 $('toggleSearch').addEventListener('click', () => showSearch($('tools').hidden));
 document.addEventListener('keydown', event => {
   if (viewer.open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.target === projectScope) return;
   if (event.target === search) {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -633,7 +685,7 @@ function controls() {
   const previous = nav.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
   nav.replaceChildren();
   if (!current || current.done || !sequence) return;
-  const route = sequence.linked(reviews, current.card);
+  const route = sequence.linked(projectReviews(), current.card);
   if (route?.live && rejectedStacks.has(cardKey(route.live))) route.live = {...route.live, has_stack:false};
   if (route) sequence.controls(nav, route, current.scope, showReview, t);
   if (previous) [...nav.children].find(node => node.getAttribute('aria-label') === previous)?.focus();
@@ -711,7 +763,8 @@ window.addEventListener('message', event => {
 function nextOptions() {
   const available = c => c && c.state !== 'finished' && !passed.has(identity(c)) &&
     (c.state === 'assigned' || safeLocal(c.url));
-  const route = sequence?.linked(reviews, current.card);
+  const candidates = projectReviews();
+  const route = sequence?.linked(candidates, current.card);
   if (route) {
     const child = route.path[route.index + 1];
     if (available(child)) return [child];
@@ -720,7 +773,7 @@ function nextOptions() {
       if (choices.length) return choices;
     }
   }
-  return reviews.filter(available).sort((a, b) => levelFor(a) - levelFor(b)).slice(0, 1);
+  return candidates.filter(available).sort((a, b) => levelFor(a) - levelFor(b)).slice(0, 1);
 }
 
 function preparing(card) {
@@ -766,6 +819,7 @@ function updateViewer(ok, poll, partial = false) {
   button.hidden = !show;
   if (!next) {
     label.textContent = partial ? t('Some sources are unavailable.', 'Часть источников недоступна.') :
+      ok && selectedProject ? t('No more reviews for this project.', 'В этом проекте больше нет ревью.') :
       ok ? t('Queue complete.', 'В очереди больше нет ревью.') :
       t('Refresh the queue in Inbox.', 'Обнови очередь в Inbox.');
     $('leaveReview').focus();
