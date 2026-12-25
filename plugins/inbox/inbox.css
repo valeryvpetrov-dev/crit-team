@@ -154,3 +154,51 @@ code { font: 12px var(--crit-font-mono); }
 #continuation { margin: auto; padding: 24px; text-align: center; }
 #nextChoices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 #nextTitle { margin: 12px 0 18px; color: var(--crit-fg-secondary); overflow-wrap: anywhere; }
+
+/* Project picker */
+#projectScope.project-model { display: none; }
+.project-picker {
+  position: relative; width: 194px; min-width: 0; max-width: 100%;
+  font: 13px/1.5 var(--crit-font-body); color: var(--crit-fg-primary);
+}
+.project-picker .project-trigger, .project-option {
+  display: grid; align-items: center; grid-template-columns: 14px minmax(0, 1fr) auto 14px;
+  gap: 9px; padding: 7px 10px; cursor: pointer; border-radius: var(--crit-r-md); text-align: left;
+}
+.project-picker button.project-trigger {
+  width: 100%; font: inherit; font-weight: 500;
+  color: inherit; border: 1px solid var(--crit-border); background: var(--crit-editor-bg);
+}
+.project-picker button.project-trigger:hover, .project-picker button.project-trigger[aria-expanded=true] {
+  border-color: var(--crit-border-strong); background: var(--crit-l-surface-2);
+}
+.project-picker .project-trigger::after {
+  content: ''; width: 6px; height: 6px; justify-self: center; color: var(--crit-fg-muted);
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-2px) rotate(45deg);
+}
+.project-trigger[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.project-options {
+  position: absolute; z-index: 90; top: calc(100% + 6px); left: 0;
+  width: max(100%, min(248px, 100vw - 56px)); max-height: min(320px, 48vh);
+  overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: var(--crit-bg-card);
+  border: 1px solid var(--crit-border); border-radius: var(--crit-r-lg);
+  box-shadow: var(--crit-shadow, 0 5px 16px color-mix(in srgb, var(--crit-fg-primary) 12%, transparent));
+}
+.project-option { padding: 8px 10px; }
+.project-option:hover, .project-option.highlighted { background: var(--crit-l-hover); }
+.project-option[aria-selected=true] { background: var(--crit-brand-subtle); color: var(--crit-brand); font-weight: 600; }
+.project-option[aria-selected=true]::after {
+  content: ''; justify-self: center; width: 5px; height: 10px; border: solid currentColor;
+  border-width: 0 1.75px 1.75px 0; transform: translateY(-1px) rotate(45deg);
+}
+.project-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-picker .project { justify-self: center; }
+.project-picker .comments-panel-count-badge { font-variant-numeric: tabular-nums; }
+.project-grid {
+  width: 5px; height: 5px; margin: 0 0 7px 1px; border-radius: 1px; background: currentColor;
+  box-shadow: 7px 0, 0 7px, 7px 7px;
+}
+@media (max-width: 520px) {
+  .project-picker { width: 100%; max-width: 100%; }
+  .project-option, .project-picker button.project-trigger { min-height: 42px; }
+}

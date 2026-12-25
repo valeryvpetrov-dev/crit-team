@@ -65,13 +65,137 @@ for (const [value, title] of groups) {
 }
 search.addEventListener('input', render);
 
+// The catalog select stays the source of truth for storage, counts and filtering.
+function projectPicker(select, mark) {
+  const box = element('div', '', 'project-picker');
+  const trigger = ui.button('', 'project-trigger');
+  const list = element('div', '', 'project-options');
+  const label = select.getAttribute('aria-label');
+  list.id = select.id + '-list';
+  list.hidden = box.hidden = true;
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', label);
+  trigger.setAttribute('role', 'combobox');
+  trigger.setAttribute('aria-label', label);
+  trigger.setAttribute('aria-controls', list.id);
+  trigger.setAttribute('aria-expanded', 'false');
+  box.append(trigger, list);
+  select.after(box);
+  select.classList.add('project-model');
+
+  let active, prefix = '', lastKey = 0;
+  function highlight(row) {
+    if (!row) return;
+    active?.classList.remove('highlighted');
+    active = row;
+    row.classList.add('highlighted');
+    trigger.setAttribute('aria-activedescendant', row.id);
+    row.scrollIntoView({block:'nearest'});
+  }
+  function toggle(open) {
+    list.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+    prefix = '';
+    if (open) highlight(list.children[select.selectedIndex]);
+    else {
+      active?.classList.remove('highlighted');
+      active = null;
+      trigger.removeAttribute('aria-activedescendant');
+    }
+  }
+  function choose(row) {
+    toggle(false);
+    trigger.focus({preventScroll:true});
+    if (row.dataset.value === select.value) return;
+    select.value = row.dataset.value;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  }
+  trigger.addEventListener('click', () => {
+    trigger.focus({preventScroll:true});
+    toggle(list.hidden);
+  });
+  box.addEventListener('focusout', event => {
+    if (!box.contains(event.relatedTarget)) toggle(false);
+  });
+  document.addEventListener('pointerdown', event => {
+    if (!list.hidden && !box.contains(event.target)) toggle(false);
+  });
+  list.addEventListener('mousedown', event => event.preventDefault());
+  list.addEventListener('click', event => {
+    const row = event.target.closest('[role=option]');
+    if (row) choose(row);
+  });
+  trigger.addEventListener('keydown', event => {
+    if (event.isComposing || event.ctrlKey || event.metaKey) return;
+    const key = event.key;
+    if (key === 'Tab') { toggle(false); return; }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter', ' ', 'Escape'].includes(key) && key.length !== 1) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (key === 'Escape') return toggle(false);
+    if (key === 'Enter' || key === ' ') {
+      if (!event.repeat) list.hidden ? toggle(true) : choose(active);
+      return;
+    }
+    if (list.hidden) toggle(true);
+    if (key === 'ArrowDown') highlight(active.nextElementSibling);
+    else if (key === 'ArrowUp') highlight(active.previousElementSibling);
+    else if (key === 'Home') highlight(list.firstElementChild);
+    else if (key === 'End') highlight(list.lastElementChild);
+    else {
+      prefix = (event.timeStamp - lastKey < 600 ? prefix : '') + key.toLocaleLowerCase();
+      lastKey = event.timeStamp;
+      highlight([...list.children].find(row => row.title.toLocaleLowerCase().startsWith(prefix)));
+    }
+  });
+
+  // Preserve the highlighted project when a background refresh changes its count.
+  let previous;
+  return () => {
+    box.hidden = select.hidden || select.selectedIndex < 0;
+    if (box.hidden) { toggle(false); previous = null; return; }
+    if (previous === select.selectedOptions[0]) return;
+    previous = select.selectedOptions[0];
+    const pending = active?.dataset.value;
+    const items = [...select.options].map((option, i) => {
+      const row = element('div', '', 'project-option');
+      row.id = list.id + '-' + i;
+      row.dataset.value = option.value;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(option.selected));
+      const split = option.text.lastIndexOf(' · ');
+      row.title = option.value || option.text.slice(0, split);
+      const icon = element('span', '', option.value ? 'project' : 'project-grid');
+      icon.setAttribute('aria-hidden', 'true');
+      if (option.value) mark(icon, option.value);
+      row.append(icon, element('span', row.title, 'project-label'), ui.badge(option.text.slice(split + 3)));
+      return row;
+    });
+    list.replaceChildren(...items);
+    const current = items[select.selectedIndex];
+    trigger.title = current.title;
+    trigger.value = select.value;
+    trigger.replaceChildren(...[...current.children].map(node => node.cloneNode(true)));
+    if (!list.hidden) highlight(items.find(row => row.dataset.value === pending) || current);
+  };
+}
+
+function markProject(tag, project) {
+  // Give a project the same palette colour across filters and refreshes.
+  let color = 0;
+  for (const c of project) color = (color * 31 + c.codePointAt(0)) % 5;
+  tag.dataset.color = String(color);
+}
+
 const projectScope = $('projectScope');
 const projectKey = 'crit-team-inbox-project';
 let selectedProject = '';
 try { selectedProject = sessionStorage.getItem(projectKey) || ''; } catch { /* Storage is optional. */ }
 projectScope.setAttribute('aria-label', t('Project', 'Проект'));
+const updateProjectPicker = projectPicker(projectScope, markProject);
 projectScope.addEventListener('change', () => {
   selectedProject = projectScope.value;
+  updateProjectPicker();
   try {
     if (selectedProject) sessionStorage.setItem(projectKey, selectedProject);
     else sessionStorage.removeItem(projectKey);
@@ -108,6 +232,7 @@ function syncProjects() {
   }
   projectScope.value = selectedProject;
   projectScope.hidden = !counts.size;
+  updateProjectPicker();
 }
 
 const key = new URLSearchParams(location.hash.slice(1)).get('key');
@@ -304,10 +429,7 @@ function renderCard(card) {
   const finished = card.state === 'finished';
   const project = projectName(card);
   const tag = element('span', project, 'project');
-  // Give a project the same palette colour across filters and refreshes.
-  let color = 0;
-  for (const c of project) color = (color * 31 + c.codePointAt(0)) % 5;
-  tag.dataset.color = String(color);
+  markProject(tag, project);
   if (finished) {
     info.append(tag);
     if (Object.hasOwn(verdicts, card.verdict)) info.append(element('span', verdicts[card.verdict], card.verdict));
@@ -496,6 +618,7 @@ async function reload(manual = false) {
       reviews = [];
       projectScope.hidden = true;
       projectScope.replaceChildren();
+      updateProjectPicker();
       frameKey = '';
       updateViewer(false, poll);
       renderAnalytics(null);
@@ -561,7 +684,7 @@ function showSearch(show) {
 $('toggleSearch').addEventListener('click', () => showSearch($('tools').hidden));
 document.addEventListener('keydown', event => {
   if (viewer.open || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  if (event.target === projectScope) return;
+  if (event.target === projectScope || event.target.closest('.project-picker')) return;
   if (event.target === search) {
     if (event.key === 'Escape') {
       event.preventDefault();
