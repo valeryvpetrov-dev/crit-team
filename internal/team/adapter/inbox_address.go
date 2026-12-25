@@ -1,18 +1,25 @@
 package adapter
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
 
 func (s LocalStore) inboxAddressPath() string {
 	return filepath.Join(userdirs.StateDir(s.Home), "team-inbox-port")
+}
+
+func (s LocalStore) framePath(key string) string {
+	return fmt.Sprintf("%s-%x", s.inboxAddressPath(), sha256.Sum256([]byte(key)))
 }
 
 func (s LocalStore) RegisterInbox(port int, frameKey string) (func(), error) {
@@ -23,25 +30,38 @@ func (s LocalStore) RegisterInbox(port int, frameKey string) (func(), error) {
 	value := strconv.Itoa(port)
 	// Older daemons expect a plain decimal return port. Independent frame
 	// registrations also allow multiple embedded Inboxes on different ports.
-	framePath := path + "-" + frameKey
+	var lease *os.File
+	closeLease := func() {
+		if lease != nil {
+			_ = lease.Close()
+			_ = os.Remove(lease.Name())
+		}
+	}
 	if frameKey != "" {
 		if !validFrameKey(frameKey) {
 			return nil, fmt.Errorf("invalid frame key")
 		}
-		if err := session.AtomicWriteFile(framePath, []byte(value), 0o600); err != nil {
+		var err error
+		lease, err = os.OpenFile(s.framePath(frameKey), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		// Reserve the first byte for the mandatory Windows lock. Unix
+		// locks are advisory. Both are released even if Inbox is killed.
+		if _, err = lease.WriteString(":" + value); err == nil {
+			err = daemon.FlockExclusive(lease)
+		}
+		if err != nil {
+			closeLease()
 			return nil, err
 		}
 	}
 	if err := session.AtomicWriteFile(path, []byte(value), 0o600); err != nil {
-		if frameKey != "" {
-			_ = os.Remove(framePath)
-		}
+		closeLease()
 		return nil, fmt.Errorf("recording Inbox address: %w", err)
 	}
 	return func() {
-		if frameKey != "" {
-			_ = os.Remove(framePath)
-		}
+		closeLease()
 		if current, err := os.ReadFile(path); err == nil && string(current) == value {
 			_ = os.Remove(path)
 		}
@@ -72,7 +92,15 @@ func (s LocalStore) FramePort(key string) int {
 	if !validFrameKey(key) || s.Home == "" {
 		return 0
 	}
-	raw, err := os.ReadFile(s.inboxAddressPath() + "-" + key)
+	lease, err := os.Open(s.framePath(key))
+	if err != nil {
+		return 0
+	}
+	defer lease.Close()
+	if !daemon.HasExclusiveLock(lease) {
+		return 0
+	}
+	raw, err := io.ReadAll(io.NewSectionReader(lease, 1, 6))
 	if err != nil {
 		return 0
 	}

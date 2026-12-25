@@ -31,3 +31,9 @@ func unlockAndRemove(f *os.File) {
 func Funlock(f *os.File) error {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
+
+// HasExclusiveLock probes with a shared lock, so concurrent probes never
+// look like a live owner. The caller must close its new handle after use.
+func HasExclusiveLock(f *os.File) bool {
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == syscall.EWOULDBLOCK
+}

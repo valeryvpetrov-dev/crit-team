@@ -46,3 +46,10 @@ func Funlock(f *os.File) error {
 	ol := new(windows.Overlapped)
 	return windows.UnlockFileEx(windows.Handle(f.Fd()), 0, lockLenLow, lockLenHigh, ol)
 }
+
+// HasExclusiveLock probes with a shared lock, so concurrent probes never
+// look like a live owner. The caller must close its new handle after use.
+func HasExclusiveLock(f *os.File) bool {
+	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_FAIL_IMMEDIATELY, 0, lockLenLow, lockLenHigh, new(windows.Overlapped))
+	return err == windows.ERROR_LOCK_VIOLATION
+}
