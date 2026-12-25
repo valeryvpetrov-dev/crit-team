@@ -185,6 +185,7 @@ func (pool *preloadPool) submit(card *team.Card) {
 	pool.running++
 	card.Preparation = "preparing"
 	pool.jobs[key] = preparation{status: card.Preparation}
+	selection := team.Selection{Plugin: key.plugin, ID: key.id, Head: key.head, Scope: "layer", Project: card.Project}
 	go func() {
 		// A refresh request ends before this job. Do not bind the job to its
 		// request context. No browser or review daemon.
@@ -193,7 +194,7 @@ func (pool *preloadPool) submit(card *team.Card) {
 		snapshot := &warmSnapshot{home: pool.home}
 		queue := pool.queue
 		queue.Reopen = snapshot
-		_, err := queue.Open(ctx, key.plugin, key.id, key.head, "layer")
+		_, err := queue.Open(ctx, selection)
 		result := preparation{status: "ready", files: snapshot.files, lines: snapshot.lines, expires: time.Now().Add(30 * time.Minute)}
 		if err != nil {
 			result = preparation{status: "failed", expires: time.Now().Add(2 * time.Minute)}

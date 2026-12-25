@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -332,7 +333,18 @@ func (q Queue) Listing(ctx context.Context) Listing {
 	return out
 }
 
-func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string, error) {
+// Selection carries a revision and its display label. Only the source can
+// choose the repository and commits for a snapshot.
+type Selection struct {
+	Plugin  string `json:"plugin"`
+	ID      string `json:"id"`
+	Head    string `json:"head"`
+	Scope   string `json:"scope"`
+	Project string `json:"project,omitempty"`
+}
+
+func (q Queue) Open(ctx context.Context, selected Selection) (string, error) {
+	plugin, id, head, scope := selected.Plugin, selected.ID, selected.Head, selected.Scope
 	if scope == "delta" && q.DisableDelta {
 		return "", errors.New("enable incremental-review first")
 	}
@@ -360,10 +372,15 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			return "", errors.New("review revision changed; refresh Inbox")
 		}
 		target.Track, target.Plugin, target.SourceID = plugin+":"+id, plugin, id
-		// Keep an unnamed source in its original group when a snapshot would
-		// otherwise substitute the clone directory for the project label.
+		// Older sources can label the assignment but omit the project on open.
 		if target.Project == "" {
-			target.Project = plugin
+			target.Project = selected.Project
+			if target.Project == "" {
+				target.Project = plugin
+			}
+			if target.Label == "" && target.Repository != "" {
+				target.Label = filepath.Base(target.Repository)
+			}
 		}
 		target.Protected = true
 		switch scope {

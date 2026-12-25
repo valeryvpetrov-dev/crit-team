@@ -28,9 +28,9 @@ try {
     commits.push(await git('rev-parse', 'HEAD'));
   }
   const [base, parent, previous, head] = commits;
-  const first = {id:'first', head:parent, title:'!1 Set weekday hours'};
-  const second = {id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
-  const other = {project:'sample Annex', id:'other', head:previous, title:'!3 Urgent change', priority:3};
+  const first = {project:'Library', id:'first', head:parent, title:'!1 Set weekday hours'};
+  const second = {project:'Library', id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
+  const other = {project:'Library Annex', id:'other', head:previous, title:'!3 Urgent change', priority:3};
   const source = join(root, 'sample.cjs');
   await writeFile(source, `
     const input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
@@ -86,24 +86,24 @@ try {
   await page.waitForSelector('#others .primary');
   const picker = page.getByRole('combobox', {name:'Project'});
   assert.equal(await page.locator('#others .primary').first().textContent(), other.title);
-  // The source omits project in both operations. Its clone has a different basename.
-  await picker.selectOption('sample');
+  // The source labels the list only. The project must survive opening and Finish.
+  await picker.selectOption(first.project);
   assert.equal(await page.locator('#others .primary').count(), 2);
   assert.equal(await page.locator('#count').textContent(), '2');
   await page.reload();
   await page.waitForSelector('#others .primary');
-  assert.equal(await picker.inputValue(), 'sample');
+  assert.equal(await picker.inputValue(), first.project);
   assert.equal(await page.locator('#others .primary').count(), 2);
-  assert.equal(page.url().includes('sample'), false);
+  assert.equal(page.url().includes('Library'), false);
   await page.locator('#toggleSearch').click();
   await page.locator('#search').fill('weekday');
   assert.equal(await page.locator('#count').textContent(), '1');
   await page.locator('#search').press('Escape');
-  assert.equal(await picker.inputValue(), 'sample');
+  assert.equal(await picker.inputValue(), first.project);
   missing = true;
   await page.locator('#refresh').click();
   await page.locator('#empty').waitFor();
-  assert.equal(await picker.inputValue(), 'sample');
+  assert.equal(await picker.inputValue(), first.project);
   assert.equal(await page.locator('#others .primary').count(), 0);
   missing = false;
   await page.locator('#refresh').click();
@@ -162,7 +162,7 @@ try {
   }
   await page.locator('#leaveReview').click();
   await page.locator('#viewer').waitFor({state:'hidden'});
-  assert.equal(await picker.inputValue(), 'sample');
+  assert.equal(await picker.inputValue(), first.project);
   const history = page.locator('#history');
   assert.equal(await history.getByText(first.title, {exact:true}).count(), 1);
   assert.equal(await history.getByText('Archived annex').count(), 0);

@@ -2,6 +2,7 @@ package team
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,6 +21,28 @@ func (r *testReopen) Open(_ context.Context, target Target) (string, error) {
 	return "http://127.0.0.1:8000", nil
 }
 
+func TestProjectLabelsAcrossOpen(t *testing.T) {
+	for _, test := range []struct{ listed, opened, want string }{
+		{"", "", "sample"},
+		{"Library", "", "Library"},
+		{"", "Library", "Library"},
+		{"Catalog", "Library", "Library"},
+	} {
+		for _, repo := range []string{"shelves", "hours"} {
+			target := Target{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40), Repository: repo, Project: test.opened}
+			reopen := &testReopen{}
+			q := Queue{Sources: []Source{{Name: "sample", Plugin: testSource{target}}}, Reopen: reopen}
+			req := Selection{Plugin: "sample", ID: "change", Head: target.Head, Scope: "layer", Project: test.listed}
+			if _, err := q.Open(t.Context(), req); err != nil {
+				t.Fatal(err)
+			}
+			if reopen.target.Project != test.want || (test.opened == "" && reopen.target.Label != repo) {
+				t.Fatalf("selection %+v: project %q, title %q", test, reopen.target.Project, reopen.target.Label)
+			}
+		}
+	}
+}
+
 func TestQueueOpensPinnedSelections(t *testing.T) {
 	layer := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	head := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
@@ -36,7 +59,7 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 		{"delta", layer, previous},
 	} {
 		t.Run(test.scope, func(t *testing.T) {
-			if _, err := queue.Open(context.Background(), "example", "change", head, test.scope); err != nil {
+			if _, err := queue.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: test.scope}); err != nil {
 				t.Fatal(err)
 			}
 			if reopen.target.Project != "example" {
@@ -48,11 +71,11 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 			}
 		})
 	}
-	if _, err := queue.Open(context.Background(), "example", "change", layer, "layer"); err == nil {
+	if _, err := queue.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: layer, Scope: "layer"}); err == nil {
 		t.Fatal("opened a different revision")
 	}
 	queue.DisableDelta = true
-	if _, err := queue.Open(context.Background(), "example", "change", head, "delta"); err == nil {
+	if _, err := queue.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: "delta"}); err == nil {
 		t.Fatal("opened a disabled delta")
 	}
 }
@@ -62,7 +85,7 @@ func TestQueueDoesNotSubstituteSingleLayerForUnavailableStack(t *testing.T) {
 	target := Target{Base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Head: head}
 	reopen := &testReopen{}
 	queue := Queue{Sources: []Source{{Name: "example", Plugin: testSource{target}}}, Reopen: reopen}
-	if _, err := queue.Open(context.Background(), "example", "change", head, "stack"); err == nil || reopen.target.Head != "" {
+	if _, err := queue.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: "stack"}); err == nil || reopen.target.Head != "" {
 		t.Fatal("opened just one layer after the stack became unavailable")
 	}
 }
@@ -96,7 +119,7 @@ func TestQueueOnlyPassesHintsToOptedInSources(t *testing.T) {
 		Sources: []Source{{Name: "other", Plugin: plugin, IncludeScope: true}}}
 	poll := func() {
 		q.Listing(t.Context())
-		_, _ = q.Open(t.Context(), "other", "change", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "layer")
+		_, _ = q.Open(t.Context(), Selection{Plugin: "other", ID: "change", Head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Scope: "layer"})
 	}
 	poll()
 	if plugin.list == nil || len(plugin.list) != 0 || plugin.open["scope"] != "layer" || len(plugin.open) != 3 {
@@ -125,12 +148,12 @@ func TestDeltaFromLocalFinish(t *testing.T) {
 		c := prior
 		mutate(&c)
 		q.Store = priorStore{cards: []Card{c}}
-		if _, err := q.Open(context.Background(), "example", "change", head, "delta"); err == nil {
+		if _, err := q.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: "delta"}); err == nil {
 			t.Fatal("opened stale delta or silently substituted full review")
 		}
 	}
 	q.Store = priorStore{cards: []Card{prior}}
-	if _, err := q.Open(context.Background(), "example", "change", head, "delta"); err != nil {
+	if _, err := q.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: "delta"}); err != nil {
 		t.Fatal(err)
 	}
 	if reopen.target.Previous != old || reopen.target.PreviousBase != base || reopen.target.PreviousTrack != "local" {
@@ -145,7 +168,7 @@ func TestEqualStackAndLayerShareSingleLayerHistory(t *testing.T) {
 	reopen := &testReopen{}
 	q := Queue{Sources: []Source{{Name: "example", Plugin: testSource{target}}}, Reopen: reopen}
 	for _, scope := range []string{"stack", "layer", "stack"} {
-		if _, err := q.Open(context.Background(), "example", "change", head, scope); err != nil {
+		if _, err := q.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: scope}); err != nil {
 			t.Fatal(err)
 		}
 		if reopen.target.Stack || reopen.target.Track != "example:change" {

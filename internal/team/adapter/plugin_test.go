@@ -121,7 +121,7 @@ func TestTeamSourceScopeFromConfig(t *testing.T) {
 		}
 		q := team.Queue{Sources: cfg.ReviewSources(), Reopen: scopeOpener{}}
 		for _, scope := range []string{"layer", "stack"} {
-			got, err := q.Open(context.Background(), "demo", "change", strings.Repeat("a", 40), scope)
+			got, err := q.Open(context.Background(), team.Selection{Plugin: "demo", ID: "change", Head: strings.Repeat("a", 40), Scope: scope})
 			want := ""
 			if include {
 				want = scope

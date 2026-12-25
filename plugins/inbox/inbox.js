@@ -159,7 +159,9 @@ async function requestReview(card, scope, trigger) {
     const response = await fetch('/api/open', {
       method: 'POST',
       headers: {'Content-Type': 'application/json', Authorization: authorization()},
-      body: JSON.stringify({plugin: card.plugin, id: card.id, head: card.head, scope}),
+      body: JSON.stringify({plugin: card.plugin, id: card.id, head: card.head, scope,
+        // Keep the request under the existing 8 KiB limit even with escaped text.
+        project: card.project?.length <= 1024 ? card.project : undefined}),
     });
     if (!response.ok) throw new Error((await response.text()).trim());
     const url = safeLocal((await response.json()).url);

@@ -73,18 +73,13 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 			http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
 			return
 		}
-		var req struct {
-			Plugin string `json:"plugin"`
-			ID     string `json:"id"`
-			Head   string `json:"head"`
-			Scope  string `json:"scope"`
-		}
+		var req team.Selection
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "Invalid review request", http.StatusBadRequest)
 			return
 		}
-		url, err := queue.Open(r.Context(), req.Plugin, req.ID, req.Head, req.Scope)
+		url, err := queue.Open(r.Context(), req)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
