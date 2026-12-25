@@ -50,6 +50,9 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	if meta.Title != "" {
 		title = meta.Title
 	}
+	if meta.GroupLabel != "" {
+		project = meta.GroupLabel
+	}
 	head := info.Focus.HeadSHA
 	if head == "" {
 		head = meta.Head

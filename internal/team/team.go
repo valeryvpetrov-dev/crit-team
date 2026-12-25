@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -99,6 +98,7 @@ type Card struct {
 }
 
 type Target struct {
+	GroupLabel    string       `json:"-"`
 	Own           bool         `json:"own,omitempty"`
 	PreviousTrack string       `json:"-"`
 	Stack         bool         `json:"-"`
@@ -372,14 +372,11 @@ func (q Queue) Open(ctx context.Context, selected Selection) (string, error) {
 			return "", errors.New("review revision changed; refresh Inbox")
 		}
 		target.Track, target.Plugin, target.SourceID = plugin+":"+id, plugin, id
-		// Older sources can label the assignment but omit the project on open.
+		// A browser can suggest a group label, never a delivery target or title.
 		if target.Project == "" {
-			target.Project = selected.Project
-			if target.Project == "" {
-				target.Project = plugin
-			}
-			if target.Label == "" && target.Repository != "" {
-				target.Label = filepath.Base(target.Repository)
+			target.GroupLabel = selected.Project
+			if target.GroupLabel == "" {
+				target.GroupLabel = plugin
 			}
 		}
 		target.Protected = true

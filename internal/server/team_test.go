@@ -1,14 +1,47 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/team"
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
+	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
+
+func TestInboxProjectDoesNotReplaceTitle(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_STATE_HOME", home)
+	dir := filepath.Join(userdirs.StateDir(home), "team-snapshots", "fixture")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{homeDir: home, projectDir: dir}
+	for _, repo := range []string{"shelves", "hours"} {
+		meta := adapter.Snapshot{Project: repo, GroupLabel: "Library", Plugin: "sample"}
+		data, err := json.Marshal(meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, teamaccess.SnapshotFilename), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		info := session.SessionInfo{RepoName: "fixture", Mode: "git"}
+		if card := s.teamCardFor(info); card.Title != repo || card.Project != "Library" {
+			t.Fatalf("wrong repository title or group: %+v", card)
+		}
+		info.Story = &session.Story{Prologue: &session.StoryPrologue{Title: "Weekend schedule"}}
+		if card := s.teamCardFor(info); card.Title != "Weekend schedule" || card.Project != "Library" {
+			t.Fatalf("wrong guide title or group: %+v", card)
+		}
+	}
+}
 
 func TestRestoredTeamFinishDoesNotMarkADifferentRangeFinished(t *testing.T) {
 	const base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"

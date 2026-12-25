@@ -25,20 +25,19 @@ func TestProjectLabelsAcrossOpen(t *testing.T) {
 	for _, test := range []struct{ listed, opened, want string }{
 		{"", "", "sample"},
 		{"Library", "", "Library"},
-		{"", "Library", "Library"},
-		{"Catalog", "Library", "Library"},
+		{"", "Library", ""},
+		{"Catalog", "Library", ""},
 	} {
-		for _, repo := range []string{"shelves", "hours"} {
-			target := Target{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40), Repository: repo, Project: test.opened}
-			reopen := &testReopen{}
-			q := Queue{Sources: []Source{{Name: "sample", Plugin: testSource{target}}}, Reopen: reopen}
-			req := Selection{Plugin: "sample", ID: "change", Head: target.Head, Scope: "layer", Project: test.listed}
-			if _, err := q.Open(t.Context(), req); err != nil {
-				t.Fatal(err)
-			}
-			if reopen.target.Project != test.want || (test.opened == "" && reopen.target.Label != repo) {
-				t.Fatalf("selection %+v: project %q, title %q", test, reopen.target.Project, reopen.target.Label)
-			}
+		target := Target{Base: strings.Repeat("a", 40), Head: strings.Repeat("b", 40), Project: test.opened}
+		reopen := &testReopen{}
+		q := Queue{Sources: []Source{{Name: "sample", Plugin: testSource{target}}}, Reopen: reopen}
+		req := Selection{Plugin: "sample", ID: "change", Head: target.Head, Scope: "layer", Project: test.listed}
+		if _, err := q.Open(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+		got := reopen.target
+		if got.Project != test.opened || got.GroupLabel != test.want || got.Label != "" {
+			t.Fatalf("selection %+v: project %q, display %q, title %q", test, got.Project, got.GroupLabel, got.Label)
 		}
 	}
 }
@@ -62,8 +61,8 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 			if _, err := queue.Open(context.Background(), Selection{Plugin: "example", ID: "change", Head: head, Scope: test.scope}); err != nil {
 				t.Fatal(err)
 			}
-			if reopen.target.Project != "example" {
-				t.Fatalf("lost source label: %q", reopen.target.Project)
+			if reopen.target.GroupLabel != "example" {
+				t.Fatalf("lost source label: %q", reopen.target.GroupLabel)
 			}
 			if reopen.target.Base != test.base || reopen.target.Previous != test.previous ||
 				reopen.target.Track != "example:change" || reopen.target.Head != head {
