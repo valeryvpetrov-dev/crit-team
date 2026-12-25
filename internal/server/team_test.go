@@ -22,6 +22,11 @@ func TestInboxProjectDoesNotReplaceTitle(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
+	// Match the canonical working directory received by a real server.
+	dir, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{homeDir: home, projectDir: dir}
 	for _, repo := range []string{"shelves", "hours"} {
 		meta := adapter.Snapshot{Project: repo, GroupLabel: "Library", Plugin: "sample"}
