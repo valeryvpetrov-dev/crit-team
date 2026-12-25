@@ -109,16 +109,18 @@ try {
   // Change a count while another project is highlighted in the open list.
   await picker.press('ArrowDown');
   await highlighted(other.project);
+  const libraryCount = menu.locator('[role=option]').filter({
+    has:page.getByText(first.project, {exact:true}),
+  }).locator('.comments-panel-count-badge');
   fork = true;
-  await page.evaluate(() => window.reload());
-  const original = menu.locator('[aria-selected=true]');
-  assert.equal(await original.locator('.comments-panel-count-badge').innerText(), '3');
+  await libraryCount.filter({hasText:/^3$/}).waitFor();
   await highlighted(other.project);
   await picker.press('Enter');
   assert.equal(await picker.getAttribute('value'), other.project);
   fork = false;
-  await page.evaluate(() => window.reload());
   await picker.press('ArrowUp');
+  await libraryCount.filter({hasText:/^2$/}).waitFor();
+  await highlighted(first.project);
   await picker.press('Enter');
   assert.equal(await picker.getAttribute('value'), first.project);
   assert.equal(await page.locator('#others .primary').count(), 2);
