@@ -28,9 +28,9 @@ try {
     commits.push(await git('rev-parse', 'HEAD'));
   }
   const [base, parent, previous, head] = commits;
-  const first = {project:'Library', id:'first', head:parent, title:'!1 Set weekday hours'};
-  const second = {project:'Library', id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
-  const other = {project:'Library Annex', id:'other', head:previous, title:'!3 Urgent change', priority:3};
+  const first = {id:'first', head:parent, title:'!1 Set weekday hours'};
+  const second = {id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
+  const other = {project:'sample Annex', id:'other', head:previous, title:'!3 Urgent change', priority:3};
   const source = join(root, 'sample.cjs');
   await writeFile(source, `
     const input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
@@ -40,9 +40,9 @@ try {
       delete cards[1].parent_head;
     }
     const targets = ${JSON.stringify({
-      first:{repository, project:first.project, base, head:parent, title:first.title},
+      first:{repository, base, head:parent, title:first.title},
       other:{repository, project:other.project, base, head:previous, title:other.title},
-      second:{repository, project:second.project, base:parent, head, full_base:base, previous, previous_base:parent, title:second.title},
+      second:{repository, base:parent, head, full_base:base, previous, previous_base:parent, title:second.title},
     })};
     const data = input.operation === 'reviews.list' ? cards : targets[input.data.id];
     process.stdout.write(JSON.stringify({version:1,id:input.id,data}));
@@ -73,11 +73,12 @@ try {
   await page.route('**/api/reviews', async route => {
     const response = await route.fetch();
     const json = await response.json();
-    if (missing) json.reviews = json.reviews.filter(card => card.project !== first.project);
+    if (missing) json.reviews = json.reviews.filter(card => card.project === other.project);
     const item = json.reviews.find(c => c.id === second.id);
     if (item && preparing) item.preparation = 'preparing';
     if (item && fork) json.reviews.push({...item, id:'sibling', title:'!4 Alternate hours', preparation:''});
     if (item) json.reviews.push({...item, id:'foreign', title:'!5 Annex', project:other.project, preparation:''});
+    json.reviews.push({...other, state:'finished', id:'archived', title:'Archived annex', verdict:'approved'});
     json.errors = ['documents: unavailable'];
     await route.fulfill({response, json});
   });
@@ -85,23 +86,24 @@ try {
   await page.waitForSelector('#others .primary');
   const picker = page.getByRole('combobox', {name:'Project'});
   assert.equal(await page.locator('#others .primary').first().textContent(), other.title);
-  await picker.selectOption(first.project);
+  // The source omits project in both operations. Its clone has a different basename.
+  await picker.selectOption('sample');
   assert.equal(await page.locator('#others .primary').count(), 2);
   assert.equal(await page.locator('#count').textContent(), '2');
   await page.reload();
   await page.waitForSelector('#others .primary');
-  assert.equal(await picker.inputValue(), first.project);
+  assert.equal(await picker.inputValue(), 'sample');
   assert.equal(await page.locator('#others .primary').count(), 2);
-  assert.equal(page.url().includes('Library'), false);
+  assert.equal(page.url().includes('sample'), false);
   await page.locator('#toggleSearch').click();
   await page.locator('#search').fill('weekday');
   assert.equal(await page.locator('#count').textContent(), '1');
   await page.locator('#search').press('Escape');
-  assert.equal(await picker.inputValue(), first.project);
+  assert.equal(await picker.inputValue(), 'sample');
   missing = true;
   await page.locator('#refresh').click();
   await page.locator('#empty').waitFor();
-  assert.equal(await picker.inputValue(), first.project);
+  assert.equal(await picker.inputValue(), 'sample');
   assert.equal(await page.locator('#others .primary').count(), 0);
   missing = false;
   await page.locator('#refresh').click();
@@ -160,8 +162,12 @@ try {
   }
   await page.locator('#leaveReview').click();
   await page.locator('#viewer').waitFor({state:'hidden'});
-  assert.equal(await picker.inputValue(), first.project);
+  assert.equal(await picker.inputValue(), 'sample');
+  const history = page.locator('#history');
+  assert.equal(await history.getByText(first.title, {exact:true}).count(), 1);
+  assert.equal(await history.getByText('Archived annex').count(), 0);
   await picker.selectOption('');
+  assert.equal(await history.getByText('Archived annex').count(), 1);
   await page.getByText(other.title, {exact:true}).first().waitFor();
   assert.deepEqual(errors, []);
   console.log('Embedded Finish, preparation, Enter and three scopes passed.');

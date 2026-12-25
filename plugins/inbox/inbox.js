@@ -103,7 +103,7 @@ function syncProjects() {
     ...projects.map(([name, count]) => [name, name + ' · ' + count])];
   // Replacing identical options interrupts native keyboard navigation on refresh.
   if (projectScope.length !== options.length || options.some(([value, label], i) =>
-    projectScope.options[i].value !== value || projectScope.options[i].text !== label)) {
+    projectScope.options[i].value !== value || projectScope.options[i].textContent !== label)) {
     projectScope.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
   }
   projectScope.value = selectedProject;

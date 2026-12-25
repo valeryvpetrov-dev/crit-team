@@ -39,6 +39,9 @@ func TestQueueOpensPinnedSelections(t *testing.T) {
 			if _, err := queue.Open(context.Background(), "example", "change", head, test.scope); err != nil {
 				t.Fatal(err)
 			}
+			if reopen.target.Project != "example" {
+				t.Fatalf("lost source label: %q", reopen.target.Project)
+			}
 			if reopen.target.Base != test.base || reopen.target.Previous != test.previous ||
 				reopen.target.Track != "example:change" || reopen.target.Head != head {
 				t.Fatalf("wrong scope: %#v", reopen.target)

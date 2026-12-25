@@ -360,6 +360,11 @@ func (q Queue) Open(ctx context.Context, plugin, id, head, scope string) (string
 			return "", errors.New("review revision changed; refresh Inbox")
 		}
 		target.Track, target.Plugin, target.SourceID = plugin+":"+id, plugin, id
+		// Keep an unnamed source in its original group when a snapshot would
+		// otherwise substitute the clone directory for the project label.
+		if target.Project == "" {
+			target.Project = plugin
+		}
 		target.Protected = true
 		switch scope {
 		case "stack":

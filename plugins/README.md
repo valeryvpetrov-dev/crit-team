@@ -119,7 +119,7 @@ Crit сам рисует карточки, главы, сравнения и о�
 
 | Что показать | Какие данные вернуть |
 | --- | --- |
-| Карточку Inbox | В `reviews.list` укажи `id`, `title`, `project`, `kind` и `head`. Для своей карточки передай `own: true` и в списке, и в `reviews.open`. |
+| Карточку Inbox | В `reviews.list` укажи `id`, `title`, `project`, `kind` и `head`. В `reviews.open` верни такое же значение `project`, чтобы карточка и решение остались в выбранной группе. Если обе операции пропускают `project`, Inbox использует имя источника. Для своей карточки передай `own: true` и в списке, и в `reviews.open`. |
 | Обсуждение | В `reviews.open` добавь `discussions` с путём, строкой и сообщениями. |
 | Обзор и главы | В `story.build` заполни `prologue` и `chapters`. Crit добавит навигацию и прогресс. |
 | Сравнение | В нужной главе заполни `comparison.before` и `comparison.after`. Для пары изображений добавь `screenshots`. |
