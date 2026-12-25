@@ -133,17 +133,19 @@ function projectPicker(select, mark) {
     event.preventDefault();
     event.stopPropagation();
     if (key === 'Escape') return toggle(false);
-    if (key === 'Enter' || key === ' ') {
+    const typing = prefix && event.timeStamp - lastKey < 600;
+    if (key === 'Enter' || (key === ' ' && !typing)) {
       if (!event.repeat) list.hidden ? toggle(true) : choose(active);
       return;
     }
     if (list.hidden) toggle(true);
+    if (key.length !== 1) prefix = '';
     if (key === 'ArrowDown') highlight(active.nextElementSibling);
     else if (key === 'ArrowUp') highlight(active.previousElementSibling);
     else if (key === 'Home') highlight(list.firstElementChild);
     else if (key === 'End') highlight(list.lastElementChild);
     else {
-      prefix = (event.timeStamp - lastKey < 600 ? prefix : '') + key.toLocaleLowerCase();
+      prefix = (typing ? prefix : '') + key.toLocaleLowerCase();
       lastKey = event.timeStamp;
       highlight([...list.children].find(row => row.title.toLocaleLowerCase().startsWith(prefix)));
     }

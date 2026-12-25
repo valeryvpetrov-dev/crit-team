@@ -90,13 +90,37 @@ try {
   await picker.click();
   const menu = page.getByRole('listbox', {name:'Project'});
   await menu.waitFor();
+  const highlighted = async project => {
+    assert.ok(await picker.evaluate(el => el === document.activeElement));
+    const option = menu.locator('[role=option]').filter({has:page.getByText(project, {exact:true})});
+    assert.equal(await picker.getAttribute('aria-activedescendant'), await option.getAttribute('id'));
+  };
   await picker.press('End');
+  await highlighted(other.project);
+  await picker.press('Home');
+  await picker.pressSequentially('Library A');
+  await highlighted(other.project);
   await picker.press('Escape');
   assert.equal(await menu.isVisible(), false);
   assert.equal(await picker.getAttribute('value'), '');
   await picker.click();
   await menu.getByText(first.project, {exact:true}).click();
   assert.equal(await picker.getAttribute('aria-expanded'), 'false');
+  // Change a count while another project is highlighted in the open list.
+  await picker.press('ArrowDown');
+  await highlighted(other.project);
+  fork = true;
+  await page.evaluate(() => window.reload());
+  const original = menu.locator('[aria-selected=true]');
+  assert.equal(await original.locator('.comments-panel-count-badge').innerText(), '3');
+  await highlighted(other.project);
+  await picker.press('Enter');
+  assert.equal(await picker.getAttribute('value'), other.project);
+  fork = false;
+  await page.evaluate(() => window.reload());
+  await picker.press('ArrowUp');
+  await picker.press('Enter');
+  assert.equal(await picker.getAttribute('value'), first.project);
   assert.equal(await page.locator('#others .primary').count(), 2);
   assert.equal(await page.locator('#count').textContent(), '2');
   await page.reload();

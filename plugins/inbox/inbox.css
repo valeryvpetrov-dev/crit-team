@@ -186,12 +186,19 @@ code { font: 12px var(--crit-font-mono); }
 }
 .project-option { padding: 8px 10px; }
 .project-option:hover, .project-option.highlighted { background: var(--crit-l-hover); }
+.project-picker:has(.project-trigger:focus-visible) .project-option.highlighted {
+  outline: 2px solid var(--crit-brand); outline-offset: -2px;
+}
+@media (forced-colors: active) {
+  .project-picker:has(.project-trigger:focus-visible) .project-option.highlighted { outline-color: Highlight; }
+}
 .project-option[aria-selected=true] { background: var(--crit-brand-subtle); color: var(--crit-brand); font-weight: 600; }
 .project-option[aria-selected=true]::after {
   content: ''; justify-self: center; width: 5px; height: 10px; border: solid currentColor;
   border-width: 0 1.75px 1.75px 0; transform: translateY(-1px) rotate(45deg);
 }
-.project-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project-option .project-label { overflow-wrap: anywhere; }
+.project-trigger .project-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-picker .project { justify-self: center; }
 .project-picker .comments-panel-count-badge { font-variant-numeric: tabular-nums; }
 .project-grid {
