@@ -149,7 +149,8 @@ window.crit.team = (() => {
   async function init(callbacks) {
     api = callbacks;
     try {
-      const response = await fetch('/api/team/config');
+      const ticket = window.parent !== window && new URLSearchParams(location.search).get('frame');
+      const response = await fetch('/api/team/config' + (ticket ? '?frame=' + encodeURIComponent(ticket) : ''));
       if (!response.ok) return;
       const config = await response.json();
       workflow = Boolean(config.workflow);

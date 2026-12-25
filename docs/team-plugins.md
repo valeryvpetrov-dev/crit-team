@@ -99,7 +99,7 @@ Set `queue_hints` to `true` on a source command only if it accepts additional fi
 
 ### Embedded reviews and linked cards
 
-Enable the Inbox with `crit-team plugins enable inbox --embed` and restart it. The default is `--standalone`. The embedded view uses a per-launch frame key and the registered loopback port. A managed review still requires its own access key. Its iframe uses a separate partitioned, host-only cookie. Only the active review window can establish the navigation channel. A saved Finish triggers a fresh queue check. A preparing card becomes available when preparation ends.
+Enable the Inbox with `crit-team plugins enable inbox --embed` and restart it. The default is `--standalone`. The plugin manager keeps the embed preference and pinned sequence revision in `inbox-view.json` beside `team.json` so older daemons can still read their configuration. The embedded view uses a per-launch frame key and the registered loopback port. A managed review still requires its own access key. Its iframe uses a separate partitioned, host-only cookie. Only the active review window can establish the navigation channel. A saved Finish triggers a fresh queue check. A preparing card becomes available when preparation ends.
 
 Enable `review-sequence` to show navigation and scope controls in the embedded view. For a linked child in `reviews.list`, set `has_stack: true`, `parent_id` to the direct parent card ID and `parent_head` to its full commit ID. Both cards must belong to the same source. Skip the link when the parent is ambiguous or its revision is unknown. A source can offer `has_delta: true` independently. Validate the selected head and scope again on open. The bundled GitLab source uses the existing size hints request for this metadata.
 

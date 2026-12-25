@@ -234,6 +234,14 @@ def unique(pairs):
     return obj
 
 
+def viewer_settings(root):
+    # Older running daemons reject unknown team.json fields and UI packages.
+    path = root / "inbox-view.json"
+    if path.is_symlink():
+        raise ValueError("Edit the linked inbox-view.json manually")
+    return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
+
+
 def update(action, name, values, source=ROOT, watch=None, settings=None):
     if watch is not None and (name not in ("github", "gitlab") or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
         raise ValueError("Use --watch with a positive PR or MR number for github or gitlab")
@@ -247,7 +255,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
         config = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
         if not isinstance(config, dict):
             raise ValueError("Expected a team.json object")
-        keys = {"extensions", "minimal", "reactions", "inbox_embed", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
+        keys = {"extensions", "minimal", "reactions", "refresh_seconds", "inbox_port", "sources", "plugins", "story_generator", "notifier", "ui_plugins", "sound", "browser_notifications"}
         config = unique([(k.lower() if k.lower() in keys else k, v) for k, v in config.items()])
         if action == "profile":
             config["minimal"] = name == "minimal"
@@ -265,6 +273,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
         folder = root / "catalog" / name
         if (root / "catalog").is_symlink() or folder.is_symlink() or (folder / "data").is_symlink():
             raise ValueError("Use a local catalog folder without symbolic links")
+        viewer = {}
         old = plugins.get(name)
         # These names were available to custom commands in older catalogs.
         # Disabling the UI or browser tone must never unregister those commands.
@@ -297,7 +306,11 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                 if operations(name, spec):
                     plugins[name] = install(folder, name, spec, params, old, source, watch)
                 if browser_extension(name):
-                    config.setdefault("ui_plugins", {})[name] = install_ui(folder, source, name)
+                    revision = install_ui(folder, source, name)
+                    if name == "review-sequence":
+                        viewer["sequence"] = revision
+                    else:
+                        config.setdefault("ui_plugins", {})[name] = revision
             extensions[name] = enabled
         elif name in UI_FILES:
             if config.get("ui_plugins") is None:
@@ -309,7 +322,9 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                     raise ValueError(f"Expected a {name} UI package without arguments")
                 ui[name] = install_ui(folder, source, name)
                 for key, value in (settings or {}).items():
-                    if value is None:
+                    if key == "inbox_embed":
+                        viewer["embed"] = value
+                    elif value is None:
                         config.pop(key, None)
                     else:
                         config[key] = value
@@ -355,6 +370,9 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             config["sound"] = "off"
         else:
             raise ValueError("Plugin is not enabled")
+        if viewer:
+            updated = {**viewer_settings(root), **viewer}
+            write(root / "inbox-view.json", (json.dumps(updated, indent=2) + "\n").encode())
         write(path, (json.dumps(config, indent=2, allow_nan=False) + "\n").encode())
     print(f"Updated {path}. Reload review pages and restart any running Inbox.")
 
@@ -403,7 +421,7 @@ def status():
                                     and all((path.parent / "catalog" / name / revision / f).is_file()
                                             for f in UI_FILES[name])) else "check files"
         print(name, "·", state)
-    print("Inbox view", "embedded" if cfg.get("inbox_embed") else "standalone")
+    print("Inbox view", "embedded" if viewer_settings(path.parent).get("embed") else "standalone")
     print("Sound", cfg.get("sound") or ("browser" if cfg.get("browser_notifications") else "off"))
     for name in cfg.get("sources") or []:
         print("Source", name)

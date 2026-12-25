@@ -23,7 +23,6 @@ type Config struct {
 	Extensions    map[string]bool `json:"extensions,omitempty"`
 	Minimal       bool            `json:"minimal,omitempty"`
 	root          string
-	Embed         bool               `json:"inbox_embed,omitempty"`
 	Port          int                `json:"inbox_port,omitempty"`
 	Refresh       int                `json:"refresh_seconds,omitempty"`
 	Notifications bool               `json:"browser_notifications,omitempty"`
@@ -136,6 +135,30 @@ func validateReactions(labels map[string]string) error {
 }
 
 // UI reads only the selected extension so a missing Inbox does not block a review.
+// Only Inbox consumes these settings. Live reviews from earlier versions
+// still read the same team.json on every page load.
+func (c Config) InboxView() (bool, []byte, error) {
+	var view struct {
+		Embed    bool
+		Sequence string
+	}
+	raw, err := os.ReadFile(filepath.Join(c.root, "inbox-view.json"))
+	if errors.Is(err, os.ErrNotExist) || c.Minimal {
+		return false, nil, nil
+	}
+	if err != nil {
+		return false, nil, err
+	}
+	if err := json.Unmarshal(raw, &view); err != nil {
+		return false, nil, fmt.Errorf("inbox-view.json: %w", err)
+	}
+	if !view.Embed || !c.Enabled("review-sequence") {
+		return view.Embed, nil, nil
+	}
+	assets, err := plugins.UI(c.root, "review-sequence", view.Sequence)
+	return true, assets["plugin.js"], err
+}
+
 func (c Config) UI(name string) (map[string][]byte, error) {
 	return plugins.UI(c.root, name, c.UIPlugins[name])
 }

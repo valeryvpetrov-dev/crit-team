@@ -467,7 +467,7 @@ async function reload(manual = false) {
     }
     if (!opening) render();
     signal(data.reviews, data.notifications);
-    updateViewer(!data.errors?.length, poll);
+    updateViewer(true, poll, !!data.errors?.length);
   } catch (error) {
     connection('off', t('Offline', 'Нет связи'));
     updateViewer(false, poll);
@@ -475,7 +475,7 @@ async function reload(manual = false) {
   } finally {
     refresh.removeAttribute('aria-disabled');
     loading = false;
-    const wait = current?.done && $('nextReview').hidden && nextCandidate();
+    const wait = current?.done && nextOptions().some(preparing);
     timer = window.setTimeout(reload, refreshAfterPoll ? 0 : wait ? Math.min(5000, interval) : interval);
     refreshAfterPoll = false;
   }
@@ -634,6 +634,7 @@ function controls() {
   nav.replaceChildren();
   if (!current || current.done || !sequence) return;
   const route = sequence.linked(reviews, current.card);
+  if (route?.live && rejectedStacks.has(cardKey(route.live))) route.live = {...route.live, has_stack:false};
   if (route) sequence.controls(nav, route, current.scope, showReview, t);
   if (previous) [...nav.children].find(node => node.getAttribute('aria-label') === previous)?.focus();
 }
@@ -647,7 +648,7 @@ async function showReview(card, scope) {
     const wasDone = previous?.done;
     const url = safeLocal(card.url) || await requestReview(card, scope);
     if (!url) {
-      if (previous) viewerStatus.textContent = openStatus.textContent;
+      if (previous) { viewerStatus.textContent = openStatus.textContent; controls(); }
       return;
     }
     // A provider can take seconds. Check again before removing an editor.
@@ -698,6 +699,7 @@ window.addEventListener('message', event => {
     passed.add(identity(page.card));
     $('viewerBody').hidden = true;
     $('continuation').hidden = false;
+    $('nextChoices').replaceChildren();
     $('nextReview').hidden = true;
     $('nextTitle').textContent = t('Checking the queue…', 'Проверяю очередь…');
     viewerStatus.textContent = '';
@@ -706,34 +708,65 @@ window.addEventListener('message', event => {
   };
 });
 
-function nextCandidate() {
+function nextOptions() {
   const available = c => c && c.state !== 'finished' && !passed.has(identity(c)) &&
     (c.state === 'assigned' || safeLocal(c.url));
   const route = sequence?.linked(reviews, current.card);
   if (route) {
     const child = route.path[route.index + 1];
-    if (available(child)) return child;
-    if (!child && route.choices.length) return route.choices.find(available);
+    if (available(child)) return [child];
+    if (!child) {
+      const choices = route.choices.filter(available);
+      if (choices.length) return choices;
+    }
   }
-  return reviews.filter(available).sort((a, b) => levelFor(a) - levelFor(b))[0];
+  return reviews.filter(available).sort((a, b) => levelFor(a) - levelFor(b)).slice(0, 1);
 }
 
-function updateViewer(ok, poll) {
+function preparing(card) {
+  return card.preparation === 'preparing' || card.agent_guide === 'preparing';
+}
+
+function continueWith(next) {
+  const fresh = nextOptions().find(card => cardKey(card) === cardKey(next));
+  if (!fresh || preparing(fresh)) return refreshQueue();
+  showReview(fresh, fresh.scope || 'layer');
+}
+
+function updateViewer(ok, poll, partial = false) {
   if (!current) return;
   if (!current.done) {
     if (!moving) controls();
     return;
   }
   if (poll <= current.finishedAt) return;
-  const next = ok ? nextCandidate() : null;
-  const waiting = next && (next.preparation === 'preparing' || next.agent_guide === 'preparing');
+  const options = ok ? nextOptions() : [];
+  const choices = $('nextChoices');
+  const focused = choices.contains(document.activeElement) && document.activeElement.dataset.key;
+  choices.replaceChildren();
+  if (options.length > 1) {
+    $('nextReview').hidden = true;
+    $('nextTitle').textContent = t('Choose the next review', 'Выбери следующее ревью');
+    for (const card of options) {
+      const action = ui.button((preparing(card) ? t('Preparing · ', 'Готовится · ') : '') + card.title);
+      action.dataset.key = cardKey(card);
+      action.disabled = preparing(card);
+      action.onclick = () => continueWith(card);
+      choices.append(action);
+      if (focused === action.dataset.key) action.focus();
+    }
+    return;
+  }
+  const [next] = options;
+  const waiting = next && preparing(next);
   const label = $('nextTitle');
   const button = $('nextReview');
   const show = !!next && !waiting;
   const first = button.hidden;
   button.hidden = !show;
   if (!next) {
-    label.textContent = ok ? t('Queue complete.', 'В очереди больше нет ревью.') :
+    label.textContent = partial ? t('Some sources are unavailable.', 'Часть источников недоступна.') :
+      ok ? t('Queue complete.', 'В очереди больше нет ревью.') :
       t('Refresh the queue in Inbox.', 'Обнови очередь в Inbox.');
     $('leaveReview').focus();
     return;
@@ -741,11 +774,7 @@ function updateViewer(ok, poll) {
   label.textContent = (waiting ? t('Preparing · ', 'Готовится · ') :
     next.preparation === 'failed' ? t('Open manually · ', 'Открой вручную · ') : '') + next.title;
   if (waiting) return;
-  button.onclick = () => {
-    const fresh = nextCandidate();
-    if (!fresh || cardKey(fresh) !== cardKey(next)) return refreshQueue();
-    showReview(fresh, fresh.scope || 'layer');
-  };
+  button.onclick = () => continueWith(next);
   if (first) button.focus();
 }
 

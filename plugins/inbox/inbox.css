@@ -150,4 +150,5 @@ code { font: 12px var(--crit-font-mono); }
 #viewerBody { flex: 1; min-height: 0; }
 #viewerBody iframe { display: block; width: 100%; height: 100%; border: 0; }
 #continuation { margin: auto; padding: 24px; text-align: center; }
+#nextChoices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 #nextTitle { margin: 12px 0 18px; color: var(--crit-fg-secondary); overflow-wrap: anywhere; }

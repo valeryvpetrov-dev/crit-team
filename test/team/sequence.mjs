@@ -30,12 +30,18 @@ try {
   const [base, parent, previous, head] = commits;
   const first = {id:'first', head:parent, title:'!1 Set weekday hours'};
   const second = {id:'second', head, title:'!2 Add weekend hours', parent_id:first.id, parent_head:parent, has_stack:true, has_delta:true};
+  const other = {id:'other', head:previous, title:'!3 Urgent change', priority:3};
   const source = join(root, 'sample.cjs');
   await writeFile(source, `
     const input = JSON.parse(require('node:fs').readFileSync(0,'utf8'));
-    const cards = ${JSON.stringify([first,second])};
+    const cards = ${JSON.stringify([first,second,other])};
+    if (!input.data.size_hints) {
+      delete cards[1].parent_id;
+      delete cards[1].parent_head;
+    }
     const targets = ${JSON.stringify({
       first:{repository, base, head:parent, title:first.title},
+      other:{repository, base, head:previous, title:other.title},
       second:{repository, base:parent, head, full_base:base, previous, previous_base:parent, title:second.title},
     })};
     const data = input.operation === 'reviews.list' ? cards : targets[input.data.id];
@@ -44,7 +50,7 @@ try {
   const config = join(root, '.config', 'crit-team');
   await mkdir(config, {recursive:true});
   await writeFile(join(config, 'team.json'), JSON.stringify({sources:['sample'], plugins:{
-    sample:{program:process.execPath, args:[source], include_scope:true, operations:['reviews.list','reviews.open']},
+    sample:{program:process.execPath, args:[source], queue_hints:true, include_scope:true, operations:['reviews.list','reviews.open']},
   }}));
   await team('plugins','enable','inbox','--embed','--refresh','2');
   await team('plugins','enable','review-sequence');
@@ -63,12 +69,14 @@ try {
     return /^(127\.0\.0\.1|review-[a-f0-9]{24}\.localhost)$/.test(host) ? route.continue() : route.abort();
   });
   // Hold a real card in the preparation state until the test releases it.
-  let preparing = true;
+  let preparing = true, fork = false;
   await page.route('**/api/reviews', async route => {
     const response = await route.fetch();
     const json = await response.json();
     const item = json.reviews.find(c => c.id === second.id);
     if (item && preparing) item.preparation = 'preparing';
+    if (item && fork) json.reviews.push({...item, id:'sibling', title:'!4 Alternate hours', preparation:''});
+    json.errors = ['documents: unavailable'];
     await route.fulfill({response, json});
   });
   await page.goto(start.href);
@@ -84,16 +92,24 @@ try {
   await page.getByText(first.title, {exact:true}).first().click();
   await ready(base);
   assert.equal(await page.locator('#ranges button').last().isEnabled(), true);
+  // A higher-priority unrelated assignment must not outrank a linked child.
+  assert.equal(await page.locator('#others .primary').first().textContent(), other.title);
+  fork = true;
   const saved = page.waitForResponse(r => r.url().endsWith('/api/finish'));
   await frame.getByRole('button', {name:'Approve', exact:true}).click();
   const confirm = frame.locator('#noChangesSendAnyway');
   if (await Promise.race([saved.then(() => false),confirm.waitFor({timeout:4000}).then(() => true, () => false)])) await confirm.click();
   assert.equal((await saved).status(),200);
-  await page.getByText('Preparing · ' + second.title).waitFor();
+  await page.locator('#nextChoices button').getByText('!4 Alternate hours').waitFor();
+  assert.equal(await page.locator('#nextChoices button').count(), 2);
+  assert.equal(await page.locator('#nextReview').isVisible(), false);
+  fork = false;
+  await page.locator('#nextTitle').getByText('Preparing · ' + second.title).waitFor();
   assert.equal(await page.locator('#nextReview').isVisible(), false);
   assert.equal(await page.locator('#directReview').isVisible(), false);
   preparing = false;
   await page.locator('#nextReview:focus').waitFor();
+  assert.equal(await page.locator('#nextTitle').textContent(), second.title);
   await page.keyboard.press('Enter');
   await page.locator('#viewerTitle').getByText(second.title, {exact:true}).waitFor();
   await ready(parent);

@@ -21,6 +21,9 @@ func TestEmbeddedInboxRegistration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if store.FramePort(first) != 38001 || store.FramePort(next) != 38002 || store.FramePort(strings.Repeat("/", 43)) != 0 {
+		t.Fatal("parallel frame registrations")
+	}
 	remove()
 	if store.FramePort(first) != 0 || store.FramePort(next) != 38002 {
 		t.Fatal("stale registration")

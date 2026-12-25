@@ -117,7 +117,12 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
 		"packages": browserPackages(cfg, deliveryTarget(cfg, adapter.ReadSnapshot(s.homeDir, s.projectDir), card) != nil)}
 	if _, err := cfg.UI("inbox"); err == nil {
-		response["inbox"] = fmt.Sprintf("http://127.0.0.1:%d/", (adapter.LocalStore{Home: s.homeDir}).InboxPort(cfg.Port))
+		store := adapter.LocalStore{Home: s.homeDir}
+		port := store.FramePort(r.URL.Query().Get("frame"))
+		if port == 0 {
+			port = store.InboxPort(cfg.Port)
+		}
+		response["inbox"] = fmt.Sprintf("http://127.0.0.1:%d/", port)
 	}
 	if labels, _, err := cfg.ReactionPlugin(); err == nil {
 		response["reactions"] = labels

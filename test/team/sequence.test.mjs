@@ -31,3 +31,11 @@ test('branching chains offer choices without treating siblings as a linear range
   assert.equal(route.path.length, 1);
   assert.equal(route.choices.length, 2);
 });
+
+test('an open single review replaces its hidden assignment only at the exact parent revision', () => {
+  const local = {...first, id:'session', source_id:'one', state:'open', url:'http://127.0.0.1:8080/'};
+  assert.equal(linked([second,local],second).path[0].id, local.id);
+  for (const change of [{scope:'delta'}, {scope:'stack'}, {plugin:'another'}, {head:'stale'}, {url:''}]) {
+    assert.equal(linked([second,{...local,...change}],second).index, 0);
+  }
+});

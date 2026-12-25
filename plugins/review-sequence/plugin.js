@@ -15,11 +15,15 @@
       c.parent_head === parent.head && c.has_stack);
     let node = here;
     while (node.parent_id) {
-      const parent = rows.get(node.parent_id);
+      // Listing suppresses the assigned duplicate of an open single review.
+      const parent = rows.get(node.parent_id) || cards.find(c => c.state === 'open' &&
+        c.plugin === current.plugin && c.source_id === node.parent_id && c.head === node.parent_head &&
+        (!c.scope || c.scope === 'layer') && c.url);
       if (!parent || parent.head !== node.parent_head) break;
-      if (seen.has(parent.id)) return null;
+      const parentID = parent.source_id || parent.id;
+      if (seen.has(parentID)) return null;
       path.unshift(parent);
-      seen.add(parent.id);
+      seen.add(parentID);
       node = parent;
     }
     const index = path.length - 1;
