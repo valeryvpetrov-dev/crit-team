@@ -281,6 +281,8 @@ class Delivery(unittest.TestCase):
         self.assertEqual(self.posts()[0][1]["body"], "Edited")
         self.data["edits"] = {}
         self.call(error="no_new_comments")
+        self.data["review"]["files"]["book.go"]["comments"][0]["body"] = "Edited"
+        self.call(error="no_new_comments")
 
     def test_gitlab_edited_duplicates_in_either_order(self):
         self.gitlab()

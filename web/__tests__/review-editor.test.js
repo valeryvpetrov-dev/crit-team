@@ -204,6 +204,7 @@ test('a collapsed thread opens for editing, and discarding a hidden reply clears
   const area = new Element();
   area.value = 'reply';
   let collapsed = true;
+  area.isConnected = true;
   area.closest = () => collapsed;
   area.getClientRects = () => [];
   ctx.document.querySelector = s => s.endsWith('.reply-textarea') ? area : null;
@@ -257,4 +258,45 @@ test('a filtered draft survives reload, blocks Finish and publication, then remo
   ctx.activeForms = [];
   await ctx.doFinishReview();
   assert.deepEqual(calls,['finish']);
+});
+
+test('both view switches keep an unfinished file comment until an explicit decision', () => {
+  const {ctx,calls} = setup();
+  const model = {filePath:'demo.md', scope:'file', draftBody:'keep me'};
+  ctx.addForm(model);
+  ctx.formTextarea = () => null;
+  ctx.pierreView = null;
+  vm.runInContext(['getFormsForFile','removeForm','prepareViewSwitch'].map(hostFunction).join('\n'),ctx);
+  assert.equal(app.split('if (!prepareViewSwitch(file.path)) return;').length-1,2);
+  assert.equal(ctx.prepareViewSwitch(model.filePath),false);
+  assert.equal(ctx.activeForms[0],model);
+  assert.match(calls[0],/Save or discard/);
+  model.draftBody = '';
+  assert.equal(ctx.prepareViewSwitch(model.filePath),true);
+  assert.equal(ctx.activeForms.length,0);
+});
+
+test('discard clears the virtualized reply and Edit remounts detached controls', () => {
+  const {ctx,editor,Element} = setup();
+  const area = new Element();
+  area.value = 'draft';
+  area.getClientRects = () => [];
+  const replies = new Map([['note',{text:'draft'}]]);
+  assert.equal(editor.ready({forms:[],replies,cachedReply:id=>id === 'note' ? area : null,
+    recover:(text,discard)=>discard()}),false);
+  assert.equal(area.value,'');
+  assert.equal(replies.size,0);
+
+  const actions = new Element();
+  area.value = 'unsaved edit';
+  let focused = false;
+  area.focus = () => { focused = true; };
+  ctx.storyReplyEdits = new Map([['reply',{field:area,actions}]]);
+  vm.runInContext(hostFunction('editReply'),ctx);
+  const card = new Element();
+  card.querySelector = () => ({replaceWith:field=>card.appendChild(field)});
+  ctx.editReply('note','reply','',card);
+  assert.deepEqual(card.children,[area,actions]);
+  assert.equal(area.value,'unsaved edit');
+  assert.ok(focused);
 });

@@ -51,7 +51,18 @@ window.CritReviewEditor = (() => {
     return store.scoped('crit-editor-' + JSON.stringify([identity, session.review_round]) + ':');
   }
 
-  function ready({forms, field, replies, focus, recover, cancel, cancelReview, notify}) {
+  function canSwitch(forms, field, notify) {
+    for (const form of forms) {
+      const area = field(form.formKey);
+      if (!(area?.value ?? form.draftBody ?? '').trim() && !working.has('comment:' + form.formKey)) continue;
+      area?.focus();
+      notify('Save or discard your draft before changing the view.');
+      return false;
+    }
+    return true;
+  }
+
+  function ready({forms, field, replies, cachedReply, focus, recover, cancel, cancelReview, notify}) {
     if (working.size) {
       notify('Wait for the current save to finish.');
       return false;
@@ -73,8 +84,8 @@ window.CritReviewEditor = (() => {
     for (const [id, draft] of replies) {
       if (draft.page || !draft.text.trim()) continue;
       const selector = '.comment-card[data-comment-id="' + CSS.escape(id) + '"] .reply-textarea';
-      const area = document.querySelector(selector);
-      if (area?.getClientRects().length || area?.closest('.comment-card.collapsed')) focus(area);
+      const area = document.querySelector(selector) || cachedReply?.(id);
+      if (area?.getClientRects().length || (area?.isConnected && area.closest('.comment-card.collapsed'))) focus(area);
       else recover(draft.text, () => {
         if (area) area.value = '';
         replies.delete(id);
@@ -84,5 +95,5 @@ window.CritReviewEditor = (() => {
     return true;
   }
 
-  return {run, drafts, ready};
+  return {run, drafts, ready, canSwitch};
 })();

@@ -1329,6 +1329,7 @@
         busy: () => finishInFlight,
         editorReady: (focus, recover) => window.CritReviewEditor?.ready({
           forms:activeForms, field:formTextarea, replies:activeReplyForms,
+          cachedReply:id => pierreView?.annotationElement(pierreThreadKey(id))?.querySelector('.reply-textarea'),
           cancel:cancelComment, cancelReview:cancelReviewCommentForm, notify:showMiniToast, focus, recover,
         }) ?? true,
         editing: () => activeForms.length > 0 || activeReplyForms.size > 0,
@@ -4033,8 +4034,7 @@
         const btn = e.target.closest('.toggle-btn');
         if (!btn) return;
         e.preventDefault();
-        const fileForms = getFormsForFile(file.path);
-        fileForms.forEach(function(f) { removeForm(f.formKey); });
+        if (!prepareViewSwitch(file.path)) return;
         if (activeFilePath === file.path) {
           selectionStart = null;
           selectionEnd = null;
@@ -4093,7 +4093,7 @@
         if (!btn) return;
         e.preventDefault();
         if (btn.dataset.mode === file.viewMode) return;
-        getFormsForFile(file.path).forEach(function(f) { removeForm(f.formKey); });
+        if (!prepareViewSwitch(file.path)) return;
         if (activeFilePath === file.path) {
           selectionStart = null;
           selectionEnd = null;
@@ -5140,6 +5140,13 @@
     if (live) return live;
     const cached = pierreView && pierreView.annotationElement('form:' + key);
     return cached ? cached.querySelector('textarea') : null;
+  }
+
+  function prepareViewSwitch(path) {
+    const forms = getFormsForFile(path);
+    if (window.CritReviewEditor && !window.CritReviewEditor.canSwitch(forms, formTextarea, showMiniToast)) return false;
+    for (const form of forms) removeForm(form.formKey);
+    return true;
   }
 
   function closeEmptyForms(exceptKey) {
@@ -7016,6 +7023,13 @@
   function editReply(commentId, replyId, filePath, replyEl) {
     const previous = storyReplyEdits.get(replyId);
     if (previous) {
+      // A redraw can detach the active editor while it still owns an upload.
+      if (!previous.page && !previous.field.isConnected) {
+        const body = replyEl.querySelector('.reply-body');
+        if (!body) return;
+        body.replaceWith(previous.field);
+        replyEl.appendChild(previous.actions);
+      }
       previous.field.focus();
       return;
     }
