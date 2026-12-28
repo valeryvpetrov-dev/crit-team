@@ -159,6 +159,12 @@ func (s *Server) handleTeamReactionScript(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, result map[string]any) (team.Card, bool, error) {
+	// Switching focus must not give a restored round a second receipt
+	// under the new daemon's generation.
+	if open := s.teamResumedOpen; open != nil && open.Round == card.Round &&
+		(open.ID != card.ID || open.Base != card.Base || open.Head != card.Head) {
+		return card, false, adapter.ErrFinishRange
+	}
 	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
 		(prior.Base != card.Base || prior.Head != card.Head) {
 		return card, false, adapter.ErrFinishRange

@@ -336,11 +336,58 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
         current = json.loads(self.call(restored, "/api/team/card"))
         for field in ("id", "round", "generation", "base", "head"):
             self.assertEqual(current[field], second[field], field)
+        waiting = json.loads(self.cli("workflow", "wait", second_key, "--wait", "20ms"))
+        self.assertEqual(waiting["status"], "waiting")
+        self.assertNotIn("receipt", waiting)
         self.call(restored, "/api/finish", {})
         saved = json.loads(self.cli("workflow", "wait", second_key, "--wait", "2s"))["receipt"]
         self.assertEqual(saved["round"], second["round"])
         self.assertEqual(saved["generation"], second["generation"])
         self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+
+    def test_restored_round_cannot_finish_another_range(self):
+        middle = self.git("rev-parse", "HEAD")
+        self.commit("Third")
+        self.cli("open", "main", "HEAD")
+        self.cli("stop", "--all")
+        restored = self.cli("open", "main", "HEAD")
+        card = json.loads(self.call(restored, "/api/team/card"))
+        key = json.loads(self.cli("workflow", "start", "--session", card["id"]))["key"]
+        self.call(restored, "/api/finish?feedback=chat", {})
+        receipt = json.loads(self.cli("workflow", "wait", key))["receipt"]
+        self.call(restored, "/api/focus", dict(kind="range", base_sha=card["base"], head_sha=middle))
+        with self.assertRaises(HTTPError) as error:
+            self.call(restored, "/api/finish?feedback=chat", {})
+        with error.exception as response:
+            self.assertEqual(response.code, 409)
+        self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+        self.assertEqual(len(list(self.home.rglob("team-finish/" + card["id"] + "/*.json"))), 1)
+
+    def test_failed_finish_write_keeps_open_key(self):
+        url = self.cli("open", "main", "HEAD")
+        card = json.loads(self.call(url, "/api/team/card"))
+        key = json.loads(self.cli("workflow", "start", "--session", card["id"]))["key"]
+        manifest, = self.home.rglob("reviews/" + card["id"] + "/review.json")
+        receipts = manifest.parents[2] / "team-finish" / card["id"]
+        receipts.mkdir(parents=True, exist_ok=True)
+        receipts.chmod(0o500)
+        try:
+            if os.access(receipts, os.W_OK):
+                self.skipTest("current user bypasses directory write restrictions")
+            with self.assertRaises(HTTPError) as error:
+                self.call(url, "/api/finish", {})
+            with error.exception as response:
+                self.assertEqual(response.code, 500)
+                self.assertIn(b"Could not save this review result", response.read())
+        finally:
+            receipts.chmod(0o700)
+        self.cli("stop", "--all")
+        restored = self.cli("open", "main", "HEAD")
+        self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+        self.call(restored, "/api/finish", {})
+        result = json.loads(self.cli("workflow", "wait", key, "--wait", "2s"))["receipt"]
+        self.assertEqual(result["generation"], card["generation"])
+        self.assertEqual(result["head"], card["head"])
 
     def test_pruned_finish_does_not_rebind_an_old_key(self):
         url = self.cli("open", "main", "HEAD")
