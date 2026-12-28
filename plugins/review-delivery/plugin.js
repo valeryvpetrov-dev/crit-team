@@ -234,14 +234,29 @@ window.CritReviewDelivery = (() => {
     // Detached Pierre annotations may be mounted again. Track each live
     // form weakly, so a discarded or sent reply cannot reappear on scroll.
     const forms = new Map();
-    function sync(id) {
-      const draft = threads.get(id);
+    function* liveForms(id) {
       const refs = forms.get(id);
       for (const ref of refs || []) {
         const form = ref.deref();
         if (!form) { refs.delete(ref); continue; }
+        yield form;
+      }
+    }
+    function lockReply(form, locked) {
+      form.inert = locked;
+      const resolve = form.closest('.comment-card')?.querySelector('.resolve-btn');
+      if (resolve) resolve.inert = locked;
+    }
+    function lockReplies(locked) {
+      for (const id of forms.keys()) {
+        for (const form of liveForms(id)) lockReply(form, locked);
+      }
+    }
+    function sync(id) {
+      const draft = threads.get(id);
+      for (const form of liveForms(id)) {
         const field = form.querySelector('textarea');
-        const resolve = form.closest('.comment-card').querySelector('.resolve-btn');
+        const resolve = form.closest('.comment-card')?.querySelector('.resolve-btn');
         if (published.has(id)) {
           form.replaceChildren(element('span', 'Sent · Reopen the MR to refresh this thread.'));
           resolve?.remove();
@@ -299,6 +314,7 @@ window.CritReviewDelivery = (() => {
         resolve.onclick = () => change(!threads.get(id)?.resolve);
         controls.append(resolve);
       }
+      lockReply(form, Boolean(actions.inert));
     }
 
     function clear(sent) {
@@ -341,7 +357,7 @@ window.CritReviewDelivery = (() => {
       busy = true;
       section.setAttribute('aria-busy', 'true');
       container.inert = choice.inert = compose.inert = actions.inert = heading.inert = true;
-      for (const node of document.querySelectorAll('.delivery-reply, .crit-team-thread .resolve-btn')) node.inert = true;
+      lockReplies(true);
       status.textContent = sending ? 'Sending…' : 'Checking the latest revision…';
       const data = sending ? {...checked.data, confirmation:checked.plan.confirmation} :
         {event:decision, message:message.value, edits:Object.fromEntries(changes), threads:Object.fromEntries(threads)};
@@ -383,7 +399,7 @@ window.CritReviewDelivery = (() => {
         }
       } finally {
         busy = container.inert = choice.inert = compose.inert = actions.inert = heading.inert = false;
-        for (const node of document.querySelectorAll('.delivery-reply, .crit-team-thread .resolve-btn')) node.inert = false;
+        lockReplies(false);
         section.setAttribute('aria-busy', 'false');
         // The sidebar may have been collapsed by another control mid-send.
         if (sending && !narrow.matches && sidebar.classList.contains('comments-panel-hidden')) panel(true);

@@ -148,6 +148,23 @@ try {
   await page.getByText('Review sent.', {exact:false}).waitFor();
   assert.deepEqual(writes, ['comment']);
   assert.equal(browser.contexts()[0].pages().length, 1);
+  if (process.argv[2] === 'github') {
+    // Keep the head and old-line coordinates identical, but change the base.
+    await page.route('**/api/team/config', async route => {
+      const response = await route.fetch();
+      const config = await response.json();
+      assert.match(config.source_base, /^[0-9a-f]{40}$/);
+      config.source_base = '0'.repeat(40);
+      await route.fulfill({response, json:config});
+    });
+    await page.reload();
+    await page.locator('[data-story-view="diff"]').click();
+    const fallback = page.locator('#reviewConversation .crit-team-thread:visible');
+    await fallback.waitFor();
+    assert.match(await fallback.innerText(), /Check the old value/);
+    await page.locator('#filesContainer .file-header:visible').first().waitFor();
+    assert.equal(await page.locator('#filesContainer .crit-team-thread').count(), 0);
+  }
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -66,7 +66,9 @@ function fixture({own = false, beforeOpen = async () => true, provider = 'gitlab
     vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'), ctx);
   }
   const calls = [];
-  const plugin = ctx.window.CritReviewDelivery.mount({container, own, provider, beforeOpen, panel() {},
+  const plugin = ctx.window.CritReviewDelivery.mount({container, own, provider, beforeOpen, panel(open) {
+      sidebar.classList.toggle('comments-panel-hidden', !open);
+    },
     call: async (operation, data) => {
       calls.push({operation, data:JSON.parse(JSON.stringify(data))});
       if (operation === 'delivery.send') return deliver ? deliver() : {sent:true};
@@ -81,7 +83,7 @@ function fixture({own = false, beforeOpen = async () => true, provider = 'gitlab
   const find = label => [...body.walk(true)].find(el => el['aria-label'] === label) ||
     [...body.walk(true)].find(el => el.textContent === label);
   const fill = (el, text) => { el.value = text; el.oninput(); };
-  return {body, calls, plugin, find, fill, reply:card.querySelector('textarea'), thread};
+  return {body, sidebar, calls, plugin, find, fill, reply:card.querySelector('textarea'), thread};
 }
 
 test('Publication stays in the comments panel, checks restored drafts and preserves text across close', async () => {
@@ -240,15 +242,34 @@ test('Discard also clears detached replies before a recycled card can resolve th
 
 test('Switching panels during a send cannot hide a partial delivery warning', async () => {
   let fail;
-  const {plugin, find} = fixture({deliver:() => new Promise((_, reject) => { fail = reject; })});
+  const {plugin, find, sidebar} = fixture({deliver:() => new Promise((_, reject) => { fail = reject; })});
   plugin.ready();
   await find('Review').onclick();
   await find('Preview').onclick();
   const sending = find('Send review').onclick();
   plugin.showComments();
+  sidebar.classList.toggle('comments-panel-hidden', true);
   plugin.panelClosed();
   fail(new Error('partial_delivery'));
   await sending;
+  assert.equal(sidebar.classList.contains('comments-panel-hidden'), false);
   assert.ok(find('GitLab published part of the review. Check the MR before preparing the remaining changes.'));
   assert.equal(find('Send review'), undefined);
+});
+
+test('Preview releases both controls even when Pierre detaches the card before the response', async () => {
+  const {plugin, find, reply, body} = fixture();
+  plugin.ready();
+  await find('Review').onclick();
+  const resolve = find('Resolve');
+  const card = reply.closest('.comment-card');
+  const checking = find('Preview').onclick();
+  assert.equal(reply.parent.inert, true);
+  assert.equal(resolve.inert, true);
+  card.remove();
+  await checking;
+  body.append(card);
+  find('Back to editing').onclick();
+  assert.equal(reply.parent.inert, false);
+  assert.equal(resolve.inert, false);
 });
