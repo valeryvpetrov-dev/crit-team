@@ -34,6 +34,18 @@ window.CritReviewEditor = (() => {
   // Crit owns autosave, debounce, expiry and restoration. Keep its default
   // namespace separate so disabling the plugin cannot import another round.
   function drafts(session, store) {
+    // A round is never restored into a different round. Prune expired
+    // entries across our own namespaces as the old one may never reopen.
+    try {
+      for (let i = localStorage.length - 1; i >= 0; --i) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith('crit-editor-[')) continue;
+        try {
+          const saved = JSON.parse(localStorage.getItem(key))?.savedAt;
+          if (Number.isFinite(saved) && Date.now() - saved > 86400000) localStorage.removeItem(key);
+        } catch { /* Leave unrecognised records alone. */ }
+      }
+    } catch { /* The host warns when draft storage is unavailable. */ }
     const identity = session.session_key || [session.cwd, session.mode, session.branch,
       session.base_ref, session.mode === 'git' ? null : session.files?.map(file => file.path)];
     return store.scoped('crit-editor-' + JSON.stringify([identity, session.review_round]) + ':');
@@ -62,8 +74,11 @@ window.CritReviewEditor = (() => {
       if (draft.page || !draft.text.trim()) continue;
       const selector = '.comment-card[data-comment-id="' + CSS.escape(id) + '"] .reply-textarea';
       const area = document.querySelector(selector);
-      if (area?.getClientRects().length) focus(area);
-      else recover(draft.text, () => replies.delete(id));
+      if (area?.getClientRects().length || area?.closest('.comment-card.collapsed')) focus(area);
+      else recover(draft.text, () => {
+        if (area) area.value = '';
+        replies.delete(id);
+      });
       return false;
     }
     return true;

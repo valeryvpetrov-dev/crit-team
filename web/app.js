@@ -5979,6 +5979,7 @@
     activeForms.forEach(function(formObj) {
       const el = formTextarea(formObj.formKey);
       if (el) saveDraft(el.value, formObj);
+      else if (window.CritReviewEditor && formObj.draftBody != null) saveDraft(formObj.draftBody, formObj);
     });
     draftMod.flushAll();
   });
@@ -6009,7 +6010,13 @@
 
         const file = getFileByPath(draft.filePath);
         if (!file) {
-          if (!window.CritReviewEditor) localStorage.removeItem(key);
+          // A scope filter can hide the entire file. Keep its model in
+          // the normal Finish guard and let the next file render mount it.
+          if (window.CritReviewEditor && draft.body?.trim()) {
+            addForm({...draft, draftBody:draft.body});
+          } else {
+            localStorage.removeItem(key);
+          }
           continue;
         }
 
@@ -6052,7 +6059,7 @@
       // Render all files that have restored forms (deduplicated)
       const renderedFiles = {};
       activeForms.forEach(function(f) {
-        if (!renderedFiles[f.filePath]) {
+        if (!renderedFiles[f.filePath] && getFileByPath(f.filePath)) {
           renderedFiles[f.filePath] = true;
           renderFileByPath(f.filePath);
         }

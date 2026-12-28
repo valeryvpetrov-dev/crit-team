@@ -282,6 +282,17 @@ class Delivery(unittest.TestCase):
         self.data["edits"] = {}
         self.call(error="no_new_comments")
 
+    def test_gitlab_edited_duplicates_in_either_order(self):
+        self.gitlab()
+        for first, second in [("A", "B"), ("B", "A")]:
+            self.data.update(message="", edits={}, review={"review_comments": [{"body": first}, {"body": second}]})
+            keys = {item["body"]: item["key"] for item in self.call()["drafts"]}
+            self.data["edits"] = {keys["A"]: "B"}
+            self.call(error="duplicate_edit")
+            self.data["edits"][keys["B"]] = "C"
+            self.assertEqual({d["body"] for d in self.call()["drafts"]}, {"B", "C"})
+        self.assertFalse(self.posts())
+
     def test_gitlab_partial_line_batch(self):
         self.gitlab()
         self.fixture["advance_line"] = True

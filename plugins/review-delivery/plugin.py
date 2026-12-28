@@ -287,6 +287,7 @@ def compose(data, remote, sent):
     notes, inline, keys = [], [], set()
     edits = data.get("edits") or {}
     drafts, inline_keys, used = [], [], set()
+    final_keys = set()
     threads = [] if remote.github else thread_actions(data, remote, sent)
     patches = None
     skipped = 0
@@ -313,7 +314,7 @@ def compose(data, remote, sent):
         end = c.get("end_line") or start
         side = "LEFT" if c.get("side") in ("old", "LEFT") else "RIGHT"
         key = digest([path, start, end, side, body] if path else ["message", body])
-        if key in sent or key in used or key in keys:
+        if key in sent or key in used or (key == message_key and message):
             skipped += 1
             continue
         used.add(key)
@@ -324,10 +325,10 @@ def compose(data, remote, sent):
                 raise PluginError("empty_edit")
             gitlab_text(body)
             edited = digest([path, start, end, side, body] if path else ["message", body])
-            if edited in sent or edited in keys or (edited != key and edited in used):
+            if edited in sent or edited in final_keys or (edited == message_key and message):
                 raise PluginError("duplicate_edit")
             fingerprints.add(edited)
-            used.add(edited)
+            final_keys.add(edited)
         label = path
         ranged = path and c.get("scope") != "file" and 0 < start <= end
         if ranged:

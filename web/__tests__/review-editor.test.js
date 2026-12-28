@@ -90,6 +90,8 @@ test('one explicit submit across click and shortcut, busy feedback and retry aft
   assert.deepEqual(calls,[]);
   button.dispatchEvent(new Event('click'));
   area.dispatchEvent(Object.assign(new Event('keydown'), {key:'Enter',metaKey:true}));
+  const redraw = ctx.createCommentFormUI({formObj:{formKey:'review:new'},onSubmit:() => calls.push('duplicate')});
+  redraw.children[0].children[2].children[1].dispatchEvent(new Event('click'));
   assert.deepEqual(calls,['local']);
   assert.equal(button.attrs.get('aria-busy'),'true');
   assert.equal(form.inert,true);
@@ -181,4 +183,78 @@ test('rejecting a write restores the controls without automatic retries', async 
   assert.deepEqual(calls,['failed']);
   await editor.run('delete:x',button,() => calls.push('again'));
   assert.deepEqual(calls,['failed','again']);
+});
+
+test('switching rounds expires old editor drafts without touching unrelated data', () => {
+  const {ctx, storage} = setup();
+  const old = {filePath:'demo.md',startLine:1,endLine:1};
+  ctx.addForm(old);
+  ctx.saveDraft('old',old);
+  const [key] = storage.keys();
+  storage.set(key,JSON.stringify({savedAt:Date.now()-86401000}));
+  storage.set('crit-draft-example','unrelated');
+  ctx.session.review_round++;
+  ctx.selectDraftStore();
+  assert.deepEqual([...storage.keys()],['crit-draft-example']);
+});
+
+test('a collapsed thread opens for editing, and discarding a hidden reply clears its field', () => {
+  const {ctx, editor, Element} = setup();
+  const replies = new Map([['thread',{text:'reply'}]]);
+  const area = new Element();
+  area.value = 'reply';
+  let collapsed = true;
+  area.closest = () => collapsed;
+  area.getClientRects = () => [];
+  ctx.document.querySelector = s => s.endsWith('.reply-textarea') ? area : null;
+  let focused;
+  const state = {forms:[],replies,focus:el => { focused=el; },recover:(_,discard)=>discard()};
+  assert.equal(editor.ready(state),false);
+  assert.equal(focused,area);
+  assert.equal(replies.size,1);
+  collapsed = false;
+  assert.equal(editor.ready(state),false);
+  assert.equal(area.value,'');
+  assert.equal(replies.size,0);
+});
+
+test('a filtered draft survives reload, blocks Finish and publication, then remounts on All', async () => {
+  const {ctx, editor, Element, calls} = setup();
+  const form = {filePath:'demo.md',startLine:2,endLine:2};
+  ctx.addForm(form);
+  ctx.saveDraft('check Sunday',form);
+  ctx.activeForms = [];
+  const file = ctx.files.pop();
+  ctx.restoreDrafts();
+  assert.equal(ctx.activeForms.length,1);
+  let recovered;
+  assert.equal(editor.ready({forms:ctx.activeForms,field:()=>null,recover:text=>{recovered=text;}}),false);
+  assert.equal(recovered,'check Sunday');
+  ctx.files.push(file);
+  const area = ctx.createCommentFormUI({formObj:ctx.activeForms[0]}).children[0].children[1];
+  assert.equal(area.value,'check Sunday');
+  let focused = 0;
+  Object.assign(ctx,{
+    formTextarea:()=>area, activeReplyForms:new Map(), cancelComment:()=>{}, cancelReviewCommentForm:()=>{},
+    CustomEvent:Event, finishDedup:{},
+  });
+  area.focus = () => { focused++; };
+  area.closest = () => null;
+  ctx.window.dispatchEvent = () => {};
+  ctx.window.crit.shared = {runFinishReview:()=>calls.push('finish')};
+  ctx.window.parent = ctx.window;
+  ctx.document.getElementById = () => new Element();
+  ctx.fetch = async url => { calls.push(url); return {ok:true,json:async()=>({})}; };
+  const init = app.slice(app.indexOf('await window.crit.team.init({'));
+  const bridge = init.slice(init.indexOf('editorReady:'),init.indexOf('editing:'));
+  await ctx.window.crit.team.init(vm.runInContext('({canAct:()=>true,' + bridge + '})',ctx));
+  calls.length = 0;
+  vm.runInContext(hostFunction('doFinishReview'),ctx);
+  await ctx.doFinishReview();
+  await assert.rejects(ctx.window.critExtension('delivery.preview',{}),/Review pending/);
+  assert.equal(focused,2);
+  assert.deepEqual(calls,[]);
+  ctx.activeForms = [];
+  await ctx.doFinishReview();
+  assert.deepEqual(calls,['finish']);
 });

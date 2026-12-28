@@ -42,7 +42,12 @@ class Provider(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.provider["analyze"]({})
         response.status = 200
-        for raw in (b" " * (1 + (2 << 20)), b'{"done":false}', b'{"done":true,"done_reason":"length"}'):
+        limit = self.provider["LIMIT"]
+        valid = json.dumps({"done": True, "message": {"content": json.dumps(self.output)}}).encode()
+        response.read.return_value = valid.ljust(limit)
+        self.assertEqual(self.provider["analyze"]({}), self.output)
+        response.read.assert_called_with(limit + 1)
+        for raw in (valid.ljust(limit + 1), b'{"done":false}', b'{"done":true,"done_reason":"length"}'):
             response.read.return_value = raw
             with self.assertRaises(ValueError):
                 self.provider["analyze"]({})

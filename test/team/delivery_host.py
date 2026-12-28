@@ -47,6 +47,18 @@ else:
         self.env["PATH"] = str(self.home) + os.pathsep + os.environ["PATH"]
         self.cli("plugins", "enable", "gitlab", "gitlab.example.org", "42", str(self.home), "--watch", "7")
         self.cli("plugins", "enable", "review-delivery")
+        self.cli("plugins", "disable", "guided-review")
+        provider = self.home / "prepare"
+        provider.write_text("""#!/usr/bin/env python3
+import sys, json
+request = json.load(sys.stdin)
+assert request["operation"] == "review.prepare"
+data = dict(overview="Prepared hours", review_drafts=[], chapters=[dict(
+    title="Time", summary="Changed hours", before="First", after="Second", blocks=[0])])
+print(json.dumps(dict(id=request["id"], version=1, data=data)))
+""")
+        provider.chmod(0o700)
+        self.cli("plugins", "enable", "auto-review", str(provider))
         inbox = subprocess.Popen([self.binary, "inbox", "--port", "0"], env=self.env, cwd=self.home,
                                  stdout=subprocess.PIPE, text=True)
         try:
@@ -54,6 +66,9 @@ else:
             row, = json.loads(self.call(url, "/api/reviews"))["reviews"]
             args = dict(plugin=row["plugin"], id=row["id"], head=head, scope="layer")
             link = json.loads(self.call(url, "/api/open", args))["url"]
+            self.assertTrue(json.loads(self.call(link, "/api/team/config"))["can_guide"])
+            self.call(link, "/api/team/guide", {})
+            self.assertEqual(json.loads(self.call(link, "/api/story"))["prologue"]["overview"], "Prepared hours")
             discussion, = json.loads(self.call(link, "/api/team/discussions"))
             self.assertTrue(discussion["resolvable"])
             self.assertEqual(discussion["thread_id"], tid)
