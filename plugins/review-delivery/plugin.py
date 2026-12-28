@@ -181,7 +181,7 @@ def thread_actions(data, remote, sent):
         if resolve and (thread.get("resolved") or not thread.get("resolvable")):
             raise PluginError("discussion_changed")
         if reply and digest(["reply", thread_id, reply]) in sent:
-            raise PluginError("already_sent")
+            raise PluginError("reply_sent")
         if resolve and digest(["resolve", thread_id, thread]) in sent:
             raise PluginError("discussion_changed")
         actions.append({"id": thread_id, "context": thread, "reply": reply, "resolve": resolve})
@@ -313,7 +313,8 @@ def compose(data, remote, sent):
         start = c.get("start_line") or c.get("end_line", 0)
         end = c.get("end_line") or start
         side = "LEFT" if c.get("side") in ("old", "LEFT") else "RIGHT"
-        key = digest([path, start, end, side, body] if path else ["message", body])
+        location = [path, start, end, side] if path else ["message"]
+        key = digest([*location, body])
         if key in sent or key in used or (key == message_key and message):
             skipped += 1
             continue
@@ -324,7 +325,7 @@ def compose(data, remote, sent):
             if not body:
                 raise PluginError("empty_edit")
             gitlab_text(body)
-            edited = digest([path, start, end, side, body] if path else ["message", body])
+            edited = digest([*location, body])
             if edited in sent or edited in final_keys or (edited == message_key and message):
                 raise PluginError("duplicate_edit")
             fingerprints.add(edited)

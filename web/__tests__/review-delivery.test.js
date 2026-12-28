@@ -73,3 +73,34 @@ test('GitLab publication requires a new preview after an edit and shows the chos
   assert.equal(calls[2].data.threads[thread.thread_id].resolve, true);
   assert.equal(find('Confirm and send'), undefined);
 });
+
+for (const resolve of [false,true]) {
+  test('GitLab sends only the selected discussion action: ' + (resolve ? 'resolve' : 'reply'), async () => {
+    const thread = {thread_id:'d'.repeat(40), url:'https://gitlab.example.org/demo/library/-/merge_requests/7#note_12',
+      messages:[{author:'reviewer', body:'Check hours'}], resolvable:true};
+    const body = new Element('body');
+    const ctx = vm.createContext({window:{}, document:{body, createElement:tag => new Element(tag)},
+      fetch:async () => ({json:async () => [thread]})});
+    for (const file of ['crit-team-ui.js', '../plugins/review-delivery/plugin.js']) {
+      vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'), ctx);
+    }
+    const calls = [];
+    ctx.window.CritReviewDelivery.mount({container:body, call:async (op, data) => {
+      calls.push([op, JSON.parse(JSON.stringify(data.threads))]);
+      if (op === 'delivery.send') return {sent:true};
+      return {event:'comment', provider:'gitlab', target:'demo/library !7', account:'reviewer', head:'a'.repeat(40),
+        inline:[], confirmation:'token', threads:[{context:thread, ...data.threads[thread.thread_id]}]};
+    }});
+    const find = label => [...body.visible()].find(el => el.textContent === label || el.placeholder === label);
+    find('Publish review').onclick();
+    await new Promise(setImmediate);
+    body.querySelectorAll('select')[0].value = 'comment';
+    const reply = resolve ? '' : 'Checked';
+    find('Reply to Discussion · note_12').value = reply;
+    body.querySelectorAll('input')[0].checked = resolve;
+    await find('Preview').onclick();
+    await find('Confirm and send').onclick();
+    const expected = {[thread.thread_id]:{reply,resolve}};
+    assert.deepEqual(calls, [['delivery.preview',expected], ['delivery.send',expected]]);
+  });
+}

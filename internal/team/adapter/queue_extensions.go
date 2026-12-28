@@ -218,13 +218,17 @@ func (pool *preloadPool) submit(card *team.Card, profile string) {
 		if err != nil {
 			result = preparation{status: "failed", expires: time.Now().Add(2 * time.Minute)}
 		}
-		pool.mu.Lock()
-		defer pool.mu.Unlock()
-		if pool.jobs[key] == pending {
-			pool.jobs[key] = result
-		}
-		pool.running--
+		pool.complete(key, pending, result)
 	}()
+}
+
+func (pool *preloadPool) complete(key preloadKey, pending, result preparation) {
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if pool.jobs[key] == pending {
+		pool.jobs[key] = result
+	}
+	pool.running--
 }
 
 type warmSnapshot struct {

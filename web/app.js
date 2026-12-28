@@ -5986,7 +5986,7 @@
     activeForms.forEach(function(formObj) {
       const el = formTextarea(formObj.formKey);
       if (el) saveDraft(el.value, formObj);
-      else if (window.CritReviewEditor && formObj.draftBody != null) saveDraft(formObj.draftBody, formObj);
+      else if (window.CritReviewEditor && typeof formObj.draftBody === 'string') saveDraft(formObj.draftBody, formObj);
     });
     draftMod.flushAll();
   });

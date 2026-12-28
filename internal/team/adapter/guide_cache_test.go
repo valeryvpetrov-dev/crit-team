@@ -168,3 +168,30 @@ func TestPreloadPoolForgetsWithdrawnAssignments(t *testing.T) {
 		t.Fatal("returned assignment skipped verification")
 	}
 }
+
+func TestReassignmentIgnoresEarlierCompletion(t *testing.T) {
+	card := team.Card{Plugin: "sample", ID: "change", State: "assigned"}
+	key := revisionKey(card, "profile")
+	first := preparation{status: "preparing", expires: time.Now().Add(time.Minute)}
+	second := preparation{status: "preparing", expires: first.expires.Add(time.Second)}
+	pool := preloadPool{jobs: map[preloadKey]preparation{key: first}, running: 1}
+	list := team.Listing{Polled: []string{card.Plugin}}
+	pool.read(&list, "profile")
+	if _, ok := pool.jobs[key]; ok {
+		t.Fatal("withdrawn assignment retained")
+	}
+	// Schedule the same revision again before the first worker finishes.
+	list.Reviews = []team.Card{card}
+	pool.jobs[key] = second
+	pool.running++
+	pool.complete(key, first, preparation{status: "ready", expires: first.expires})
+	pool.read(&list, "profile")
+	if pool.running != 1 || list.Reviews[0].Preparation != "preparing" {
+		t.Fatal("previous worker replaced the current assignment")
+	}
+	pool.complete(key, second, preparation{status: "restored", expires: second.expires})
+	pool.read(&list, "profile")
+	if pool.running != 0 || list.Reviews[0].Preparation != "restored" {
+		t.Fatal("new worker lost its assignment")
+	}
+}

@@ -22,6 +22,7 @@ window.CritReviewDelivery = (() => {
     duplicate_edit: 'This edit duplicates another comment. Check your changes.',
     invalid_path: 'A file path cannot be included safely. Check the local comments.',
     new_preview: 'The preview expired or changed. Check the account, revision and comments again.',
+    reply_sent: 'You already sent this reply. Clear it or change the text before previewing again.',
     already_sent: 'You already sent this decision. Use Comment for follow-up notes.',
     busy: 'Another delivery is in progress. Wait for it to finish.',
     note_sent_only: 'GitLab published your comments. Approval was skipped. Check the revision and account.',

@@ -224,7 +224,7 @@ class Delivery(unittest.TestCase):
         self.call()
         self.call("send")
         self.assertEqual(self.posts(), [[endpoint + "/notes", {"body": "Fixed"}], [endpoint, {"resolved": True}]])
-        self.call(error="already_sent")
+        self.call(error="reply_sent")
 
     def test_gitlab_stale_discussion(self):
         tid, endpoint = self.discussion()
@@ -248,7 +248,7 @@ class Delivery(unittest.TestCase):
         self.fixture["race"] = True
         self.call()
         self.call("send", "partial_delivery")
-        self.call(error="already_sent")
+        self.call(error="reply_sent")
         self.assertEqual(self.posts(), [[endpoint + "/notes", {"body": "Fixed"}]])
 
     def test_gitlab_quick_action_in_reply(self):
