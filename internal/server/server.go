@@ -65,6 +65,7 @@ type Server struct {
 	teamStopping        bool
 	agentClient         bool
 	teamCheckpoint      *session.CritJSON
+	teamResumedOpen     *team.Card       // immutable snapshot identity, set before readiness
 	teamResumedFinish   *team.Completion // assigned before readiness
 	teamGuideMu         sync.Mutex
 	teamAccess          teamaccess.Key

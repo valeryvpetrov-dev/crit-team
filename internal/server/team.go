@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -76,6 +77,12 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		if info.Story != nil {
 			card.AgentGuide = "ready"
 		}
+	}
+	// Started identifies the running process. Generation identifies the round
+	// an agent is waiting for and can outlive that process.
+	if open := s.teamResumedOpen; open != nil && open.ID == card.ID && open.Round == card.Round &&
+		open.Base == card.Base && open.Head == card.Head {
+		card.Generation = open.Generation
 	}
 	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
 		prior.Base == card.Base && prior.Head == card.Head {
@@ -223,13 +230,21 @@ func readTeamFinishCheckpoint(reviewPath string) (*session.CritJSON, error) {
 func (s *Server) RestoreTeamFinish(sess *Session) error {
 	review := s.teamCheckpoint
 	s.teamCheckpoint = nil
-	if review == nil {
-		return nil
-	}
 	info := sess.GetSessionInfo()
 	card := s.teamCardFor(info)
-	if review.ReviewRound != card.Round {
-		return nil
+	// Only protected snapshots bind an immutable range to the session key.
+	// Working trees and documents can change while Crit is stopped.
+	pinned := s.teamAccess != "" && team.ValidCommit(card.Base) && team.ValidCommit(card.Head) &&
+		daemon.SessionKey(s.projectDir, "", []string{"team", card.Base, card.Head}) == card.ID &&
+		adapter.ReadSnapshot(s.homeDir, s.projectDir).Head == card.Head
+	saveOpen := func() error {
+		if !pinned {
+			return nil
+		}
+		return sess.WriteTeamFinishGeneration(card.Generation, card.Round)
+	}
+	if review == nil || review.ReviewRound != card.Round {
+		return saveOpen()
 	}
 	store := adapter.LocalStore{Home: s.homeDir}
 	var receipt team.Completion
@@ -238,6 +253,10 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		var err error
 		receipt, err = store.Read(card.ID, review.TeamFinishGeneration, card.Round)
 		if errors.Is(err, os.ErrNotExist) {
+			if pinned {
+				card.Generation = review.TeamFinishGeneration
+				s.teamResumedOpen = &card
+			}
 			return nil
 		}
 		if err != nil {
@@ -245,12 +264,12 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		}
 	} else {
 		if review.TeamManifest {
-			return nil
+			return saveOpen()
 		}
 		var found bool
 		receipt, found = store.LegacyFinish(card, *review, info.Focus.HeadRef != "")
 		if !found {
-			return nil
+			return saveOpen()
 		}
 		// Future starts can follow the exact generation once it is recorded.
 		checkpointErr = sess.WriteTeamFinishGeneration(receipt.Generation, card.Round)

@@ -8,6 +8,7 @@ import signal
 import subprocess as sp
 import tempfile
 import unittest
+from urllib.error import HTTPError
 from urllib.parse import urlparse, parse_qs
 from urllib.request import build_opener, ProxyHandler, Request
 
@@ -184,6 +185,119 @@ else:
         self.cli("plugins", "disable", "agent-workflow")
         self.cli("workflow", "launch", "demo", fail=True)
 
+    def test_gitlab_disconnect_during_review_and_recovery(self):
+        origin = "git@gitlab.example.org:demo/library.git"
+        self.git("remote", "add", "origin", origin)
+        base, head = self.git("rev-parse", "main"), self.git("rev-parse", "HEAD")
+        # A local glab substitute supports read-only calls. Dropping every call
+        # also exercises errors from the two concurrent project checks.
+        glab = self.home / "glab"
+        glab.write_text("""#!/usr/bin/env python3
+import json, sys
+from pathlib import Path
+assert sys.argv[1:4] == ['api', '--hostname', 'gitlab.example.org'] and len(sys.argv) == 5
+home = Path.home()
+if (home / 'offline').exists():
+    sys.exit(1)
+print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]]))
+""")
+        glab.chmod(0o700)
+        self.env["PATH"] = str(self.home) + os.pathsep + os.environ["PATH"]
+        responses = {
+            "user": {"id": 2},
+            "projects/42": dict(id=42, path_with_namespace="demo/library", default_branch="main",
+                                ssh_url_to_repo=origin, http_url_to_repo="https://gitlab.example.org/demo/library.git"),
+            "projects/42/merge_requests/17": dict(
+                iid=17, target_project_id=42, source_project_id=42, state="opened", draft=False,
+                author={"id": 1}, reviewers=[{"id": 2}], sha=head, title="Hours",
+                source_branch="feature", target_branch="main", updated_at="2026-01-01T10:00:00Z",
+                diff_refs=dict(base_sha=base, head_sha=head)),
+            "projects/42/merge_requests/17/discussions?per_page=100&page=1": [],
+        }
+
+        def serve():
+            (self.home / "responses.json").write_text(json.dumps(responses))
+
+        serve()
+        self.cli("plugins", "enable", "gitlab", "gitlab.example.org", "42", str(self.home), "--watch", "17")
+
+        def start():
+            proc = sp.Popen([self.binary, "inbox", "--port", "0"], env=self.env, cwd=self.home,
+                            stdout=sp.PIPE, text=True)
+            return proc, proc.stdout.readline().strip()
+
+        def stop(proc):
+            proc.send_signal(signal.SIGINT)
+            proc.wait(timeout=10)
+            proc.stdout.close()
+
+        inbox, url = start()
+        try:
+            row, = json.loads(self.call(url, "/api/reviews"))["reviews"]
+            args = dict(plugin=row["plugin"], id=row["id"], head=head, scope="layer")
+            link = json.loads(self.call(url, "/api/open", args))["url"]
+            card = json.loads(self.call(link, "/api/team/card"))
+            key = json.loads(self.cli("workflow", "start", "--session", card["id"]))["key"]
+            (self.home / "offline").touch()
+            self.call(link, "/api/comments", dict(body="Cover closing time", author="Reviewer"))
+            stop(inbox)
+            inbox, url = start()
+            listed = json.loads(self.call(url, "/api/reviews"))
+            self.assertIn("check_glab", str(listed.get("errors")))
+            item, = [r for r in listed["reviews"] if r["id"] == card["id"]]
+            self.assertEqual(item["head"], head)
+            self.assertIn("Cover closing time", self.call(item["url"], "/api/comments").decode())
+            self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+            self.assertFalse(json.loads(self.call(link, "/api/finish", {}))["approved"])
+            receipt = json.loads(self.cli("workflow", "wait", key))["receipt"]
+            self.assertEqual(receipt["head"], head)
+            self.assertIn("Cover closing time", json.dumps(receipt["result"]["comments"]))
+            (self.home / "offline").unlink()
+            self.commit("Third")
+            mr = responses["projects/42/merge_requests/17"]
+            mr["sha"] = mr["diff_refs"]["head_sha"] = self.git("rev-parse", "HEAD")
+            serve()
+            listed = json.loads(self.call(url, "/api/reviews"))
+            self.assertFalse(listed.get("errors"))
+            self.assertTrue(any(r.get("head") == mr["sha"] for r in listed["reviews"]))
+            with self.assertRaises(HTTPError) as error:
+                self.call(url, "/api/open", args)
+            with error.exception as response:
+                self.assertEqual(response.code, 409)
+                self.assertIn("revision_changed", response.read().decode())
+            self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+        finally:
+            stop(inbox)
+
+    def test_agent_restart_keeps_open_discussion_and_separates_finished_round(self):
+        def card(url):
+            return json.loads(self.call(url, "/api/team/card"))
+
+        def identity(item):
+            return tuple(item[k] for k in ("id", "generation", "round", "base", "head"))
+
+        link = self.cli("open", "main", "HEAD")
+        first = card(link)
+        key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+        self.call(link, "/api/comments", dict(body="Keep the existing thread", author="Reviewer"))
+        self.cli("stop", "--all")
+        restored = self.cli("open", "main", "HEAD")
+        self.assertEqual(identity(card(restored)), identity(first))
+        self.assertIn("Keep the existing thread", self.call(restored, "/api/comments").decode())
+        self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+        self.assertFalse(json.loads(self.call(restored, "/api/finish", {}))["approved"])
+        self.cli("stop", "--all")
+        receipt = json.loads(self.cli("workflow", "wait", key))["receipt"]
+        self.assertEqual(receipt["generation"], first["generation"])
+        self.assertFalse(receipt["result"]["approved"])
+        self.commit("Corrected")
+        following = self.cli("open", "--since", first["head"], "main", "HEAD")
+        second = card(following)
+        self.assertNotEqual(identity(second), identity(first))
+        self.assertEqual(second["head"], self.git("rev-parse", "HEAD"))
+        self.assertIn("Keep the existing thread", self.call(following, "/api/comments").decode())
+        self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+
     def test_inbox_and_agent_guide(self):
         inbox = sp.Popen([self.binary, "inbox", "--port", "0"], env=self.env, cwd=self.home,
                          stdout=sp.PIPE, text=True)
@@ -200,7 +314,18 @@ else:
             row = next(item for item in rows if item["id"] == card["id"])
             self.assertEqual(row["agent_guide"], "ready")
             self.assertEqual(json.loads(self.call(row["url"], "/api/story"))["prologue"]["title"], "Example")
+            key = json.loads(self.cli("workflow", "start", "--session", card["id"]))["key"]
+            self.cli("stop", "--all")
+            reopened = json.loads(self.cli("open", "--json", "main", "HEAD"))
+            self.assertEqual(reopened, card)
+            rows = json.loads(self.call(url, "/api/reviews"))["reviews"]
+            row, = [r for r in rows if r["id"] == card["id"]]
+            self.assertEqual(row["agent_guide"], "ready")
+            self.assertEqual(json.loads(self.call(row["url"], "/api/story"))["prologue"]["title"], "Example")
             self.assertTrue(json.loads(self.call(row["url"], "/api/finish", {}))["approved"])
+            reply = json.loads(self.cli("workflow", "wait", key, "--wait", "1s"))
+            self.assertEqual(reply["receipt"]["generation"], card["generation"])
+            self.assertTrue(reply["receipt"]["result"]["approved"])
         finally:
             inbox.send_signal(signal.SIGINT)
             inbox.wait(timeout=10)

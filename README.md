@@ -2,13 +2,15 @@
 
 Открой изменения в браузере, пройди по главам и оставь замечания прямо в коде. В Inbox видны твои ревью, назначенные PR и MR, а также решения по завершённым раундам. Первый пример работает локально, без учётных записей и AI-сервисов.
 
-[Guided Review](docs/team-guide.md) · [Codex и Claude Code](#agents) · [Каталог плагинов](plugins/CATALOG.md) · [Настройки](plugins/README.md) · [Свой плагин](plugins/AUTHORING.md) · [Протокол JSON](docs/team-plugins.md)
+[Первое ревью и настройка GitLab](docs/team-start.md) · [Guided Review](docs/team-guide.md) · [Codex и Claude Code](#agents) · [Каталог плагинов](plugins/CATALOG.md) · [Настройки](plugins/README.md) · [Свой плагин](plugins/AUTHORING.md) · [Протокол JSON](docs/team-plugins.md)
 
-## Версия 0.25.1-team.16
+## Версия 0.25.1-team.17
 
-Тег `team-0.25.1-16` содержит исходники. Приложение собирается локально. В [каталоге](plugins/CATALOG.md) 22 плагина. Настройки и установленные плагины можно менять без пересборки.
+Тег `team-0.25.1-17` содержит исходники. Приложение собирается локально. В [каталоге](plugins/CATALOG.md) 22 плагина. Настройки и установленные плагины можно менять без пересборки.
 
-В Inbox появилось меню проектов в стиле Crit. Цветные метки совпадают с метками на карточках. Галочка показывает выбранный проект. Если у тебя уже стоит версия `.15`, можно [обновить только плагин Inbox](#update-inbox).
+После перезапуска Crit можно продолжить незавершённое ревью с агентом. Открой те же два коммита через `crit-team open` в той же копии проекта. Агент сможет дождаться Finish по прежнему ключу. Для документов и незакоммиченных правок сначала сверь содержимое.
+
+[Установить](#установка-из-исходников) · [Обновить приложение](#как-обновить-приложение) · [Обновить один плагин](#update-inbox)
 
 | Что хочешь сделать | Какие плагины пригодятся |
 | --- | --- |
@@ -21,26 +23,32 @@
 | Добавить замечания от AI и скриншоты до и после изменения | [ai-review](plugins/ai-review/README.md), [visual-diff](plugins/visual-diff/README.md) |
 | Проверить и отправить решение в GitHub или GitLab | [review-delivery](plugins/review-delivery/README.md) |
 
+Для сравнения интерфейсов подойдут готовые снимки из проекта или CI. [Как приложить снимки или описать изменения без них](docs/team-start.md#сравнить-поведение).
+
 **Перед включением фонового анализа** проверь, куда выбранная программа отправляет код. Если включить вместе `review-preloader` и `ai-review`, программа получит diff назначенного ревью ещё до открытия карточки.
 
 ## Установка из исходников
 
 Для macOS и Linux нужны Git 2.31+, Go 1.26+ и браузер. Для управления плагинами установи Python 3.9+ без дополнительных библиотек. Убедись, что у тебя есть доступ к приватному репозиторию.
 
-Скопируй адрес из **Code** на GitHub и подставь его вместо `<адрес-репозитория>`. Команды ниже устанавливают версию по тегу. При первой сборке Go скачает зависимости.
+На GitHub открой **Code** и скопируй адрес для SSH или HTTPS. Замени текст внутри кавычек в первой строке. Запусти команды в папке, где ещё нет каталога `crit-team`. При первой сборке Go скачает зависимости.
 
 ```sh
-git clone --branch team-0.25.1-16 <адрес-репозитория> crit-team
-cd crit-team
-sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-crit-team doctor
+repo_url='адрес из Code'
+git clone --branch team-0.25.1-17 "$repo_url" crit-team &&
+cd crit-team &&
+sh install.sh &&
+export PATH="$HOME/.local/bin:$PATH" &&
+crit-team --version &&
+crit-team doctor &&
 crit-team demo
 ```
 
-Скрипт собирает приложение и устанавливает его в `~/.local/bin/crit-team`. Обычный `crit` продолжит работать отдельно. Чтобы команда была доступна в новых терминалах, добавь строку `export PATH` из примера в профиль оболочки.
+Проверь, что видишь `crit 0.25.1-team.17`. Открой личную ссылку из последней строки и [пройди учебное ревью](#первое-ревью-без-агента). Ссылка содержит ключ доступа. Не пересылай её. Сообщение Git про `detached HEAD` при установке по тегу ожидаемо.
 
-Проверь версию командой `crit-team --version`. Ожидаемый результат — `crit 0.25.1-team.16`. Для установки вместе с навыком агента замени `sh install.sh` на `sh install.sh codex` или `sh install.sh claude`. Для установки последних изменений из ветки замени тег в команде клонирования на `team-fork`.
+Скрипт установит приложение в `~/.local/bin/crit-team`. Обычный `crit` продолжит работать отдельно. Добавь строку `export PATH="$HOME/.local/bin:$PATH"` в профиль оболочки, чтобы команда работала в новых терминалах.
+
+Для установки вместе с навыком агента замени `sh install.sh` на `sh install.sh codex` или `sh install.sh claude`. Для установки последних изменений из ветки замени тег на `team-fork`.
 
 <a id="agents"></a>
 ## Настройка Codex и Claude Code
@@ -72,20 +80,25 @@ crit-team demo
 
 ### Как обновить приложение
 
-Чтобы перейти с предыдущей версии на актуальную ветку, выполни в папке клона следующие команды.
+Заверши активные раунды и останови Inbox через Ctrl+C. Сохрани параметры плагинов. Выполни команды из чистого клона Crit Team. Для восстановления раунда по ключу нужна новая версия приложения.
 
 ```sh
-git fetch origin --tags
-git switch team-fork
-git pull --ff-only origin team-fork
-sh install.sh
-crit-team --version
+git fetch origin tag team-0.25.1-17 &&
+git switch --detach team-0.25.1-17 &&
+sh install.sh &&
+export PATH="$HOME/.local/bin:$PATH" &&
+crit-team --version &&
+crit-team doctor &&
 crit-team plugins status
 ```
 
-Обнови навык командой `crit-team setup codex` или `crit-team setup claude`. Если у Inbox статус `installed`, обнови его командой `crit-team plugins enable inbox` с привычными параметрами. Для собственной версии сначала перенеси правки в новый клон и добавь `--local`. Перезапусти Inbox.
+Проверь версию `crit 0.25.1-team.17`. Обнови навык командой `crit-team setup codex` или `crit-team setup claude`. Открой новый чат агента.
 
-Установщик сохраняет настройки и закреплённые версии плагинов. Статус `bundled` означает, что плагин обновился вместе с приложением. Для `installed` повтори `crit-team plugins enable ИМЯ` с прежними параметрами. Плагины со статусом `off` останутся выключенными. При обновлении с предыдущей версии повтори подключение источников GitHub и GitLab, чтобы Inbox видел ответы к прежним замечаниям.
+- `bundled` — плагин обновился вместе с приложением.
+- `installed` — установщик сохранил закреплённую версию. Для обновления повтори команду `crit-team plugins enable` с именем плагина и прежними параметрами. Для своей версии используй [инструкцию по установке из локального каталога](#update-inbox).
+- `off` — плагин остался выключенным.
+
+Снова запусти `crit-team inbox`.
 
 ## Как открыть код
 
@@ -143,13 +156,18 @@ crit-team plugins enable sound 30 ready
 <a id="update-inbox"></a>
 ### Как обновить один плагин
 
-Чтобы получить новое меню на версии `0.25.1-team.15` без пересборки, перейди в папку доверенного клона с чистым рабочим деревом. Проверь изменения перед установкой.
+Чтобы обновить только меню Inbox на версии `0.25.1-team.15` без пересборки, перейди в папку доверенного клона с чистым рабочим деревом. Проверь изменения перед установкой.
 
 ```sh
-git fetch origin tag team-0.25.1-16
-git diff HEAD..team-0.25.1-16 -- plugins/inbox
-git switch --detach team-0.25.1-16
-crit-team plugins check --local
+git fetch origin tag team-0.25.1-17 &&
+git diff HEAD..team-0.25.1-17 -- plugins/inbox
+```
+
+Если проверил изменения, установи плагин.
+
+```sh
+git switch --detach team-0.25.1-17 &&
+crit-team plugins check --local &&
 crit-team plugins enable --local inbox
 ```
 
@@ -668,8 +686,9 @@ See the **[agent prompts guide](docs/agent-prompts.md)** for hook reference, tem
 
 Run your own scripts when you **Finish Review** or **Approve** — deterministic side effects, no LLM in the loop. Crit pipes a JSON payload to the hook's stdin and sets `CRIT_*` env vars (review path, session key, mode, unresolved count, files-with-comments, …). Keys and resolution mirror the prompt system (`on_finish_unresolved` / `on_finish_approved`, optionally `:files` / `:diff` / `:live` / `:preview`), and project hooks go through the same trust gate as project prompts.
 
-```bash
-# ~/.crit.config.json
+In `~/.crit.config.json`
+
+```json
 {
   "hooks": {
     "on_finish_unresolved": "inline:rsync -a \"$CRIT_REVIEW_PATH\" ~/reviews/$CRIT_SESSION_KEY.json",
