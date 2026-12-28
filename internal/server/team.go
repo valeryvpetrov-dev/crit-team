@@ -204,8 +204,14 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 		return card, false, err
 	}
 	created, err := store.Save(receipt)
+	if err != nil {
+		if s.isPinnedTeamRange(card) {
+			err = errors.Join(err, s.session.Load().WriteTeamOpenGeneration(card.Generation, card.Round))
+		}
+		return card, false, err
+	}
 	card.State = "finished"
-	return card, created, err
+	return card, created, nil
 }
 
 // Read the saved format before applying startup focus, which may rewrite it.
@@ -225,6 +231,14 @@ func readTeamFinishCheckpoint(reviewPath string) (*session.CritJSON, error) {
 	return &review, nil
 }
 
+func (s *Server) isPinnedTeamRange(card team.Card) bool {
+	// Only protected snapshots bind an immutable range to the session key.
+	// Working trees and documents can change while Crit is stopped.
+	return s.teamAccess != "" && team.ValidCommit(card.Base) && team.ValidCommit(card.Head) &&
+		daemon.SessionKey(s.projectDir, "", []string{"team", card.Base, card.Head}) == card.ID &&
+		adapter.ReadSnapshot(s.homeDir, s.projectDir).Head == card.Head
+}
+
 // RestoreTeamFinish binds a restarted daemon to the last sealed round without
 // advancing a review that already reached its next round before shutdown.
 func (s *Server) RestoreTeamFinish(sess *Session) error {
@@ -232,16 +246,15 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 	s.teamCheckpoint = nil
 	info := sess.GetSessionInfo()
 	card := s.teamCardFor(info)
-	// Only protected snapshots bind an immutable range to the session key.
-	// Working trees and documents can change while Crit is stopped.
-	pinned := s.teamAccess != "" && team.ValidCommit(card.Base) && team.ValidCommit(card.Head) &&
-		daemon.SessionKey(s.projectDir, "", []string{"team", card.Base, card.Head}) == card.ID &&
-		adapter.ReadSnapshot(s.homeDir, s.projectDir).Head == card.Head
+	pinned := s.isPinnedTeamRange(card)
+	if pinned {
+		sess.SetTeamProcessGeneration(card.Generation)
+	}
 	saveOpen := func() error {
 		if !pinned {
 			return nil
 		}
-		return sess.WriteTeamFinishGeneration(card.Generation, card.Round)
+		return sess.WriteTeamOpenGeneration(card.Generation, card.Round)
 	}
 	if review == nil || review.ReviewRound != card.Round {
 		return saveOpen()
@@ -253,11 +266,12 @@ func (s *Server) RestoreTeamFinish(sess *Session) error {
 		var err error
 		receipt, err = store.Read(card.ID, review.TeamFinishGeneration, card.Round)
 		if errors.Is(err, os.ErrNotExist) {
-			if pinned {
+			if pinned && review.TeamRoundOpen {
 				card.Generation = review.TeamFinishGeneration
 				s.teamResumedOpen = &card
+				return nil
 			}
-			return nil
+			return saveOpen()
 		}
 		if err != nil {
 			return err

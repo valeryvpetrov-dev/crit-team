@@ -5,9 +5,26 @@ import (
 	"slices"
 )
 
+// SetTeamProcessGeneration is called before serving a pinned Team snapshot.
+func (s *Session) SetTeamProcessGeneration(generation string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.teamProcessGeneration = generation
+}
+
 // WriteTeamFinishGeneration preserves the reconnect metadata even for a
 // comment-free review. A generation only counts as finished when its receipt exists.
 func (s *Session) WriteTeamFinishGeneration(generation string, round int) error {
+	return s.writeTeamGeneration(generation, round, false)
+}
+
+// WriteTeamOpenGeneration marks an unfinished round explicitly. A missing
+// receipt by itself can also mean a previously finished result was pruned.
+func (s *Session) WriteTeamOpenGeneration(generation string, round int) error {
+	return s.writeTeamGeneration(generation, round, true)
+}
+
+func (s *Session) writeTeamGeneration(generation string, round int, open bool) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	identity := s.critJSONPath()
@@ -19,6 +36,7 @@ func (s *Session) WriteTeamFinishGeneration(generation string, round int) error 
 		err := s.writeReviewFile(identity, func(review *CritJSON) {
 			if review.ReviewRound == round {
 				review.TeamFinishGeneration = generation
+				review.TeamRoundOpen = open
 				review.TeamManifest = true
 				written = true
 			}

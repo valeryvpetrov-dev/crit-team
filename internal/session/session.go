@@ -486,9 +486,12 @@ type Session struct {
 	Ephemeral bool
 	// languages is the compiled `languages` config. SetLanguages sets it once,
 	// before the session is served; it is read without the lock afterwards.
-	languages      config.LanguageRules
-	PlanDir        string // managed storage dir for plan mode (empty for git/files)
-	ReviewRound    int
+	languages   config.LanguageRules
+	PlanDir     string // managed storage dir for plan mode (empty for git/files)
+	ReviewRound int
+
+	teamProcessGeneration string // identity for subsequent rounds of a pinned Team snapshot
+
 	IgnorePatterns []string
 
 	// generatedRules is the parsed top-level .gitattributes, loaded once per
@@ -658,6 +661,7 @@ type CritJSON struct {
 	CWD string `json:"cwd,omitempty"`
 
 	TeamFinishGeneration string `json:"team_finish_generation,omitempty"`
+	TeamRoundOpen        bool   `json:"team_round_open,omitempty"`
 	TeamManifest         bool   `json:"team_manifest,omitempty"`
 
 	// ActiveDiffScope is the most recent focus diff_scope from this session.

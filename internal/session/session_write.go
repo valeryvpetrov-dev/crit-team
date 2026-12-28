@@ -64,11 +64,14 @@ type writeFilesSnapshot struct {
 	critPath string
 	// writeSeq is Session.writeSeq at snapshot time. A write clears
 	// pendingWrite only if no change was scheduled after its snapshot.
-	writeSeq        uint64
-	lastMtime       time.Time
-	branch          string
-	baseRef         string
-	reviewRound     int
+	writeSeq    uint64
+	lastMtime   time.Time
+	branch      string
+	baseRef     string
+	reviewRound int
+
+	teamProcessGeneration string
+
 	sharedURL       string
 	shareBaseURL    string
 	deleteToken     string
@@ -173,6 +176,13 @@ func buildCritJSON(snap writeFilesSnapshot) (cj CritJSON, unloaded bool) {
 	cj.Branch = snap.branch
 	cj.BaseRef = snap.baseRef
 	cj.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	// A continued review has the current daemon's identity, even when the
+	// preceding Finish was restored from a different daemon.
+	if snap.teamProcessGeneration != "" && cj.ReviewRound != snap.reviewRound {
+		cj.TeamFinishGeneration = snap.teamProcessGeneration
+		cj.TeamRoundOpen = true
+		cj.TeamManifest = true
+	}
 	cj.ReviewRound = snap.reviewRound
 	cj.ShareURL = snap.sharedURL
 	cj.ShareBaseURL = snap.shareBaseURL
@@ -524,6 +534,7 @@ func (s *Session) snapshotForWrite(critPath string) writeFilesSnapshot {
 		branch:                  s.Branch,
 		baseRef:                 s.BaseRef,
 		reviewRound:             s.ReviewRound,
+		teamProcessGeneration:   s.teamProcessGeneration,
 		sharedURL:               s.sharedURL,
 		shareBaseURL:            s.shareBaseURL,
 		deleteToken:             s.deleteToken,

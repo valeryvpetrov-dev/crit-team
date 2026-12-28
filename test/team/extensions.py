@@ -7,6 +7,7 @@ from pathlib import Path
 import signal
 import subprocess as sp
 import tempfile
+import time
 import unittest
 from urllib.error import HTTPError
 from urllib.parse import urlparse, parse_qs
@@ -297,6 +298,67 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
         self.assertEqual(second["head"], self.git("rev-parse", "HEAD"))
         self.assertIn("Keep the existing thread", self.call(following, "/api/comments").decode())
         self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+
+    def test_second_round_same_range_keeps_its_own_key_after_restart(self):
+        link = self.cli("open", "main", "HEAD")
+        first = json.loads(self.call(link, "/api/team/card"))
+        key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+        self.call(link, "/api/comments", dict(body="Check the condition", author="Reviewer"))
+        self.call(link, "/api/finish", {})
+        receipt = json.loads(self.cli("workflow", "wait", key))["receipt"]
+        self.cli("stop", "--all")
+
+        # Continue the finished range, then interrupt the new round before Finish.
+        command = receipt["result"]["next_command"].split()
+        self.assertEqual(command[:3], ["crit-team", "--session", first["id"]])
+        proc = sp.Popen([self.binary, *command[1:], "--no-open"], env=self.env, cwd=self.home,
+                        stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                rows = json.loads(self.cli("team", "list"))["reviews"]
+                second = next((row for row in rows if row["id"] == first["id"]
+                               and row["round"] == first["round"] + 1), None)
+                if second:
+                    break
+                time.sleep(0.1)
+            else:
+                self.fail("second round did not start")
+            self.assertNotEqual(second["generation"], first["generation"])
+            second_key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+            self.cli("stop", "--all")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=10)
+
+        restored = self.cli("open", "main", "HEAD")
+        current = json.loads(self.call(restored, "/api/team/card"))
+        for field in ("id", "round", "generation", "base", "head"):
+            self.assertEqual(current[field], second[field], field)
+        self.call(restored, "/api/finish", {})
+        saved = json.loads(self.cli("workflow", "wait", second_key, "--wait", "2s"))["receipt"]
+        self.assertEqual(saved["round"], second["round"])
+        self.assertEqual(saved["generation"], second["generation"])
+        self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+
+    def test_pruned_finish_does_not_rebind_an_old_key(self):
+        url = self.cli("open", "main", "HEAD")
+        first = json.loads(self.call(url, "/api/team/card"))
+        key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+        self.call(url, "/api/finish", {})
+        self.cli("stop", "--all")
+        path, = self.home.rglob("team-finish/" + first["id"] + "/*.json")
+        expired = time.time() - 3 * 86400
+        os.utime(path, (expired, expired))
+        removed = json.loads(self.cli("team", "cleanup", "--days", "1", "--force"))
+        self.assertEqual(removed["receipts"], 1)
+        new_url = self.cli("open", "main", "HEAD")
+        fresh = json.loads(self.call(new_url, "/api/team/card"))
+        self.assertEqual(first["id"], fresh["id"])
+        self.assertNotEqual(first["generation"], fresh["generation"])
+        self.call(new_url, "/api/finish", {})
+        self.assertNotIn("receipt", json.loads(self.cli("workflow", "status", key)))
 
     def test_inbox_and_agent_guide(self):
         inbox = sp.Popen([self.binary, "inbox", "--port", "0"], env=self.env, cwd=self.home,
