@@ -57,10 +57,12 @@ window.crit.team = (() => {
       else recoverDraft(editor.form.getBody(), editor.discard);
       return false;
     }
-    for (const [id, edit] of api?.replyEdits || []) {
+    for (const edit of api?.replyEdits?.values() || []) {
       if (edit.page && !edit.field.getClientRects().length) await api.show(edit.page);
-      if (edit.field.isConnected) focusDraft(edit.field);
-      else recoverDraft(edit.field.value, () => api.replyEdits.delete(id));
+      if (edit.field.readOnly) {
+        window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Wait for the current save to finish.'}));
+      } else if (edit.field.isConnected) focusDraft(edit.field);
+      else recoverDraft(edit.field.value, edit.discard);
       return false;
     }
     for (const [id, draft] of api?.replies || []) {

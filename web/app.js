@@ -7061,7 +7061,7 @@
     replyEl.appendChild(btnRow);
 
     const inStory = !!replyEl.closest('.crit-team-notes');
-    if (inStory || window.CritReviewEditor) storyReplyEdits.set(replyId, {page:inStory ? storyView : null, field:textarea, actions:btnRow});
+    if (inStory || window.CritReviewEditor) storyReplyEdits.set(replyId, {page:inStory ? storyView : null, field:textarea, actions:btnRow, discard:closeEdit});
     function closeEdit() {
       if (inStory || window.CritReviewEditor) {
         storyReplyEdits.delete(replyId);

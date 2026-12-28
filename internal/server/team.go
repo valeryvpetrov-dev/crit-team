@@ -126,9 +126,11 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	card := s.teamCard()
-	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || cfg.Enabled("auto-review") || cfg.Enabled("visual-diff")),
+	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
+	auto := cfg.AutoReviewFor(meta, team.GuideRequest{Base: card.Base, Head: card.Head})
+	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || auto || cfg.Enabled("visual-diff")),
 		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
-		"packages": browserPackages(cfg, deliveryTarget(cfg, adapter.ReadSnapshot(s.homeDir, s.projectDir), card) != nil)}
+		"packages": browserPackages(cfg, deliveryTarget(cfg, meta, card) != nil)}
 	if _, err := cfg.UI("inbox"); err == nil {
 		store := adapter.LocalStore{Home: s.homeDir}
 		port := store.FramePort(r.URL.Query().Get("frame"))
@@ -466,7 +468,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		}
 		guide = *submitted.Story
 	} else if cfg.Story == "" {
-		if !cfg.Enabled("guided-review") && !cfg.Enabled("ai-review") && !cfg.Enabled("auto-review") && !cfg.Enabled("visual-diff") &&
+		if !cfg.Enabled("guided-review") && !cfg.Enabled("ai-review") && !cfg.AutoReviewFor(meta, request) && !cfg.Enabled("visual-diff") &&
 			(meta.Previous == "" || (!cfg.Enabled("incremental-review") && !cfg.Enabled("review-history"))) {
 			w.WriteHeader(http.StatusNoContent)
 			return

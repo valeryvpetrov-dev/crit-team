@@ -4,8 +4,11 @@ import os
 import signal
 import subprocess
 import unittest
+import sys
+from pathlib import Path
 from urllib.error import HTTPError
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extensions
 
 
@@ -59,11 +62,16 @@ print(json.dumps(dict(id=request["id"], version=1, data=data)))
 """)
         provider.chmod(0o700)
         self.cli("plugins", "enable", "auto-review", str(provider))
+        local = self.cli("open", "main", "HEAD")
+        self.assertFalse(json.loads(self.call(local, "/api/team/config"))["can_guide"])
+        self.assertEqual(self.call(local, "/api/team/guide", {}), b"")
+        self.call(local, "/api/finish", {})
         inbox = subprocess.Popen([self.binary, "inbox", "--port", "0"], env=self.env, cwd=self.home,
                                  stdout=subprocess.PIPE, text=True)
         try:
             url = inbox.stdout.readline().strip()
-            row, = json.loads(self.call(url, "/api/reviews"))["reviews"]
+            rows = json.loads(self.call(url, "/api/reviews"))["reviews"]
+            row, = [item for item in rows if item.get("plugin") == "gitlab"]
             args = dict(plugin=row["plugin"], id=row["id"], head=head, scope="layer")
             link = json.loads(self.call(url, "/api/open", args))["url"]
             self.assertTrue(json.loads(self.call(link, "/api/team/config"))["can_guide"])

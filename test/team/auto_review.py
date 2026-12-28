@@ -59,7 +59,7 @@ class Provider(unittest.TestCase):
         transform = runpy.run_path(str(ROOT / "plugin.py"), {
             "PluginError": ValueError, "call_provider": invoke})["transform"]
         data = {"context": {"hunks": [{}]}, "story": {"prologue": {}}}
-        for blocks in ([0, 0], [], [-1], [True], [1]):
+        for blocks in ([0, 0], [], [-1], [True], [False], [1]):
             self.chapter["blocks"] = blocks
             with self.assertRaises(ValueError):
                 transform(data, None, None)
@@ -68,6 +68,7 @@ class Provider(unittest.TestCase):
         with self.assertRaises(ValueError):
             transform(data, None, None)
         self.output["review_drafts"] = []
+        self.assertEqual(transform(data, None, None)["chapters"][0]["hunk_refs"], [{}])
         self.output["chapters"] = "invalid"
         with self.assertRaises(ValueError):
             transform(data, None, None)

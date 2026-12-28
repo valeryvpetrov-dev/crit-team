@@ -62,11 +62,16 @@ func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryS
 	return run.transform(ctx, c, result, []string{"visual-diff"}, meta, threads, false)
 }
 
+// AutoReviewFor keeps guide discovery and execution on the same verified range.
+func (c Config) AutoReviewFor(meta Snapshot, req team.GuideRequest) bool {
+	return c.Enabled("auto-review") && preparableRange(meta, req)
+}
+
 func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Snapshot, threads []team.GuideThread, preparing *guidePreparation) (session.Story, error) {
 	guide := basicGuide(run.request, run.indexed)
 	// Only incoming full snapshots may go to this provider. Local work,
 	// agent exports, stacks, and follow-ups keep their existing pipelines.
-	run.auto = c.Enabled("auto-review") && preparableRange(meta, run.request)
+	run.auto = c.AutoReviewFor(meta, run.request)
 	key := c.preparedGuideKey(dir, meta, run.input, run.request)
 	if key != "" {
 		lock, err := os.OpenFile(filepath.Join(dir, ".git", preparedFile+".lock"), os.O_CREATE|os.O_RDWR, 0600)

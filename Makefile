@@ -125,9 +125,11 @@ test-team: team
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/catalog.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/extensions.py
 	python3 -I test/team/delivery.py
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I -B test/team/delivery_host.py
+	python3 -I test/team/auto_review.py
 	python3 -I test/team/guides.py
 	python3 -I test/team/queue_extensions.py
-	node --test test/team/shortcuts.mjs test/team/sequence.test.mjs
+	node --test test/team/shortcuts.mjs test/team/sequence.test.mjs web/__tests__/review-editor.test.js web/__tests__/review-delivery.test.js
 	sh test/team/install.sh
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs

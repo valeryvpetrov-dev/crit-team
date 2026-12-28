@@ -300,3 +300,41 @@ test('discard clears the virtualized reply and Edit remounts detached controls',
   assert.equal(area.value,'unsaved edit');
   assert.ok(focused);
 });
+
+test('discarding a detached reply edit restores the original body and removes Save', async () => {
+  const {ctx,Element} = setup();
+  const reply = new Element();
+  const body = new Element();
+  body.textContent = 'Original';
+  let current = body;
+  body.replaceWith = node => { current=node; };
+  reply.querySelector = () => body;
+  reply.closest = () => null;
+  Element.prototype.focus = () => {};
+  Element.prototype.select = () => {};
+  Element.prototype.replaceWith = node => { current=node; };
+  const edits = new Map();
+  ctx.storyReplyEdits = edits;
+  ctx.refreshAfterReplyChange = () => {};
+  vm.runInContext(hostFunction('editReply'),ctx);
+  ctx.editReply('thread','reply','file',reply);
+  const edit = edits.get('reply');
+  edit.field.value = 'Unsaved';
+  assert.equal(current,edit.field);
+  let discard;
+  ctx.window.crit.teamUI = {
+    element:()=>new Element(),
+    dialog:()=>({showModal(){},append(){},close(){}}),
+    button:()=>{ discard=new Element(); return discard; },
+  };
+  ctx.document.body = {append(){}};
+  ctx.window.parent = ctx.window;
+  vm.runInContext(source('crit-team.js'),ctx);
+  await ctx.window.crit.team.init({replyEdits:edits});
+  assert.equal(await ctx.window.crit.team.drain(),false);
+  discard.onclick();
+  assert.equal(current,body);
+  assert.equal(edit.actions.removed,true);
+  assert.equal(edits.size,0);
+  assert.equal(await ctx.window.crit.team.drain(),true);
+});

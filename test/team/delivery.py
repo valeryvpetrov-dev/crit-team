@@ -253,6 +253,8 @@ class Delivery(unittest.TestCase):
 
     def test_gitlab_quick_action_in_reply(self):
         tid, _ = self.discussion()
+        self.data["threads"][tid]["reply"] = "![File](attachments/file.png)"
+        self.call(error="local_attachment")
         self.data["threads"][tid]["reply"] = "Sure\n /merge"
         self.call(error="quick_action")
         self.assertFalse(self.posts())
@@ -273,6 +275,8 @@ class Delivery(unittest.TestCase):
         key = preview["drafts"][0]["key"]
         self.data["edits"] = {key: "Edited"}
         self.call("send", "new_preview")
+        self.data["edits"][key] = "![File](attachments/file.png)"
+        self.call(error="local_attachment")
         self.data["edits"][key] = "/assign me"
         self.call(error="quick_action")
         self.data["edits"][key] = "Edited"
