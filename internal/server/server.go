@@ -2746,7 +2746,11 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		card, created, err := s.finishTeamReview(card, *savedSnapshot, finishResp)
 		if err != nil {
 			if errors.Is(err, adapter.ErrFinishRange) || errors.Is(err, errFinishChanged) {
-				writeJSONStatus(w, http.StatusConflict, map[string]string{"error": errFinishChanged.Error()})
+				message := errFinishChanged.Error()
+				if card.State == "range_changed" {
+					message = "Return to the original commit range to finish this review. Start a new review for a different range."
+				}
+				writeJSONStatus(w, http.StatusConflict, map[string]string{"error": message})
 				return
 			}
 			fmt.Fprintln(os.Stderr, "Crit Team could not save Finish:", err)

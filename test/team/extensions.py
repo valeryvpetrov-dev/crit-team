@@ -353,17 +353,28 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
         restored = self.cli("open", "main", "HEAD")
         card = json.loads(self.call(restored, "/api/team/card"))
         key = json.loads(self.cli("workflow", "start", "--session", card["id"]))["key"]
-        self.call(restored, "/api/finish?feedback=chat", {})
-        receipt = json.loads(self.cli("workflow", "wait", key))["receipt"]
-        self.call(restored, "/api/focus", dict(kind="range", base_sha=card["base"], head_sha=middle))
-        with self.assertRaises(HTTPError) as error:
-            self.call(restored, "/api/finish?feedback=chat", {})
-        with error.exception as response:
-            self.assertEqual(response.code, 409)
-        self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
-        self.assertEqual(len(list(self.home.rglob("team-finish/" + card["id"] + "/*.json"))), 1)
 
-        self.cli("workflow", "start", "--session", card["id"], fail=True)
+        def focus(base, head):
+            self.call(restored, "/api/focus", dict(kind="range", base_sha=base, head_sha=head))
+
+        def reject_other_range(base, head):
+            focus(base, head)
+            self.cli("workflow", "start", "--session", card["id"], fail=True)
+            with self.assertRaises(HTTPError) as error:
+                self.call(restored, "/api/finish?feedback=chat", {})
+            with error.exception as response:
+                self.assertEqual(response.code, 409)
+                self.assertIn("original commit range", json.load(response)["error"])
+
+        reject_other_range(card["base"], middle)
+        focus(card["base"], card["head"])
+        self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+        self.call(restored, "/api/finish?feedback=chat", {})
+        receipt = json.loads(self.cli("workflow", "wait", key, "--wait", "2s"))["receipt"]
+        for base, head in [(card["base"], middle), (middle, card["head"])]:
+            reject_other_range(base, head)
+            self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
+            self.assertEqual(len(list(self.home.rglob("team-finish/" + card["id"] + "/*.json"))), 1)
         self.cli("stop", "--all")
         reopened = self.cli("open", "main", "HEAD")
         finished = json.loads(self.call(reopened, "/api/team/card"))
