@@ -324,10 +324,13 @@ test('discarding a detached reply edit restores the original body and removes Sa
   let discard;
   ctx.window.crit.teamUI = {
     element:()=>new Element(),
-    dialog:()=>({showModal(){},append(){},close(){}}),
+
     button:()=>{ discard=new Element(); return discard; },
   };
-  ctx.document.body = {append(){}};
+  Element.prototype.append = function(...children) { this.children.push(...children); };
+  Element.prototype.scrollIntoView = () => {};
+  ctx.document.getElementById = () => null;
+  ctx.document.querySelector = () => ({before() {}});
   ctx.window.parent = ctx.window;
   vm.runInContext(source('crit-team.js'),ctx);
   await ctx.window.crit.team.init({replyEdits:edits});

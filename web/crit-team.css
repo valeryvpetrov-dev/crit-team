@@ -1,5 +1,5 @@
 /* Whole-review scenarios and chapter comparisons share the native Story palette. */
-.crit-visual { margin: 16px 0; max-width: 960px; font-size: 14px; line-height: 1.45; }
+.crit-visual { margin: 16px 0; font-size: 14px; line-height: 1.45; }
 .crit-visual__row { display: grid; grid-template-columns: minmax(0, 2fr) 24px minmax(0, 3fr); gap: 8px; align-items: stretch; }
 .crit-visual__row + .crit-visual__row { margin-top: 6px; }
 .crit-visual--compare .crit-visual__row { grid-template-columns: minmax(0,1fr) 24px minmax(0,1fr); }
@@ -16,7 +16,7 @@
   .crit-visual .crit-visual__row { grid-template-columns: minmax(0,1fr); gap: 2px; }
   .crit-visual__arrow { justify-self: center; transform: rotate(90deg); }
 }
-#teamInboxLink { line-height: normal; text-decoration: none; }
+#teamInboxLink { gap: 6px; font-size: 13px; font-weight: 500; line-height: normal; text-decoration: none; }
 #teamInboxLink[hidden], #teamGuideButton[hidden], #teamChatButton[hidden] { display: none; }
 .crit-team-reaction { min-width: 0; max-width: min(10rem, 38vw); padding-block: 2px; font-size: 12px; }
 .reply-actions:has(.crit-team-reaction:focus-visible) { opacity: 1; }
@@ -27,24 +27,79 @@
 .crit-visual__side .comment-form-actions { flex-wrap: wrap; }
 .crit-visual__side .comment-form textarea { min-height: 80px; resize: vertical; }
 .crit-team-discussions { margin: 20px 0; overflow-wrap: anywhere; }
-.crit-team-thread { padding: 8px 12px; margin: 5px 0; background: var(--crit-l-surface-2); border-radius: var(--crit-r-md); }
-.crit-team-thread > summary, .crit-team-details > summary {
+.crit-team-details > summary {
   color: var(--crit-fg-secondary); cursor: pointer; font-size: 13px; font-weight: 600;
 }
-.crit-team-thread > summary:hover, .crit-team-details > summary:hover { color: var(--crit-brand); }
-.crit-team-thread[open] > summary { margin-bottom: 8px; }
-.crit-team-thread__message { padding: 8px 0; border-top: 1px solid var(--crit-border); }
-.crit-team-thread__message strong { color: var(--crit-fg-secondary); font-size: 12px; }
-.crit-team-thread__message p { white-space: pre-wrap; margin: 2px 0 0; }
-
+.crit-team-details > summary:hover { color: var(--crit-brand); }
+.crit-team-thread :is(.comment-header, .comment-header-left, .comment-actions) {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.crit-team-thread .comment-header { gap: 4px; }
+.crit-team-thread :is(.reply-body, .comment-body), .crit-delivery .comment-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.crit-team-thread .delivery-reply { color: var(--crit-editor-fg-muted); font-size: 12px; }
+.delivery-reply textarea { display: block; resize: vertical; font-family: var(--crit-font-body); }
+/* Keep the primary action and its overflow menu together at every width. */
+.crit-team-actions { position: relative; display: inline-flex; gap: 4px; align-items: center; }
+#teamMore { font-size: 19px; line-height: 1; padding: 6px; }
+#teamActionsMenu:not([hidden]) { display: block; left: auto; right: 0; min-width: 184px; }
+#teamActionsMenu .stack-popover-item { min-height: 32px; box-shadow: none; }
+#teamPublish .has-draft::after { content: " •"; }
+.crit-delivery .delivery-choice { display: flex; margin-bottom: 12px; }
+.delivery-choice .toggle-btn { flex: 1 1 auto; height: auto; min-height: 28px; padding: 4px 6px; }
+.crit-delivery [hidden], .crit-delivery[hidden],
+#commentsPanel:has(> .crit-delivery:not([hidden])) > :not(.crit-delivery) { display: none; }
+.crit-delivery {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow-wrap: anywhere;
+  color: var(--crit-editor-fg);
+  background: var(--crit-bg-card);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.crit-delivery .comments-panel-header-row1 { padding-bottom: 12px; border-bottom: 1px solid var(--crit-border); }
+.crit-delivery .comments-panel-body { padding: 12px; }
+.delivery-back svg { display: block; transform: rotate(90deg); }
+.crit-delivery .comment-form-actions:empty { display: none; }
+.crit-delivery .delivery-warning {
+  flex: 1 1 150px;
+  color: var(--crit-editor-fg-muted);
+  font-size: 12px;
+}
+.crit-delivery .comment-form-actions .btn { flex: none; }
+.crit-delivery .comment-form { margin: 0; }
+.crit-delivery .comment-form-actions { flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 0; justify-content: flex-end; }
+.crit-delivery p, .delivery-target, .delivery-status:not(:empty) { color: var(--crit-editor-fg-muted); margin: 8px 0; }
+.crit-delivery summary { cursor: pointer; margin-top: 12px; }
+.crit-delivery .delivery-preview:focus { outline: none; }
+.crit-delivery code { display: block; font-family: var(--crit-font-code); font-size: 12px; }
+@media (max-width: 1199px) {
+  .crit-delivery { scroll-margin-top: var(--header-height, 49px); border-bottom: 1px solid var(--crit-border); }
+  .crit-delivery .comments-panel-body { overflow: visible; }
+}
 /* Let the controls wrap before the repo name or Finish action is clipped. */
-.crit-team-enabled .header-right { flex-wrap: wrap; min-width: 0; max-width: 100%; justify-content: flex-end; }
+.crit-team-enabled .header-right { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; justify-content: flex-end; }
 @media (max-width: 1120px) {
-  .crit-team-enabled .header { flex-wrap: wrap; row-gap: 8px; }
-  .crit-team-enabled .header-right { gap: 6px; justify-content: flex-start; }
+  .crit-team-enabled .header { flex-wrap: wrap; row-gap: 6px; }
+  .crit-team-enabled .header-right { gap: 6px; margin-left: auto; }
 }
 @media (max-width: 720px) {
-  .crit-team-enabled .header-right > .btn { padding: 6px 9px; font-size: 12px; }
+  .crit-team-enabled .header { padding: 8px 10px; }
+  .crit-team-enabled .header-right { gap: 4px; }
+  .crit-team-enabled .header-right .btn { padding: 6px 9px; font-size: 12px; }
+  #teamInboxLink span { display: none; }
+  #teamActionsMenu .stack-popover-item { min-height: 40px; font-size: 14px; }
+}
+@media (max-width: 425px) {
+  .crit-team-enabled .header { padding-inline: 6px; }
+  .crit-team-enabled .header-left { gap: 4px; }
+  .crit-team-enabled .header-right { gap: 2px; }
 }
 .crit-guide-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 20px 0; color: var(--crit-fg-secondary); font-size: 13px; }
 .crit-guide-progress progress {
@@ -67,12 +122,24 @@
 .crit-team-dialog::backdrop { background: var(--crit-overlay-bg); }
 .crit-team-dialog .confirm-actions-row { flex-wrap: wrap; }
 .crit-team-dialog .confirm-actions-row .btn { min-width: 0; }
-.crit-visual__frame:focus-visible, .crit-team-thread summary:focus-visible,
+.crit-visual__frame:focus-visible,
 .crit-team-details summary:focus-visible { outline: 2px solid var(--crit-brand); outline-offset: 2px; }
 button.crit-visual__frame { border: 0; padding: 0; background: transparent; cursor: zoom-in; }
-.crit-visual__dialog { padding: 12px; max-width: 95vw; }
-.crit-visual__dialog button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
-.crit-visual__dialog img { max-height: none; max-width: none; }
+.crit-team-recovery {
+  scroll-margin-top: var(--header-height, 49px);
+  margin: 12px auto;
+  width: min(680px, calc(100% - 24px));
+}
+.crit-visual__zoom {
+  padding: 8px;
+  max-height: 65dvh;
+  overflow: auto;
+  background: var(--crit-editor-bg);
+  border: 1px solid var(--crit-border);
+  border-radius: var(--crit-r-md);
+}
+.crit-visual__zoom button { position: sticky; top: 0; left: 0; margin-bottom: 8px; }
+.crit-visual__zoom img { max-height: none; max-width: none; }
 .header.has-team-notice { flex-wrap: wrap; }
 .crit-team-notice:not(:empty) { flex: 0 0 100%; margin: 6px 0 0; color: var(--crit-fg-primary); font-size: 13px; padding: 6px 10px; border-left: 3px solid var(--crit-visual-accent); background: var(--crit-l-surface-2); overflow-wrap: anywhere; }
 
@@ -104,7 +171,7 @@ button.crit-team-hover, .crit-team-menu {
 }
 .crit-team-menu-item span:first-child { font-size: 17px; }
 .crit-team-menu-item:is(:hover, :focus) { background: var(--crit-brand-subtle); color: var(--crit-brand); }
-.crit-team-proposals, .crit-team-proposal .comment-header {
+.crit-team-proposals, .crit-team-draft-actions, .crit-team-proposal .comment-header {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
 }
 .crit-team-proposals { margin: 12px 0; }

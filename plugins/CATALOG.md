@@ -109,7 +109,7 @@ crit-team plugins enable ai-review /absolute/path/to/reviewer
 crit-team plugins enable visual-diff /absolute/path/to/screenshot-provider
 ```
 
-**review-delivery** добавляет Publish review для полного diff одного PR или MR из Inbox. Проверь адресата, аккаунт, версию и текст на экране Preview. Только Confirm and send отправляет решение. Finish сохраняет локальный результат. Для GitLab можно отправить замечания к отдельным строкам, ответить в обсуждениях и закрыть их. Диапазоны попадут в общий текст. Проверь каждое действие перед подтверждением.
+**review-delivery** добавляет кнопку **Review** для полного diff одного PR или MR из Inbox. Выбери **Approve**, **Comment** или **Request Changes** в панели ревью. В GitLab ответы и **Resolve** доступны прямо под строкой кода. Проверь адресата, аккаунт, версию и текст на экране Preview. Только Send review отправляет решение. Finish сохраняет локальный результат. Для GitLab можно отправить замечания к отдельным строкам, ответить в обсуждениях и закрыть их. Диапазоны попадут в общий текст. Проверь каждое действие перед подтверждением.
 
 ```sh
 crit-team plugins enable review-delivery

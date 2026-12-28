@@ -130,7 +130,8 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	auto := cfg.AutoReviewFor(meta, team.GuideRequest{Base: card.Base, Head: card.Head})
 	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || auto || cfg.Enabled("visual-diff")),
 		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
-		"packages": browserPackages(cfg, deliveryTarget(cfg, meta, card) != nil)}
+		"packages": browserPackages(cfg, deliveryTarget(cfg, meta, card) != nil),
+		"provider": meta.Plugin, "own": meta.Own, "source_head": meta.Head, "source_base": meta.SourceBase}
 	if _, err := cfg.UI("inbox"); err == nil {
 		store := adapter.LocalStore{Home: s.homeDir}
 		port := store.FramePort(r.URL.Query().Get("frame"))

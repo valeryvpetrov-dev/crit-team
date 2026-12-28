@@ -112,6 +112,7 @@ class Project:
                 pos = {}
             result.append({
                 "path": pos.get("new_path") or pos.get("old_path") or "",
+                "side": "new" if pos.get("new_line") else "old" if pos.get("old_line") else "",
                 "line": pos.get("new_line") or pos.get("old_line") or 0,
                 "resolved": bool(first.get("resolved")),
                 "thread_id": thread.get("id", ""),

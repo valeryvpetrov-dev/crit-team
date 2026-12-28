@@ -1344,6 +1344,23 @@
         fullDiff: () => !diffCommit && currentFileDataScope() === 'all' &&
           (session.story?.base_sha || '') === (session.base_ref || '') &&
           (session.story?.head_sha || '') === (session.focus?.head_sha || ''),
+        sourceKeys: path => {
+          const file = getFileByPath(path);
+          return file && !pierreIsDocumentView(file) ? renderedDiffLineKeys(file.diffHunks || []) : new Set();
+        },
+        sourceScope: (base, head) => !diffCommit && currentFileDataScope() === 'all' &&
+          session?.base_ref === base && session.focus?.head_sha === head,
+        sourceCard: (comment, options) => window.crit.commentCard.buildCommentCard(comment, '', {
+          ...options, deps: {iconChevron: ICON_CHEVRON, authorColorIndex,
+            // Imported comments are untrusted plain text. Never embed remote media.
+            commentMd: {render: text => escapeHtml(text)}},
+        }),
+        panel: open => {
+          const panel = document.getElementById('commentsPanel');
+          if (open !== panel.classList.contains('comments-panel-hidden')) return;
+          setCommentsPanelCollapsed(!open, false);
+          if (open) document.getElementById('prPanel').classList.add('pr-panel-hidden');
+        },
         thread: comment => createPanelCommentCard(comment, '', true),
         show: async id => {
           if (storyHidden) await showStoryView();
@@ -1626,6 +1643,7 @@
     updateViewedCount();
     selectDraftStore();
     restoreDrafts();
+    window.crit.team?.ready?.();
     applyHideResolved();
     // Story layer (opt-in). No-op when session.story is absent.
     applyStoryPresence();
@@ -2281,6 +2299,9 @@
       return out;
     }
     const lineKeys = renderedDiffLineKeys(pierrePreparedHunks(file));
+    for (const item of window.crit.team?.sourceAnnotations(file.path, lineKeys, hideResolved) || []) {
+      out.push(A.annotationForComment(item));
+    }
     for (const draft of window.crit.team?.proposals(file.path, lineKeys) || []) {
       out.push(A.annotationForComment(draft));
     }
@@ -2544,6 +2565,7 @@
   }
 
   function buildPierreThread(filePath, commentId) {
+    if (commentId.startsWith('team-source-')) return window.crit.team?.sourceThread(commentId);
     if (commentId.startsWith('team-proposal-')) return window.crit.team?.draftCard(filePath, commentId);
     const file = getFileByPath(filePath);
     if (!file) return null;
@@ -6865,6 +6887,8 @@
       restoreCommitCardFocus(commitCard, focusedCtl);
     }
 
+    window.crit.team?.renderDiscussions(section, null, null);
+
     // Header — chevron on the left, matching `.tree-folder` and `.comment-card`
     // collapse conventions elsewhere in the UI.
     const header = document.createElement('div');
@@ -7354,6 +7378,11 @@
   }
 
   // ===== Comment Count =====
+  function finishLabel(count) {
+    if (window.crit.team?.hasDelivery?.()) return count === 0 ? 'Approve locally' : 'Finish locally';
+    return count === 0 ? 'Approve' : 'Finish Review';
+  }
+
   function updateCommentCount() {
     let unresolved = 0, resolved = 0;
     for (const f of files) {
@@ -7370,7 +7399,7 @@
     if (uiState === 'reviewing') {
       const openTotal = unresolved + hiddenUnresolved;
       const finishBtn = document.getElementById('finishBtn');
-      finishBtn.textContent = openTotal === 0 ? 'Approve' : 'Finish Review';
+      finishBtn.textContent = finishLabel(openTotal);
       window.crit.shared.lockFinishBtnIfStopped(finishBtn);
     }
   }
@@ -7390,6 +7419,10 @@
   }
 
   function toggleCommentsPanel() {
+    if (window.crit.team?.showComments?.()) {
+      renderCommentsPanel();
+      return;
+    }
     const panel = document.getElementById('commentsPanel');
     const isHidden = panel.classList.contains('comments-panel-hidden');
     setCommentsPanelCollapsed(!isHidden, true);
@@ -7873,7 +7906,7 @@
         }
         unresolvedComments += reviewComments.filter(function(c) { return !c.resolved; }).length;
         unresolvedComments += hiddenUnresolved;
-        finishBtn.textContent = unresolvedComments === 0 ? 'Approve' : 'Finish Review';
+        finishBtn.textContent = finishLabel(unresolvedComments);
         finishBtn.disabled = false;
         finishBtn.classList.add('btn-primary');
         document.getElementById('waitingEdits').textContent = '';
@@ -9934,6 +9967,7 @@
     if (w > 0) document.body.style.setProperty('--comments-panel-width', w + 'px');
     if (animate) startCommentsPanelAnimation();
     panel.classList.toggle('comments-panel-hidden', collapsed);
+    if (collapsed) window.crit.team?.panelClosed?.();
     // Not persisted yet — keeps the existing "hidden after reload" test green.
     // To mirror file-tree persistence, replace with:
     // setSetting('commentsPanel', collapsed ? 'collapsed' : 'open');

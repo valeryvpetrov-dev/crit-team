@@ -409,7 +409,7 @@ class Catalog(unittest.TestCase):
         row = dict(number=7, base=dict(repo=info, sha=git("rev-parse", "HEAD^")),
                    head=dict(sha=git("rev-parse", "HEAD")), state="open", user=dict(id=9), draft=False,
                    requested_reviewers=[dict(id=2)], title="Sunday hours", updated_at="2025-01-01T10:00:00Z")
-        root = dict(id=45, body="Which day?", path="hours.py", line=3, user=dict(login="reader"),
+        root = dict(id=45, body="Which day?", path="hours.py", line=3, side="LEFT", user=dict(login="reader"),
                     commit_id=row["head"]["sha"])
         responses = {"user": dict(id=2), "repos/demo/library": info, "repos/demo/library/pulls/7": row,
                      "repos/demo/library/pulls?state=open&per_page=100&page=1":
@@ -432,6 +432,7 @@ print(json.dumps(json.loads(pathlib.Path(__file__).with_suffix('.json').read_tex
         target = self.call("github", "reviews.open", card)
         self.assertEqual(target["base"], row["base"]["sha"])
         thread, stale = target["discussions"]
+        self.assertEqual((thread["side"], stale["side"]), ("old", ""))
         self.assertEqual([m["body"] for m in thread["messages"]], ["Which day?", "Sunday"])
         self.assertEqual((thread["line"], stale["line"]), (3, 0))
         self.call("github", "reviews.open", dict(card, id="42-7"), "wrong_target")
@@ -574,6 +575,7 @@ print(json.dumps(json.loads((Path.home() / 'api.json').read_text())[sys.argv[4]]
         self.assertEqual(target["discussions"][0]["messages"][0]["body"], "Check hours")
         self.call("gitlab", "reviews.open", dict(second, head="d"*40), "revision_changed")
         stale, current = target["discussions"]
+        self.assertEqual((stale["side"], current["side"]), ("", "new"))
         self.assertEqual((stale["path"], stale["line"]), ("", 0))
         self.assertTrue(stale["url"].endswith("#note_8"))
         self.assertEqual((current["path"], current["line"]), ("hours.md", 6))

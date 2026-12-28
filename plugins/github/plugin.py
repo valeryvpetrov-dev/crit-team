@@ -82,6 +82,7 @@ class Project:
             current = first["id"] == root and first.get("commit_id") == head and first.get("line")
             result.append({
                 "path": first["path"] if current else "",
+                "side": {"LEFT": "old", "RIGHT": "new"}.get(first.get("side"), "") if current else "",
                 "line": first["line"] if current else 0,
                 "url": f"https://github.com/{self.label}/pull/{number}#discussion_r{root}",
                 "messages": [{"author": (note.get("user") or {}).get("login", ""), "body": note["body"]}

@@ -120,6 +120,7 @@ type Target struct {
 }
 
 type Discussion struct {
+	Side       string    `json:"side,omitempty"`
 	ThreadID   string    `json:"thread_id,omitempty"`
 	Resolvable bool      `json:"resolvable,omitempty"`
 	Notice     string    `json:"notice,omitempty"`

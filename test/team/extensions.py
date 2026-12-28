@@ -145,8 +145,11 @@ elif endpoint == 'repos/demo/library':
     print('{"id":8,"full_name":"demo/library","ssh_url":"unused","clone_url":"URL_VALUE"}')
 elif endpoint == 'repos/demo/library/pulls/7':
     print('{"number":7,"title":"Review","updated_at":"2026-01-01T10:00:00Z","user":{"id":3},"state":"open","draft":false,"base":{"sha":"BASE_SHA","repo":{"id":8,"full_name":"demo/library"}},"head":{"sha":"HEAD_SHA"}}')
+elif '/comments' in endpoint:
+    print(json.dumps([dict(id=11, body='<img src="bad"> Check the old value', path='demo.py',
+                           line=1, side='LEFT', commit_id='HEAD_SHA', user=dict(login='author'))]))
 else:
-    assert '/files' in endpoint or '/comments' in endpoint
+    assert '/files' in endpoint
     print('[]')
 """.replace("URL_VALUE", origin).replace("HEAD_SHA", head).replace("BASE_SHA", base))
         fake.chmod(0o700)
@@ -162,6 +165,12 @@ else:
             self.assertIn("review-delivery", json.loads(self.call(link, "/api/team/config"))["packages"])
             self.call(link, "/api/comments", dict(body="Check output", author="Reviewer"))
             self.call(link, "/api/comments", dict(body="Internal draft", author="Reviewer", agent_only=True))
+            if os.environ.get("CRIT_TEAM_DELIVERY_UI") == "1":
+                script = Path(__file__).with_name("delivery-ui.mjs")
+                sp.run(["node", str(script), "github"], input=link, text=True, timeout=90, check=True)
+                self.assertIn("Check output", (self.home / "sent").read_text())
+                self.assertNotIn("Internal draft", (self.home / "sent").read_text())
+                return
             payload = dict(event="comment", message="Review notes")
             plan = json.loads(self.call(link, "/api/team/delivery/delivery.preview", payload))
             self.assertNotIn("Internal draft", json.dumps(plan))

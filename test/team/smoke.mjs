@@ -414,6 +414,7 @@ try {
   await page.getByRole('button', {name:'Comment on overview'}).click();
   const overviewDraft = page.getByRole('textbox', {name:'Overview comment'});
   await overviewDraft.fill('Keep this overview.');
+  await page.locator('#teamMore').click();
   await page.locator('#teamGuideButton').click();
   await page.getByText('Save or discard your draft first.', {exact:true}).first().waitFor();
   assert.equal(await overviewDraft.inputValue(), 'Keep this overview.');
@@ -462,7 +463,7 @@ try {
   await run(apply);
   await page.getByText(revised.title, {exact:true}).first().waitFor({state:'attached', timeout:7000});
   await page.locator('#finishBtn').click();
-  const unsent = page.getByRole('dialog', {name:'Unsent comment'});
+  const unsent = page.getByRole('region', {name:'Unsent comment'});
   await unsent.waitFor({timeout:5000});
   assert.equal(await unsent.locator('textarea').inputValue(), 'Keep the original screenshot note.');
   await unsent.getByRole('button', {name:'Discard draft'}).click();
@@ -588,12 +589,13 @@ try {
   await resizeDraft.waitFor({state:'detached'});
   for (const [label, expected] of Object.entries(revised.screenshots)) {
     await page.getByRole('button', {name:'Enlarge ' + label + ' screenshot'}).click();
-    const enlarged = page.locator('.crit-visual__dialog img');
+    const enlarged = page.locator('.crit-visual__zoom img');
     await enlarged.waitFor();
+    assert.equal(await page.locator('dialog[open]').count(), 0);
     assert.equal(await enlarged.getAttribute('src'), expected);
     await enlarged.evaluate(image => image.decode());
     await page.keyboard.press('Escape');
-    await page.locator('.crit-visual__dialog').waitFor({state:'detached'});
+    await page.locator('.crit-visual__zoom').waitFor({state:'detached'});
   }
   await page.getByRole('button',{name:'Mark chapter viewed', exact:true}).click();
   await page.locator('[data-story-target="overview"]').first().click();
@@ -736,8 +738,9 @@ try {
   assert.equal(deltaInfo.review_comments[0]?.reaction, '👍');
   await page.goto(delta.url);
   await page.getByRole('button', {name: 'Finish Review', exact: true}).waitFor();
-  await page.locator('#teamChatButton').waitFor();
+  await page.locator('#teamMore').waitFor();
   const chatDialog = page.getByRole('dialog', {name:'Finish review?'});
+  await page.locator('#teamMore').click();
   await page.locator('#teamChatButton').click();
   await chatDialog.waitFor();
   assert.equal(await chatDialog.locator(':focus').innerText(), 'Cancel');
@@ -759,6 +762,7 @@ try {
   let sentFinish = false;
   page.on('request', request => { if (request.url().includes('/api/finish?feedback=chat')) sentFinish = true; });
   const discussed = page.waitForResponse(response => response.url().endsWith('/api/finish?feedback=chat'));
+  await page.locator('#teamMore').click();
   await page.locator('#teamChatButton').click();
   await chatDialog.getByRole('button', {name:'Finish review'}).click();
   await page.waitForTimeout(150);
@@ -847,10 +851,13 @@ try {
   const generated = await page.evaluate(async () => (await fetch('/api/story')).json());
   assert.equal(generated.chapters[0].title, 'plan.md');
   await page.getByRole('button', {name:'Start review', exact:true}).click();
-  await page.locator('.crit-team-thread summary').first().click();
-  await page.locator('.crit-team-discussions .crit-story-divider .comments-panel-count-badge').first().waitFor();
-  await page.locator('.crit-team-thread .comment-body').first().waitFor();
-  await page.getByText('Does this cover Sundays?', {exact:true}).first().waitFor();
+  const chapterThreads = page.locator('#storyPane .crit-team-discussions');
+  await chapterThreads.locator('.crit-story-divider .comments-panel-count-badge').first().waitFor();
+  const collapse = chapterThreads.locator('.comment-collapse-btn').first();
+  await collapse.click();
+  await chapterThreads.locator('.comment-body').first().waitFor({state:'hidden'});
+  await collapse.click();
+  await chapterThreads.getByText('Does this cover Sundays?', {exact:true}).first().waitFor();
   const storyPost = () => page.waitForResponse(r => r.url().endsWith('/api/comments') && r.request().method() === 'POST');
   await page.getByRole('button', {name:'Ask the agent about this message'}).first().click();
   const privateNote = storyPost();
@@ -905,12 +912,14 @@ try {
   const edited = thread.locator('.comment-reply .comment-textarea');
   await edited.fill('Preserve the edited reply.');
   await page.locator('[data-story-target="overview"]').first().click();
+  await page.locator('#teamMore').click();
   await page.locator('#teamGuideButton').click();
   await edited.waitFor({timeout:5000});
   assert.equal(await edited.inputValue(), 'Preserve the edited reply.');
   await page.route('**/api/review-comment/*/replies/*', route => route.fulfill({status:503}), {times:1});
   await edited.press('Control+Enter');
   await page.getByText('Failed to edit reply', {exact:true}).first().waitFor({timeout:5000});
+  await page.locator('#teamMore').click();
   await page.locator('#teamGuideButton').click();
   assert.equal(await edited.inputValue(), 'Preserve the edited reply.');
   await edited.press('Control+Enter');

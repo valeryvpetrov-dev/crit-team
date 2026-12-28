@@ -134,3 +134,5 @@ test-team: team
 	go test ./internal/team/... ./internal/teamaccess
 	node test/team/smoke.mjs
 	node test/team/sequence.mjs
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" CRIT_TEAM_DELIVERY_UI=1 python3 -I -B test/team/delivery_host.py
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" CRIT_TEAM_DELIVERY_UI=1 python3 -I -B test/team/extensions.py Profiles.test_delivery_source_is_pinned_and_requires_confirmation

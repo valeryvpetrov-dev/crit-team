@@ -4,6 +4,8 @@ window.crit = window.crit || {};
 window.crit.team = (() => {
   let reaction = () => {};
   let discussions = [];
+  let delivery, source;
+  const bySourcePath = new Map();
 
   const ui = window.crit.teamUI;
   const {element} = ui;
@@ -28,15 +30,22 @@ window.crit.team = (() => {
 
   function recoverDraft(body, remove) {
     // The target went away. Keep the text available without posting it elsewhere.
-    const modal = ui.dialog('Unsent comment', 'confirm-dialog');
+    document.getElementById('teamRecovery')?.remove();
+    const recovery = element('section', null, 'comment-form crit-team-recovery');
+    recovery.id = 'teamRecovery';
+    recovery.setAttribute('aria-label', 'Unsent comment');
     const text = element('textarea');
     text.value = body;
     text.readOnly = true;
-    const discard = ui.button('Discard draft');
-    discard.onclick = () => { remove(); modal.close(); };
-    modal.append(element('p', 'Copy your text before discarding this draft.'), text, discard);
-    document.body.append(modal);
-    modal.showModal();
+    const actions = element('div', null, 'comment-form-actions');
+    const keep = ui.button('Keep draft');
+    keep.onclick = () => recovery.remove();
+    const discard = ui.button('Discard draft', 'btn btn-sm btn-danger');
+    discard.onclick = () => { remove(); recovery.remove(); };
+    actions.append(keep, discard);
+    recovery.append(element('div', 'Original context changed. Copy your text before discarding it.', 'comment-form-header'), text, actions);
+    document.querySelector('.main-layout').before(recovery);
+    recovery.scrollIntoView({block:'start'});
     text.select();
   }
 
@@ -46,7 +55,8 @@ window.crit.team = (() => {
     window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft first.'}));
   }
 
-  async function drain() {
+  async function drain(publishing = false) {
+    if (!publishing && delivery && !delivery.canLeave()) return false;
     while (pending.size) {
       if (!(await Promise.all(pending.values())).every(Boolean)) return false;
     }
@@ -72,6 +82,10 @@ window.crit.team = (() => {
       const field = document.querySelector(selector);
       if (field) focusDraft(field);
       else recoverDraft(draft.text, () => api.replies.delete(id));
+      return false;
+    }
+    if (publishing && !window.CritReviewEditor && api?.editing?.()) {
+      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or close the open comment first.'}));
       return false;
     }
     return api?.editorReady?.(focusDraft, recoverDraft) ?? true;
@@ -114,7 +128,7 @@ window.crit.team = (() => {
 
   async function callExtension(operation, data) {
     const activity = operation === 'activity';
-    if (!activity && (!api.canAct() || !await drain())) throw new Error('Review pending');
+    if (!activity && (!api.canAct() || !await drain(true) || !api.canAct())) throw new Error('Review pending');
     const endpoint = activity ? 'activity' : 'delivery/' + operation;
     const response = await fetch('/api/team/' + endpoint, {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data), keepalive:activity,
@@ -133,14 +147,81 @@ window.crit.team = (() => {
         await import('/api/team/extensions/' + encodeURIComponent(name));
         if (name === 'review-delivery') {
           const container = document.createElement('span');
-          document.getElementById('finishBtn').before(container);
-          window.CritReviewDelivery.mount({container, call:callExtension, beforeOpen:async () =>
-            api.canAct() && await drain() && api.canAct()});
+          container.id = 'teamPublish';
+          document.getElementById('finishBtn').after(container);
+          delivery = window.CritReviewDelivery.mount({container, call:callExtension, panel:api.panel,
+            provider:config.provider, own:config.own, beforeOpen:async () =>
+              api.canAct() && await drain(true) && api.canAct()});
         }
       } catch {
         console.warn('Could not load a review extension. Check plugin status.');
       }
     }
+  }
+
+  // Keep the original controls and shortcut handlers. Only their placement
+  // changes when the provider supplies a separate publication action.
+  function setupActions(guide) {
+    const finish = document.getElementById('finishBtn');
+    const chat = document.getElementById('teamChatButton');
+    const extra = [];
+    if (!guide.hidden) extra.push(guide);
+    if (workflow) extra.push(chat);
+    if (delivery) extra.push(finish);
+    if (!extra.length) return;
+
+    const actions = element('div', null, 'crit-team-actions');
+    const primary = delivery ? document.getElementById('teamPublish') : finish;
+    primary.before(actions);
+    const more = ui.button('⋯', 'theme-toggle');
+    more.id = 'teamMore';
+    more.title = 'More actions';
+    more.setAttribute('aria-label', more.title);
+    const list = element('div', null, 'stack-popover');
+    list.id = 'teamActionsMenu';
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', 'Local actions');
+    more.setAttribute('aria-controls', list.id);
+    actions.append(primary, more, list);
+    for (const control of extra) {
+      control.className = 'stack-popover-item';
+      list.append(control);
+    }
+    function toggle(open, focus = false) {
+      list.hidden = !open;
+      more.setAttribute('aria-expanded', String(open));
+      if (focus) more.focus();
+    }
+    toggle(false);
+    more.onclick = () => toggle(list.hidden);
+    list.addEventListener('click', event => {
+      if (event.target.closest('button')) toggle(false, true);
+    }, true);
+    actions.addEventListener('keydown', event => {
+      if (event.target !== more && !list.contains(event.target)) return;
+      if (event.key === 'Escape' && !list.hidden) {
+        event.stopPropagation();
+        event.preventDefault();
+        toggle(false, true);
+        return;
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      event.stopPropagation();
+      event.preventDefault();
+      toggle(true);
+      const enabled = extra.filter(item => !item.disabled && !item.hidden);
+      if (!enabled.length) return;
+      const i = enabled.indexOf(event.target);
+      const first = event.key === 'Home' || (i < 0 && event.key === 'ArrowDown');
+      const last = event.key === 'End' || (i < 0 && event.key === 'ArrowUp');
+      const next = i + (event.key === 'ArrowUp' ? -1 : 1);
+      enabled[first ? 0 : last ? enabled.length - 1 : (next + enabled.length) % enabled.length].focus();
+    });
+    function dismiss(event) {
+      if (!list.hidden && !more.contains(event.target) && !list.contains(event.target)) toggle(false);
+    }
+    document.addEventListener('pointerdown', dismiss, true);
+    document.addEventListener('focusin', dismiss);
   }
 
   function finished() {
@@ -158,6 +239,7 @@ window.crit.team = (() => {
       const config = await response.json();
       workflow = Boolean(config.workflow);
       if (config.minimal) { api = null; return; }
+      source = config;
       await loadExtensions(config);
       try {
         const threads = await fetch('/api/team/discussions');
@@ -165,6 +247,12 @@ window.crit.team = (() => {
       } catch {
         // Loss of the linked discussion does not block the review.
       }
+      discussions.forEach((thread, index) => {
+        if (!thread.messages?.length || thread.notice) return;
+        thread.id = 'team-source-' + index;
+        if (!bySourcePath.has(thread.path)) bySourcePath.set(thread.path, []);
+        bySourcePath.get(thread.path).push(thread);
+      });
       for (const warning of discussions.filter(thread => thread.notice)) {
         const alert = element('p', warning.notice, 'crit-team-notice');
         alert.setAttribute('role', 'status');
@@ -186,6 +274,9 @@ window.crit.team = (() => {
         connectViewer(config.inbox);
       } else if (config.inbox) {
         inbox.href = config.inbox;
+        inbox.addEventListener('click', event => {
+          if (delivery && !delivery.canLeave()) event.preventDefault();
+        });
         if (new URLSearchParams(location.search).get('from-inbox') === '1' ||
             (document.referrer && new URL(document.referrer).origin === new URL(config.inbox).origin)) {
           inboxReturn = config.inbox;
@@ -194,6 +285,7 @@ window.crit.team = (() => {
       }
       const guide = document.getElementById('teamGuideButton');
       guide.hidden = config.can_guide === false;
+      setupActions(guide);
       guide.addEventListener('click', async () => {
         guide.disabled = true;
         try {
@@ -252,10 +344,16 @@ window.crit.team = (() => {
     indexDrafts();
     const d = byId.get(id);
     if (!d || d.path !== path || skipped.has(d.key) || !outstanding(d)) return null;
-    const card = element('div', null, 'comment-card pierre-annotation crit-team-proposal ' +
-      (d.side === 'old' ? 'diff-comment-left' : 'diff-comment-right'));
-    card.dataset.proposal = id;
-    const header = element('div', null, 'comment-header');
+    const {wrapper, card, actions} = api.sourceCard({
+      id, body:d.body, start_line:d.line, end_line:d.line,
+    }, {
+      wrapperClass:'pierre-annotation crit-team-proposal ' +
+        (d.side === 'old' ? 'diff-comment-left' : 'diff-comment-right'),
+      showLineRef:true,
+    });
+    wrapper.dataset.proposal = id;
+    actions.className = 'crit-team-draft-actions';
+    card.querySelector('.comment-header-left').append(element('strong', 'Agent draft'));
     const skip = ui.button('Skip');
     const accept = ui.button('Add to review', 'btn btn-sm btn-primary');
     const hash = d.file_hash || api.hash(path);
@@ -277,9 +375,8 @@ window.crit.team = (() => {
         card.inert = false;
       }
     });
-    header.append(element('strong', 'Agent draft · ' + d.line), skip, accept);
-    card.append(header, element('div', d.body, 'comment-body'));
-    return card;
+    actions.append(skip, accept);
+    return wrapper;
   }
 
   function draftIndex(parent) {
@@ -334,13 +431,28 @@ window.crit.team = (() => {
         if (pair) {
           const frame = ui.button('', 'crit-visual__frame');
           frame.setAttribute('aria-label', 'Enlarge ' + label.toLowerCase() + ' screenshot');
+          frame.setAttribute('aria-expanded', 'false');
           frame.addEventListener('click', () => {
-            const dialog = ui.dialog(image.alt, 'crit-visual__dialog');
+            const expanded = frame.getAttribute('aria-expanded') === 'true';
+            row.parentElement.querySelector('.crit-visual__zoom button')?.click();
+            if (expanded) return;
+            const zoom = element('div', null, 'crit-visual__zoom');
             const close = ui.button('Close image');
-            close.addEventListener('click', () => dialog.close());
-            dialog.append(close, image.cloneNode());
-            document.body.appendChild(dialog);
-            dialog.showModal();
+            close.onclick = () => {
+              zoom.remove();
+              frame.setAttribute('aria-expanded', 'false');
+              frame.focus();
+            };
+            zoom.onkeydown = event => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              close.click();
+            };
+            zoom.append(close, image.cloneNode());
+            row.after(zoom);
+            frame.setAttribute('aria-expanded', 'true');
+            close.focus();
+            zoom.scrollIntoView({block:'nearest'});
           });
           const image = element('img', null, 'crit-visual__image');
           image.alt = label + ': ' + value;
@@ -497,43 +609,87 @@ window.crit.team = (() => {
     return {pid, form, discard: close};
   }
 
+  function anchored(thread, keys) {
+    return thread.line > 0 && ['old', 'new'].includes(thread.side) &&
+      keys.has(thread.line + ':' + (thread.side === 'old' ? 'old' : ''));
+  }
+
+  function currentSource() {
+    return source?.source_head && source.source_base && api.sourceScope(source.source_base, source.source_head);
+  }
+
+  function sourceAnnotations(path, keys, hideResolved) {
+    if (!bySourcePath.has(path) || !currentSource()) return [];
+    return bySourcePath.get(path).filter(t => (!hideResolved || !t.resolved) && anchored(t, keys))
+      .map(t => ({id:t.id, end_line:t.line, side:t.side}));
+  }
+
+  function sourceThread(id, pid, inline = true) {
+    const index = Number(id.slice('team-source-'.length));
+    const thread = discussions[index];
+    if (!thread || thread.id !== id) return null;
+    const first = thread.messages[0];
+    const location = thread.path ? thread.path + (thread.line ? ':' + thread.line : '') : 'General';
+    const comment = {id, author:first.author, body:first.body, resolved:thread.resolved,
+      start_line:thread.line, end_line:thread.line};
+    const {wrapper, card, actions} = api.sourceCard(comment, {
+      wrapperClass:'crit-team-thread' + (inline ? ' pierre-annotation diff-comment-' +
+        (thread.side === 'old' ? 'left' : 'right') : ''),
+      collapseDefault:thread.resolved || pid === 'overview',
+      showLineRef:inline,
+    });
+    const meta = card.querySelector('.comment-header-left');
+    const provider = {gitlab:'GitLab', github:'GitHub'}[source.provider];
+    if (!inline) meta.append(element('span', location, 'comment-line-ref'));
+    const badge = element('a', provider || 'Source', 'forge-badge ' + (provider ? source.provider + '-badge' : ''));
+    try {
+      const url = new URL(thread.url);
+      if (url.protocol === 'https:' && !url.username && !url.password) {
+        badge.href = url.href;
+        badge.target = '_blank';
+        badge.rel = 'noopener noreferrer';
+        badge.title = 'Open original discussion';
+      }
+    } catch { /* A provider can omit the link. */ }
+    meta.append(badge);
+    if (thread.resolved) meta.append(element('span', 'Resolved', 'comment-line-ref'));
+    function ask(target, n) {
+      const address = 'Discussion ' + (index + 1) + ' · ' + location + ' · message ' + (n + 1);
+      plugin?.discussion?.(target, body => save('source:' + address, () =>
+        api.review(address + '\n\n' + body, pid, true)));
+    }
+    ask(actions, 0);
+    if (thread.messages.length > 1) {
+      const replies = element('div', null, 'comment-replies');
+      thread.messages.slice(1).forEach((note, i) => {
+        const reply = element('div', null, 'comment-reply');
+        const header = element('div', null, 'reply-header');
+        const controls = element('div', null, 'reply-actions');
+        ask(controls, i + 1);
+        header.append(element('span', '@' + (note.author || 'unknown'), 'comment-author-badge'), controls);
+        reply.append(header, element('div', note.body, 'reply-body'));
+        replies.append(reply);
+      });
+      card.append(replies);
+    }
+    delivery?.attachThread(thread, card, actions);
+    return wrapper;
+  }
+
   function renderDiscussions(parent, paths, pid) {
-    const threads = discussions.filter(thread => !thread.notice && (!paths || paths.has(thread.path)));
+    const keys = new Map();
+    const threads = discussions.filter(thread => {
+      if (!thread.id || (paths && !paths.has(thread.path))) return false;
+      // The overview is also the index for old, missing and collapsed hunks.
+      if (pid === 'overview' || !thread.path || !currentSource()) return true;
+      if (!keys.has(thread.path)) keys.set(thread.path, api.sourceKeys(thread.path));
+      return !anchored(thread, keys.get(thread.path));
+    });
     if (!threads.length) return;
     const container = element('section', null, 'crit-team-discussions');
     container.appendChild(ui.divider('Source discussions', threads.length));
-    for (const discussion of threads) {
-      const thread = element('details', null, 'crit-team-thread');
-      const location = discussion.path ?
-        discussion.path + (discussion.line ? ':' + discussion.line : '') : 'General discussion';
-      const status = discussion.resolved ? 'Resolved' : 'Discussion';
-      thread.appendChild(element('summary', location + ' · ' + status));
-      for (const message of discussion.messages || []) {
-        const line = element('div', null, 'comment-body crit-team-thread__message');
-        if (message.author) line.appendChild(element('strong', message.author));
-        line.appendChild(element('p', message.body));
-        // Reference the source conversation, never a line in a newer diff.
-        const address = 'Discussion ' + (discussions.indexOf(discussion) + 1) + ' · ' + location +
-          ' · message ' + (discussion.messages.indexOf(message) + 1);
-        plugin?.discussion?.(line, body => save('source:' + address, () =>
-          api.review(address + '\n\n' + body, pid, true)));
-        thread.appendChild(line);
-      }
-      try {
-        const url = new URL(discussion.url);
-        if (url.protocol === 'https:' && !url.username && !url.password) {
-          const link = element('a', 'Open original discussion');
-          link.href = url.href;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          thread.appendChild(link);
-        }
-      } catch {
-        // The provider may leave a working discussion URL out.
-      }
-      container.appendChild(thread);
-    }
-    parent.appendChild(container);
+    for (const thread of threads) container.append(sourceThread(thread.id, pid, false));
+    parent.append(container);
   }
 
   function guideProgress(parent, pages, progress, show) {
@@ -556,6 +712,8 @@ window.crit.team = (() => {
     parent.appendChild(bar);
   }
 
-  return {init, drain, finished, workflow:() => workflow, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
+  return {init, drain, finished, ready:() => delivery?.ready(), hasDelivery:() => Boolean(delivery),
+    panelClosed:() => delivery?.panelClosed(), showComments:() => delivery?.showComments(),
+    sourceThread, sourceAnnotations, workflow:() => workflow, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
     hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
 })();
