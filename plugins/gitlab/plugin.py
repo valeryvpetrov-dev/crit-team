@@ -114,6 +114,8 @@ class Project:
                 "path": pos.get("new_path") or pos.get("old_path") or "",
                 "line": pos.get("new_line") or pos.get("old_line") or 0,
                 "resolved": bool(first.get("resolved")),
+                "thread_id": thread.get("id", ""),
+                "resolvable": first.get("resolvable") is True,
                 "url": f"{row['web_url']}#note_{first['id']}",
                 "messages": [{"author": note["author"]["username"], "body": note["body"]} for note in notes],
             })

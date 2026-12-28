@@ -120,12 +120,14 @@ type Target struct {
 }
 
 type Discussion struct {
-	Notice   string    `json:"notice,omitempty"`
-	Path     string    `json:"path,omitempty"`
-	Line     int       `json:"line,omitempty"`
-	Resolved bool      `json:"resolved,omitempty"`
-	URL      string    `json:"url,omitempty"`
-	Messages []Message `json:"messages"`
+	ThreadID   string    `json:"thread_id,omitempty"`
+	Resolvable bool      `json:"resolvable,omitempty"`
+	Notice     string    `json:"notice,omitempty"`
+	Path       string    `json:"path,omitempty"`
+	Line       int       `json:"line,omitempty"`
+	Resolved   bool      `json:"resolved,omitempty"`
+	URL        string    `json:"url,omitempty"`
+	Messages   []Message `json:"messages"`
 }
 
 type Message struct {

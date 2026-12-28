@@ -1,0 +1,73 @@
+'use strict';
+
+window.CritReviewEditor = (() => {
+  const working = new Set();
+
+  // A shortcut and a button can hit the same action, even across a redraw.
+  // Never queue a second write or retry an ambiguous network failure.
+  async function run(key, button, perform, form) {
+    if (working.has(key) || button?.disabled || form?.inert) return;
+    working.add(key);
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.after(status);
+    }
+    if (form) form.inert = true;
+    const timer = setTimeout(() => { status.textContent = 'Saving…'; }, 400);
+    try {
+      return await perform();
+    } finally {
+      clearTimeout(timer);
+      working.delete(key);
+      status.remove();
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
+      if (form) form.inert = false;
+    }
+  }
+
+  // Crit owns autosave, debounce, expiry and restoration. Keep its default
+  // namespace separate so disabling the plugin cannot import another round.
+  function drafts(session, store) {
+    const identity = session.session_key || [session.cwd, session.mode, session.branch,
+      session.base_ref, session.mode === 'git' ? null : session.files?.map(file => file.path)];
+    return store.scoped('crit-editor-' + JSON.stringify([identity, session.review_round]) + ':');
+  }
+
+  function ready({forms, field, replies, focus, recover, cancel, cancelReview, notify}) {
+    if (working.size) {
+      notify('Wait for the current save to finish.');
+      return false;
+    }
+    for (const form of forms) {
+      const area = field(form.formKey);
+      const body = area?.value ?? form.draftBody ?? '';
+      if (!body.trim()) continue;
+      if (area?.getClientRects().length) focus(area);
+      else recover(body, () => cancel(form));
+      return false;
+    }
+    const general = document.querySelector('#reviewConversation .comment-form textarea');
+    if (general?.value.trim()) {
+      if (general.getClientRects().length) focus(general);
+      else recover(general.value, cancelReview);
+      return false;
+    }
+    for (const [id, draft] of replies) {
+      if (draft.page || !draft.text.trim()) continue;
+      const selector = '.comment-card[data-comment-id="' + CSS.escape(id) + '"] .reply-textarea';
+      const area = document.querySelector(selector);
+      if (area?.getClientRects().length) focus(area);
+      else recover(draft.text, () => replies.delete(id));
+      return false;
+    }
+    return true;
+  }
+
+  return {run, drafts, ready};
+})();

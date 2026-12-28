@@ -1,0 +1,184 @@
+'use strict';
+
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const source = name => fs.readFileSync(path.resolve(__dirname, '..', name), 'utf8');
+const app = source('app.js');
+function hostFunction(name) {
+  const match = app.match(new RegExp('^  (?:async )?function ' + name + '\\([^]*?^  }', 'm'));
+  assert.ok(match, name);
+  return match[0];
+}
+
+function setup() {
+  const storage = new Map();
+  const calls = [];
+  class Element extends EventTarget {
+    attrs = new Map();
+    value = '';
+    children = [];
+    dataset = {};
+    setAttribute(k, v) { this.attrs.set(k,v); }
+    removeAttribute(k) { this.attrs.delete(k); }
+    appendChild(el) { this.children.push(el); }
+    after(el) { this.status = el; }
+    remove() { this.removed = true; }
+    getClientRects() { return [{}]; }
+  }
+  const noop = () => {};
+  const ctx = vm.createContext({
+    window:{crit:{}}, document:{createElement:() => new Element(), querySelector:() => null},
+    localStorage:{
+      setItem:(k,v) => storage.set(k,v), getItem:k => storage.get(k), removeItem:k => storage.delete(k),
+      get length() { return storage.size; }, key:i => [...storage.keys()][i],
+    },
+    setTimeout, clearTimeout, console:{error:noop}, CSS:{escape:String},
+    session:{session_key:'blue',review_round:1}, activeForms:[], files:[{path:'demo.md',comments:[]}],
+    getFileByPath:p => ctx.files.find(f => f.path === p), renderFileByPath:noop,
+    showMiniToast:msg => calls.push(msg), attachImageUploads:noop, attachFilePicker:noop,
+    attachTemplateUI:noop, agentEnabled:false, enc:encodeURIComponent, reviewComments:[],
+    fetch:async url => { calls.push(url); return {ok:false,status:503}; },
+  });
+  for (const script of ['crit-draft.js','../plugins/review-editor/plugin.js','crit-team.js']) {
+    ctx.window.crit.teamUI = {};
+    vm.runInContext(source(script), ctx);
+  }
+  vm.runInContext(['formKey','addForm','saveDraft','clearDraft','restoreDrafts','selectDraftStore',
+    'editorAction','bindSubmitCancelKeys','createCommentFormUI','deleteComment','resolveAllAndFinish']
+    .map(hostFunction).join('\n') + '\nlet draftMod; selectDraftStore();', ctx);
+  return {ctx, editor:ctx.window.CritReviewEditor, storage, calls, Element};
+}
+
+test('file edits survive reloads in one review only and disappear on discard', () => {
+  const {ctx,storage,calls} = setup();
+  const form = {filePath:'demo.md',editingId:'c',startLine:2,endLine:2};
+  ctx.files[0].comments.push({id:'c',body:'original'});
+  ctx.addForm(form);
+  ctx.saveDraft('changed',form);
+  ctx.activeForms = [];
+  for (const [key, round] of [['blue',2],['green',1],['blue',1]]) {
+    ctx.session = {session_key:key,review_round:round};
+    ctx.selectDraftStore();
+    ctx.restoreDrafts();
+    assert.equal(ctx.activeForms.length, key === 'blue' && round === 1 ? 1 : 0);
+  }
+  const restored = ctx.activeForms[0];
+  const wrapper = ctx.createCommentFormUI({formObj:restored,initialBody:'original'});
+  assert.equal(wrapper.children[0].children[1].value, 'changed');
+  assert.equal(storage.size,1);
+  ctx.clearDraft(restored);
+  assert.equal(storage.size,0);
+  assert.deepEqual(calls,['Draft restored']);
+});
+
+test('one explicit submit across click and shortcut, busy feedback and retry after failure', async () => {
+  const {ctx,calls} = setup();
+  let release;
+  const wrapper = ctx.createCommentFormUI({formObj:{formKey:'review:new'},onSubmit:body => {
+    calls.push(body);
+    return new Promise(resolve => { release = resolve; });
+  }});
+  const form = wrapper.children[0];
+  const [,area,actions] = form.children;
+  const button = actions.children[1];
+  area.value = 'local';
+  area.dispatchEvent(new Event('input'));
+  assert.deepEqual(calls,[]);
+  button.dispatchEvent(new Event('click'));
+  area.dispatchEvent(Object.assign(new Event('keydown'), {key:'Enter',metaKey:true}));
+  assert.deepEqual(calls,['local']);
+  assert.equal(button.attrs.get('aria-busy'),'true');
+  assert.equal(form.inert,true);
+  await new Promise(resolve => setTimeout(resolve,450));
+  assert.equal(button.status.textContent,'Saving…');
+  release(null);
+  await new Promise(setImmediate);
+  assert.equal(button.status.removed,true);
+  assert.equal(button.disabled,false);
+  assert.equal(form.inert,false);
+  assert.equal(area.value,'local');
+  button.dispatchEvent(new Event('click'));
+  assert.deepEqual(calls,['local','local']);
+  release({});
+});
+
+test('replies can be recovered or discarded without posting and do not bypass delivery', async () => {
+  const {ctx,editor,calls} = setup();
+  const replies = new Map([['thread',{text:'draft'}]]);
+  let discard;
+  const state = {forms:[],replies,recover:(body,remove) => {assert.equal(body,'draft');discard=remove;}};
+  assert.equal(editor.ready(state),false);
+  assert.deepEqual(calls,[]);
+  discard();
+  assert.equal(editor.ready(state),true);
+  assert.equal(replies.size,0);
+});
+
+test('delivery preview and send are both gated while a save is pending or a draft exists', async () => {
+  const {ctx,editor,calls,Element} = setup();
+  const state = {forms:[],replies:new Map(),notify:()=>{},focus:()=>{}};
+  // Exercise the real team bridge without loading extension modules or opening a tab.
+  ctx.fetch = async url => {
+    calls.push(url);
+    return {ok:true,json:async () => ({})};
+  };
+  ctx.document.getElementById = () => new Element();
+  ctx.window.parent = ctx.window;
+  await ctx.window.crit.team.init({canAct:()=>true,editorReady:()=>editor.ready(state)});
+  calls.length = 0;
+  let release;
+  const job = editor.run('reply:x',new Element(),()=>new Promise(resolve => {release=resolve;}));
+  await assert.rejects(ctx.window.critExtension('delivery.preview',{}),/Review pending/);
+  release();
+  await job;
+  const field = new Element();
+  field.value = 'draft';
+  ctx.document.querySelector = () => field;
+  await assert.rejects(ctx.window.critExtension('delivery.send',{}),/Review pending/);
+  assert.deepEqual(calls,[]);
+  field.value = '';
+  await ctx.window.critExtension('delivery.preview',{});
+  assert.deepEqual(calls,['/api/team/delivery/delivery.preview']);
+});
+
+test('failed deletion keeps the thread, failed resolve does not finish the review', async () => {
+  const {ctx,calls} = setup();
+  ctx.files[0].comments.push({id:'note'});
+  ctx.doFinishReview = () => assert.fail('unexpected finish');
+  await ctx.deleteComment('note','demo.md');
+  assert.equal(ctx.files[0].comments.length,1);
+  assert.ok(calls.includes('Failed to delete comment'));
+  await ctx.resolveAllAndFinish();
+  assert.ok(calls.includes('Could not resolve all comments. Review left open.'));
+});
+
+test('when disabled the editor still uses the original Crit store', () => {
+  const {ctx,storage} = setup();
+  delete ctx.window.CritReviewEditor;
+  vm.runInContext('draftMod = window.crit.draft;',ctx);
+  ctx.selectDraftStore();
+  const form = {filePath:'demo.md',startLine:1,endLine:1};
+  ctx.addForm(form);
+  ctx.saveDraft('plain',form);
+  assert.ok(storage.has('crit-draft-' + form.formKey));
+  ctx.clearDraft(form);
+  assert.equal(storage.size,0);
+});
+
+test('rejecting a write restores the controls without automatic retries', async () => {
+  const {editor,Element,calls} = setup();
+  const button = new Element();
+  await assert.rejects(editor.run('delete:x',button,async () => {
+    calls.push('failed');
+    throw new Error('offline');
+  }),/offline/);
+  assert.equal(button.disabled,false);
+  assert.equal(button.attrs.has('aria-busy'),false);
+  assert.deepEqual(calls,['failed']);
+  await editor.run('delete:x',button,() => calls.push('again'));
+  assert.deepEqual(calls,['failed','again']);
+});

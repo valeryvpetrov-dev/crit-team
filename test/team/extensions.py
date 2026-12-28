@@ -54,7 +54,7 @@ class Profiles(unittest.TestCase):
             return res.read()
 
     def test_profiles_and_rounds(self):
-        self.assertEqual(len(self.cli("plugins", "check").splitlines()), 22)
+        self.assertEqual(len(self.cli("plugins", "check").splitlines()), 24)
         registry = json.loads((ROOT / "plugins/extensions.json").read_text())
         provider = self.home / "example-provider"
         provider.write_text("""#!/usr/bin/env python3
@@ -65,7 +65,7 @@ print(json.dumps(dict(id=req['id'],version=1,data={key:[]})))
 """)
         provider.chmod(0o700)
         for name in registry:
-            args = [str(provider)] if name in ("visual-diff", "ai-review") else []
+            args = [str(provider)] if name in ("visual-diff", "ai-review", "auto-review") else []
             self.cli("plugins", "enable", name, *args)
         self.cli("plugins", "profile", "minimal")
         self.cli("inbox", "--port", "0", fail=True)
@@ -80,7 +80,7 @@ print(json.dumps(dict(id=req['id'],version=1,data={key:[]})))
         url = self.cli("open", "main", "HEAD")
         self.assertIn("view=story", url)
         cfg = json.loads(self.call(url, "/api/team/config"))
-        self.assertEqual(set(cfg["packages"]), {"review-shortcuts", "review-analytics"})
+        self.assertEqual(set(cfg["packages"]), {"review-shortcuts", "review-analytics", "review-editor"})
         for name in cfg["packages"]:
             self.assertTrue(self.call(url, "/api/team/extensions/" + name))
         self.assertTrue(self.call(url, "/api/team/activity", {"seconds": 9}))

@@ -28,6 +28,8 @@ var Help embed.FS
 //go:embed guided-review/plugin.json guided-review/plugin.py
 //go:embed incremental-review/plugin.json incremental-review/plugin.py
 //go:embed review-history/plugin.json review-history/plugin.py
+//go:embed auto-review/plugin.json auto-review/plugin.py
+//go:embed review-editor/plugin.json review-editor/plugin.js
 //go:embed ai-review/plugin.json ai-review/plugin.py
 //go:embed visual-diff/plugin.json visual-diff/plugin.py
 //go:embed documents/plugin.json documents/plugin.py

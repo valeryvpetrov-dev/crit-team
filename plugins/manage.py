@@ -55,7 +55,7 @@ def catalog(root=ROOT):
         if (set(spec) != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES and spec["kind"] != "extension")
                 or (spec["kind"] == "extension" and (name not in EXTENSIONS
                     or (operations(name, spec) and not script.is_file())
-                    or spec["arguments"] != (["executable"] if name in ("visual-diff", "ai-review") else [])))
+                    or spec["arguments"] != (["executable"] if name in ("visual-diff", "ai-review", "auto-review") else [])))
                 or (name in EXTENSIONS and spec["kind"] != "extension")
                 or (spec["kind"] in UI_FILES and (name != spec["kind"] or spec["arguments"]))
                 or (spec["kind"] in OPERATIONS and (name in UI_FILES or not script.is_file()))

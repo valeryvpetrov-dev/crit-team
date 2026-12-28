@@ -15,25 +15,94 @@ window.CritReviewDelivery = (() => {
     drafts_present: 'Publish or discard existing drafts in GitLab before requesting changes.',
     quick_action: 'Remove GitLab slash commands before sending.',
     local_attachment: 'Remove local attachment links from public comments and the message before sending.',
+    discussion_changed: 'This discussion changed. Reopen the MR from Inbox to review the latest replies.',
+    partial_delivery: 'GitLab published part of the review. Check the MR before preparing the remaining changes.',
+    stale_edit: 'A saved comment changed. Close this dialog and preview again.',
+    empty_edit: 'A comment is empty. Add text or remove it from the review.',
+    duplicate_edit: 'This edit duplicates another comment. Check your changes.',
     invalid_path: 'A file path cannot be included safely. Check the local comments.',
     new_preview: 'The preview expired or changed. Check the account, revision and comments again.',
     already_sent: 'You already sent this decision. Use Comment for follow-up notes.',
     busy: 'Another delivery is in progress. Wait for it to finish.',
-    note_sent_only: 'GitLab published the note. Approval was skipped. Check the revision and account.',
-    approval_uncertain: 'GitLab published the note. Check the approval in GitLab before taking further action.',
+    note_sent_only: 'GitLab published your comments. Approval was skipped. Check the revision and account.',
+    approval_uncertain: 'GitLab published your comments. Check the approval in GitLab before taking further action.',
     delivery_uncertain: 'Delivery is unconfirmed. Check the original request. Automatic resending is blocked.',
   };
+
+  function threadLabel(thread) {
+    const location = thread.path ? thread.path + (thread.line ? ':' + thread.line : '') : 'Discussion';
+    return location + ' · ' + thread.url.split('#').pop() + (thread.resolved ? ' · Resolved' : '');
+  }
+
+  function editor(label, value = '') {
+    const field = element('textarea', null, 'comment-textarea');
+    field.setAttribute('aria-label', label);
+    field.placeholder = label;
+    field.rows = 3;
+    field.value = value;
+    return field;
+  }
+
+  function discussionFields(container, threads) {
+    for (const thread of threads || []) {
+      if (!thread.thread_id || !thread.messages?.length) continue;
+      const details = element('details');
+      const title = threadLabel(thread);
+      const first = thread.messages[0];
+      const summary = element('summary', title + ' · @' + first.author + ' · ' + first.body.slice(0, 100));
+      summary.style.cssText = 'cursor:pointer;padding:8px 0';
+      details.append(summary);
+      for (const note of thread.messages) {
+        const text = element('div', '@' + note.author + ' · ' + note.body);
+        text.style.cssText = 'white-space:pre-wrap;margin:8px 0';
+        details.append(text);
+      }
+      const reply = editor('Reply to ' + title);
+      const resolve = element('input');
+      resolve.type = 'checkbox';
+      details.append(reply);
+      if (thread.resolvable && !thread.resolved) {
+        const label = element('label');
+        label.append(resolve, ' Resolve this discussion');
+        details.append(label);
+      }
+      container.controls.set(thread.thread_id, {reply, resolve});
+      container.append(details);
+    }
+    if (container.controls.size) container.prepend(element('strong', 'GitLab discussions'));
+  }
+
+  function commentFields(container, drafts, edits) {
+    container.replaceChildren();
+    if (!drafts?.length) return;
+    container.append(element('p', 'Edits here affect this publication only. Preview again after editing.'));
+    for (const draft of drafts) {
+      const field = editor(draft.label, draft.body);
+      field.oninput = () => { edits[draft.key] = field.value; };
+      container.append(element('strong', draft.label), field);
+    }
+  }
 
   function showPreview(view, plan) {
     const summary = element('div');
     summary.style.cssText = 'padding:12px;background:var(--crit-editor-bg);border-radius:var(--crit-r-md);overflow-wrap:anywhere';
+    const revision = element('code', plan.head);
+    revision.style.cssText = 'display:block;margin:4px 0 12px;white-space:normal';
     summary.append(element('strong', events[plan.event] + ' · ' + plan.target),
-      element('div', '@' + plan.account), element('code', plan.head));
+      element('div', '@' + plan.account), revision);
     if (plan.body) summary.append(element('pre', plan.body));
     for (const note of plan.inline) {
       const range = (note.start_line ? note.start_line + '–' : '') + note.line;
       summary.append(element('strong', note.path + ':' + range + (note.side === 'LEFT' ? ' (old)' : ' (new)')),
         element('pre', note.body));
+    }
+    for (const action of plan.threads || []) {
+      summary.append(element('strong', threadLabel(action.context)));
+      for (const note of action.context.messages) {
+        summary.append(element('pre', '@' + note.author + ' · ' + note.body));
+      }
+      if (action.reply) summary.append(element('strong', 'Your reply'), element('pre', action.reply));
+      if (action.resolve) summary.append(element('strong', 'Resolve this discussion'));
     }
     for (const text of summary.querySelectorAll('pre')) {
       text.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0;font:inherit';
@@ -41,8 +110,8 @@ window.CritReviewDelivery = (() => {
     view.replaceChildren(summary);
     if (plan.message_sent) view.append(element('p', 'Your overall message was sent earlier and will be omitted.'));
     if (plan.skipped) view.append(element('small', 'Excluded comments and replies · ' + plan.skipped));
-    if (plan.provider === 'gitlab' && plan.event === 'approve' && plan.body) {
-      view.append(element('p', 'GitLab publishes the note first. It stays public if approval fails.'));
+    if (plan.provider === 'gitlab' && (plan.inline.length || plan.threads?.length || (plan.event === 'approve' && plan.body))) {
+      view.append(element('p', 'GitLab performs each action separately. Earlier changes stay public if a later step fails.'));
     }
     if (plan.provider === 'gitlab' && plan.event === 'request-changes') {
       view.append(element('p', 'GitLab publishes all your drafts with this request. Keep drafts empty until it finishes.'));
@@ -55,7 +124,7 @@ window.CritReviewDelivery = (() => {
     container.append(open);
     open.onclick = () => {
       const modal = dialog('Publish review', 'finish-error-dialog');
-      modal.style.cssText = 'width:min(92vw,600px);font-size:14px';
+      modal.style.cssText = 'width:min(92vw,600px);font-size:14px;max-height:88vh;overflow:auto;overflow-wrap:anywhere';
       const fields = element('div');
       fields.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr);gap:12px';
       const event = element('select', null, 'btn');
@@ -69,6 +138,13 @@ window.CritReviewDelivery = (() => {
       message.rows = 3;
       message.placeholder = 'Overall message';
       message.setAttribute('aria-label', message.placeholder);
+      const comments = element('div');
+      const discussions = element('div');
+      discussions.controls = new Map();
+      const edits = {};
+      fetch('/api/team/discussions', {cache:'no-store'}).then(response => response.json())
+        .then(rows => discussionFields(discussions, rows))
+        .catch(() => { discussions.textContent = 'Discussion details unavailable.'; });
       const view = element('div');
       view.tabIndex = -1;
       const status = element('p');
@@ -81,7 +157,7 @@ window.CritReviewDelivery = (() => {
       const edit = button('Edit', 'btn');
       let busy = false;
       function reset() {
-        event.hidden = message.hidden = false;
+        event.hidden = message.hidden = comments.hidden = discussions.hidden = false;
         event.disabled = message.disabled = false;
         status.textContent = '';
         view.replaceChildren();
@@ -89,12 +165,16 @@ window.CritReviewDelivery = (() => {
       }
       async function perform(confirmation) {
         if (busy) return;
-        busy = true;
+        busy = comments.inert = discussions.inert = true;
         const sending = Boolean(confirmation);
         for (const control of [cancel, edit, preview, send, event, message]) control.disabled = true;
         status.textContent = sending ? 'Sending…' : 'Checking the latest revision…';
         try {
-          const data = {event: event.value, message: message.value};
+          const threads = {};
+          for (const [id, {reply, resolve}] of discussions.controls) {
+            if (reply.value.trim() || resolve.checked) threads[id] = {reply:reply.value, resolve:resolve.checked};
+          }
+          const data = {event: event.value, message: message.value, edits:{...edits}, threads};
           if (sending) data.confirmation = confirmation;
           const result = await call(sending ? 'delivery.send' : 'delivery.preview', data);
           if (sending) {
@@ -104,7 +184,8 @@ window.CritReviewDelivery = (() => {
           } else {
             if (!result?.confirmation || result.event !== data.event) throw new Error('new_preview');
             showPreview(view, result);
-            event.hidden = message.hidden = true;
+            commentFields(comments, result.drafts, edits);
+            event.hidden = message.hidden = comments.hidden = discussions.hidden = true;
             status.textContent = 'Check the account, revision and exact text before sending.';
             send.onclick = () => perform(result.confirmation);
             actions.replaceChildren(cancel, edit, send);
@@ -113,11 +194,11 @@ window.CritReviewDelivery = (() => {
           reset();
           const code = error?.code || error?.message;
           status.textContent = errors[code] || (sending ? errors.delivery_uncertain : 'Could not prepare the review.');
-          if (sending && (!errors[code] || ['delivery_uncertain', 'approval_uncertain'].includes(code))) {
+          if (sending && (!errors[code] || ['delivery_uncertain', 'approval_uncertain', 'partial_delivery', 'note_sent_only'].includes(code))) {
             actions.replaceChildren(cancel);
           }
         } finally {
-          busy = false;
+          busy = comments.inert = discussions.inert = false;
           for (const control of [cancel, edit, preview, send]) control.disabled = false;
           if (actions.contains(send)) view.focus();
           else if (actions.contains(preview)) preview.focus();
@@ -129,8 +210,8 @@ window.CritReviewDelivery = (() => {
       preview.onclick = () => perform();
       edit.onclick = () => { reset(); message.focus(); };
       fields.append(element('h3', 'Publish review'),
-        element('p', 'Only saved public comments and the message below can be sent. Replies and agent-only notes stay local.'),
-        event, message, view, status, actions);
+        element('p', 'Preview saved public comments and your message. Local replies and agent-only notes stay private.'),
+        event, message, comments, discussions, view, status, actions);
       modal.append(fields);
       reset();
       document.body.append(modal);

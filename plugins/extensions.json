@@ -77,5 +77,14 @@
     "operations": [
       "guide.transform"
     ]
+  },
+  "auto-review": {
+    "operations": [
+      "guide.transform"
+    ]
+  },
+  "review-editor": {
+    "operations": [],
+    "browser": true
   }
 }

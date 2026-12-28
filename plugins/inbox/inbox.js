@@ -396,6 +396,7 @@ function extensionInfo(info, card) {
   const preparation = {
     preparing: t('Preparing snapshot', 'Готовлю снимок'),
     ready: t('Snapshot ready', 'Снимок готов'),
+    restored: t('Guide restored', 'Обзор восстановлен'),
     failed: t('Preload failed. Open to retry.', 'Не удалось подготовить. Открой для повторной попытки.'),
   };
   if (Object.hasOwn(followup, card.followup)) {

@@ -74,8 +74,12 @@ func QueueExtensions(home string, queue team.Queue) func(context.Context, *team.
 			data.Errors = append(data.Errors, "Could not load queue settings.")
 			return
 		}
+		var profile string
 		if cfg.Enabled("review-preloader") {
-			pool.read(data.Reviews)
+			// Polling only needs cheap file metadata. Before reusing a
+			// guide, the worker verifies actual provider contents.
+			profile = cfg.preparationProfile(false)
+			pool.read(data, profile)
 		}
 		for _, name := range []string{"review-followup", "review-estimator", "review-priority", "review-analytics", "review-preloader"} {
 			if !cfg.Enabled(name) {
@@ -121,8 +125,8 @@ func QueueExtensions(home string, queue team.Queue) func(context.Context, *team.
 						card.ActiveSeconds = item.Seconds
 					}
 				case "review-preloader":
-					if item.Prepare && card.State == "assigned" && card.Preparation == "" {
-						pool.submit(card)
+					if item.Prepare && card.State == "assigned" && !card.Own && card.Preparation == "" {
+						pool.submit(card, profile)
 					}
 				}
 			}
@@ -136,12 +140,13 @@ func QueueExtensions(home string, queue team.Queue) func(context.Context, *team.
 }
 
 type preloadKey struct {
-	plugin, id, head string
-	modified         time.Time
+	plugin, id, base, head, project, title, profile string
+	modified, activity                              time.Time
 }
 
-func revisionKey(card team.Card) preloadKey {
-	return preloadKey{card.Plugin, card.ID, card.Head, card.Started}
+func revisionKey(card team.Card, profile string) preloadKey {
+	return preloadKey{plugin: card.Plugin, id: card.ID, base: card.Base, head: card.Head,
+		project: card.Project, title: card.Title, profile: profile, modified: card.Started, activity: card.ActivityAt}
 }
 
 type preparation struct {
@@ -157,63 +162,83 @@ type preloadPool struct {
 	running int
 }
 
-func (pool *preloadPool) read(cards []team.Card) {
+func (pool *preloadPool) read(data *team.Listing, profile string) {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
-	for key, job := range pool.jobs {
-		if !job.expires.IsZero() && time.Now().After(job.expires) {
-			delete(pool.jobs, key)
-		}
-	}
+	now := time.Now()
+	cards := data.Reviews
+	active := make(map[preloadKey]bool)
 	for i, card := range cards {
-		if job, ok := pool.jobs[revisionKey(card)]; ok && card.State == "assigned" {
+		if card.State != "assigned" || card.Own {
+			continue
+		}
+		key := revisionKey(card, profile)
+		active[key] = true
+		if job, ok := pool.jobs[key]; ok && now.Before(job.expires) {
 			cards[i].Preparation = job.status
-			if job.status == "ready" {
+			if job.status == "ready" || job.status == "restored" {
 				cards[i].Files, cards[i].Lines = job.files, job.lines
 			}
 		}
 	}
+	for key, job := range pool.jobs {
+		if !now.Before(job.expires) || (!active[key] && slices.Contains(data.Polled, key.plugin)) {
+			delete(pool.jobs, key)
+		}
+	}
 }
 
-func (pool *preloadPool) submit(card *team.Card) {
+func (pool *preloadPool) submit(card *team.Card, profile string) {
 	pool.mu.Lock()
 	defer pool.mu.Unlock()
-	key := revisionKey(*card)
+	key := revisionKey(*card, profile)
 	if _, ok := pool.jobs[key]; ok || pool.running >= 2 {
 		return
 	}
 	pool.running++
 	card.Preparation = "preparing"
-	pool.jobs[key] = preparation{status: card.Preparation}
+	// A withdrawn assignment can return with the same revision. An old
+	// worker must never complete the new assignment's queue entry.
+	pending := preparation{status: card.Preparation, expires: time.Now().Add(3 * time.Minute)}
+	pool.jobs[key] = pending
 	selection := team.Selection{Plugin: key.plugin, ID: key.id, Head: key.head, Scope: "layer", Project: card.Project}
 	go func() {
 		// A refresh request ends before this job. Do not bind the job to its
 		// request context. No browser or review daemon.
 		ctx, cancel := context.WithTimeout(context.Background(), 130*time.Second)
 		defer cancel()
-		snapshot := &warmSnapshot{home: pool.home}
+		snapshot := &warmSnapshot{home: pool.home, expectedBase: key.base}
 		queue := pool.queue
 		queue.Reopen = snapshot
 		_, err := queue.Open(ctx, selection)
 		result := preparation{status: "ready", files: snapshot.files, lines: snapshot.lines, expires: time.Now().Add(30 * time.Minute)}
+		if snapshot.guide.restored {
+			result.status = "restored"
+		}
 		if err != nil {
 			result = preparation{status: "failed", expires: time.Now().Add(2 * time.Minute)}
 		}
 		pool.mu.Lock()
 		defer pool.mu.Unlock()
-		pool.jobs[key] = result
+		if pool.jobs[key] == pending {
+			pool.jobs[key] = result
+		}
 		pool.running--
 	}()
 }
 
 type warmSnapshot struct {
-	home         string
-	files, lines int
+	home, expectedBase string
+	guide              guidePreparation
+	files, lines       int
 }
 
 // Use the same verified snapshot as an interactive open. Opening still checks
 // assignment, revision and current discussions with the source.
 func (snapshot *warmSnapshot) Open(ctx context.Context, target team.Target) (string, error) {
+	if target.Own || (snapshot.expectedBase != "" && snapshot.expectedBase != target.Base) {
+		return "", errors.New("assignment changed")
+	}
 	if target.Document != "" || !filepath.IsAbs(target.Repository) {
 		return "", errors.New("expected a Git source")
 	}
@@ -239,6 +264,9 @@ func (snapshot *warmSnapshot) Open(ctx context.Context, target team.Target) (str
 	}
 	meta := ReadSnapshot(snapshot.home, dir)
 	unlock()
+	if base != target.Base || !preparableRange(meta, team.GuideRequest{Head: target.Head, Base: base}) {
+		return "", errors.New("could not verify review range or discussions")
+	}
 	stats, err := git(ctx, dir, "diff", "--no-ext-diff", "--no-textconv", "--numstat", base, target.Head, "--")
 	if err != nil {
 		return "", err
@@ -258,8 +286,7 @@ func (snapshot *warmSnapshot) Open(ctx context.Context, target team.Target) (str
 	if err != nil {
 		return "", err
 	}
-	if !cfg.Enabled("review-preloader") || cfg.Story != "" ||
-		(!cfg.Enabled("guided-review") && !cfg.Enabled("ai-review")) {
+	if !cfg.canPrepareGuide() {
 		return "", nil
 	}
 	// A private, memory-only session uses the normal binary and ignore
@@ -274,8 +301,8 @@ func (snapshot *warmSnapshot) Open(ctx context.Context, target team.Target) (str
 	if err != nil {
 		return "", err
 	}
-	if !cfg.Enabled("review-preloader") {
+	if !cfg.canPrepareGuide() {
 		return "", nil
 	}
-	return "", cfg.PrepareGuide(ctx, dir, scope, meta)
+	return "", cfg.prepareGuide(ctx, dir, scope, meta, &snapshot.guide)
 }

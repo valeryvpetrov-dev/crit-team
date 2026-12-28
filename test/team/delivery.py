@@ -23,9 +23,21 @@ cli, command, host_flag, host, endpoint, *options = sys.argv
 assert command == "api" and host_flag == "--hostname"
 assert host == ("github.com" if Path(cli).name == "gh" else "gitlab.example.org")
 if options:
-    assert options == ["--method", "POST", "--header", "Content-Type: application/json", "--input", "-"]
+    method = "PUT" if endpoint.endswith("/" + "d"*40) else "POST"
+    assert options == ["--method", method, "--header", "Content-Type: application/json", "--input", "-"]
     with (home / "posts").open("a") as out:
-        print(json.dumps([endpoint, json.load(sys.stdin)]), file=out)
+        payload = json.load(sys.stdin)
+        print(json.dumps([endpoint, payload]), file=out)
+    if "/discussions/" in endpoint and endpoint.endswith("/notes"):
+        notes = fixture[endpoint[:-6]]["notes"]
+        notes.append({"id": 91, "body": payload["body"], "author": {"username": "reviewer"}})
+        if fixture.get("race"):
+            notes.append({"id": 92, "body": "Wait", "author": {"username": "author"}})
+        (home / "fixture").write_text(json.dumps(fixture))
+        print(json.dumps({"id": 91}))
+    if fixture.get("advance_line") and endpoint.endswith("/discussions"):
+        fixture[endpoint.rsplit("/", 1)[0]]["sha"] = "e" * 40
+        (home / "fixture").write_text(json.dumps(fixture))
     if fixture.get("fail") == endpoint:
         sys.exit("Synthetic failure")
     if fixture.get("advance") and endpoint.endswith("/notes"):
@@ -65,8 +77,10 @@ class Delivery(unittest.TestCase):
                  "head": {"sha": HEAD}, "number": 7, "state": "open", "draft": False, "user": {"id": 13}},
             GH + "/files?per_page=100": [{"filename": "book.go", "patch": "@@ -1,2 +1,3 @@\n first\n-second\n+new\n+last"}],
             GL: {"target_project_id": 42, "iid": 7, "state": "opened", "draft": False, "author": {"id": 13},
-                 "sha": HEAD, "diff_refs": {"head_sha": HEAD, "base_sha": BASE}},
+                 "sha": HEAD, "diff_refs": {"head_sha": HEAD, "base_sha": BASE, "start_sha": "c" * 40}},
             GL + "/draft_notes": [],
+            GL + "/diffs?per_page=100": [{"old_path": "old.go", "new_path": "book.go",
+                                          "diff": "@@ -1,2 +1,3 @@\n first\n-second\n+new\n+last"}],
         }
         self.data = {"event": "comment", "message": "Public summary", "review": {},
                      "target": dict(provider="github", host="github.com", project="demo/library", project_id=42,
@@ -173,13 +187,121 @@ class Delivery(unittest.TestCase):
         self.gitlab()
         self.data["review"] = {"files": {"book.go": {"comments": [{"body": "Check", "start_line": 2}]}}}
         plan = self.call()
-        self.assertEqual(plan["body"], "Public summary\n\n`book.go:2`\n\nCheck")
+        self.assertEqual(plan["body"], "Public summary")
+        position = dict(self.fixture[GL]["diff_refs"], position_type="text",
+                        old_path="old.go", new_path="book.go", new_line=2)
+        self.assertEqual(plan["inline"][0]["position"], position)
         self.call("send")
         self.call(error="no_new_comments")
         self.data["event"] = "approve"
         self.assertFalse(self.call()["body"])
         self.call("send")
-        self.assertEqual(self.posts(), [[GL + "/notes", {"body": plan["body"]}], [GL + "/approve", {"sha": HEAD}]])
+        self.assertEqual(self.posts(), [[GL + "/discussions", {"body": "Check", "position": position}],
+                                        [GL + "/notes", {"body": plan["body"]}], [GL + "/approve", {"sha": HEAD}]])
+
+    def discussion(self):
+        self.gitlab()
+        tid = "d" * 40
+        endpoint = GL + "/discussions/" + tid
+        self.fixture[endpoint] = {"id": tid, "notes": [
+            {"id": 13, "body": "Check hours", "author": {"username": "author"},
+             "resolvable": True, "resolved": False}]}
+        self.data["target"]["discussions"] = {tid: {
+            "thread_id": tid, "resolvable": True, "url": "https://gitlab.example.org/demo/library/-/merge_requests/7#note_13",
+            "messages": [{"author": "author", "body": "Check hours"}]}}
+        self.data.update(message="", threads={tid: {"resolve": True, "reply": "Fixed"}})
+        return tid, endpoint
+
+    def test_gitlab_discussion(self):
+        tid, endpoint = self.discussion()
+        preview = self.call()
+        self.assertEqual(preview["threads"][0]["id"], tid)
+        self.assertTrue(preview["threads"][0]["resolve"])
+        self.assertEqual(self.posts(), [])
+        self.data["threads"][tid]["resolve"] = False
+        self.call("send", "new_preview")
+        self.data["threads"][tid]["resolve"] = True
+        self.call()
+        self.call("send")
+        self.assertEqual(self.posts(), [[endpoint + "/notes", {"body": "Fixed"}], [endpoint, {"resolved": True}]])
+        self.call(error="already_sent")
+
+    def test_gitlab_stale_discussion(self):
+        tid, endpoint = self.discussion()
+        self.call()
+        self.fixture[endpoint]["notes"][0]["body"] = "Already checked"
+        self.call("send", "discussion_changed")
+        self.data["threads"]["f" * 40] = self.data["threads"].pop(tid)
+        self.call(error="wrong_target")
+        self.assertFalse(self.posts())
+
+    def test_gitlab_resolution_without_reply(self):
+        tid, endpoint = self.discussion()
+        self.data["threads"][tid]["reply"] = ""
+        self.call()
+        self.call("send")
+        self.call(error="discussion_changed")
+        self.assertEqual(self.posts(), [[endpoint, {"resolved": True}]])
+
+    def test_gitlab_reply_race(self):
+        tid, endpoint = self.discussion()
+        self.fixture["race"] = True
+        self.call()
+        self.call("send", "partial_delivery")
+        self.call(error="already_sent")
+        self.assertEqual(self.posts(), [[endpoint + "/notes", {"body": "Fixed"}]])
+
+    def test_gitlab_quick_action_in_reply(self):
+        tid, _ = self.discussion()
+        self.data["threads"][tid]["reply"] = "Sure\n /merge"
+        self.call(error="quick_action")
+        self.assertFalse(self.posts())
+
+    def test_gitlab_line_edits(self):
+        self.gitlab()
+        self.data.update(message="", review={"files": {"book.go": {"comments": [
+            {"body": "Old text", "side": "old", "start_line": 2},
+            {"body": "Context", "start_line": 1},
+            {"body": "Outside", "start_line": 9}]}}})
+        preview = self.call()
+        self.assertEqual(preview["body"], "`book.go:9`\n\nOutside")
+        first, second = preview["inline"]
+        self.assertNotIn("new_line", first["position"])
+        self.assertEqual(first["position"]["old_line"], 2)
+        self.assertEqual(second["position"]["new_line"], 1)
+        self.assertEqual(second["position"]["old_line"], 1)
+        key = preview["drafts"][0]["key"]
+        self.data["edits"] = {key: "Edited"}
+        self.call("send", "new_preview")
+        self.data["edits"][key] = "/assign me"
+        self.call(error="quick_action")
+        self.data["edits"][key] = "Edited"
+        self.assertEqual(self.call()["inline"][0]["body"], "Edited")
+        self.call("send")
+        self.assertEqual(self.posts()[0][1]["body"], "Edited")
+        self.data["edits"] = {}
+        self.call(error="no_new_comments")
+
+    def test_gitlab_partial_line_batch(self):
+        self.gitlab()
+        self.fixture["advance_line"] = True
+        self.data["review"] = {"files": {"book.go": {"comments": [{"body": "Check", "start_line": 2}]}}}
+        self.call()
+        self.call("send", "partial_delivery")
+        self.assertEqual(self.call()["inline"], [])
+        self.call("send")
+        self.assertEqual([row[0] for row in self.posts()], [GL + "/discussions", GL + "/notes"])
+
+    def test_gitlab_project_and_start(self):
+        self.gitlab()
+        self.data["target"]["project"] = "demo/library"
+        self.fixture["projects/42"] = {"id": 42, "path_with_namespace": "another/library"}
+        self.call(error="wrong_target")
+        self.fixture["projects/42"]["path_with_namespace"] = "demo/library"
+        self.call()
+        self.fixture[GL]["diff_refs"]["start_sha"] = "d" * 40
+        self.call("send", "new_preview")
+        self.assertFalse(self.posts())
 
     def test_gitlab_drafts_and_quick_actions(self):
         self.gitlab()

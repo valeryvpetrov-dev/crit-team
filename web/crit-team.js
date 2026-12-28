@@ -34,7 +34,7 @@ window.crit.team = (() => {
     text.readOnly = true;
     const discard = ui.button('Discard draft');
     discard.onclick = () => { remove(); modal.close(); };
-    modal.append(element('p', 'This chapter changed. Copy your comment before discarding it.'), text, discard);
+    modal.append(element('p', 'Copy your text before discarding this draft.'), text, discard);
     document.body.append(modal);
     modal.showModal();
     text.select();
@@ -58,7 +58,7 @@ window.crit.team = (() => {
       return false;
     }
     for (const [id, edit] of api?.replyEdits || []) {
-      if (!edit.field.getClientRects().length) await api.show(edit.page);
+      if (edit.page && !edit.field.getClientRects().length) await api.show(edit.page);
       if (edit.field.isConnected) focusDraft(edit.field);
       else recoverDraft(edit.field.value, () => api.replyEdits.delete(id));
       return false;
@@ -72,7 +72,7 @@ window.crit.team = (() => {
       else recoverDraft(draft.text, () => api.replies.delete(id));
       return false;
     }
-    return true;
+    return api?.editorReady?.(focusDraft, recoverDraft) ?? true;
   }
 
   function submit(body, target, textarea) {

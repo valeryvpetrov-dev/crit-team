@@ -1,11 +1,12 @@
-(function () {
+(function createStore(namespace) {
   'use strict';
 
+  const prefixKey = namespace || 'crit-draft-';
   var DEBOUNCE_MS = 500;
   var timers = {};
 
   function storageKey(formKey) {
-    return 'crit-draft-' + formKey;
+    return prefixKey + formKey;
   }
 
   function saveDraft(formKey, data) {
@@ -52,7 +53,7 @@
       var toRemove = [];
       for (var i = 0; i < localStorage.length; i++) {
         var key = localStorage.key(i);
-        if (key && key.indexOf('crit-draft-' + (prefix || '')) === 0) {
+        if (key && key.indexOf(prefixKey + (prefix || '')) === 0) {
           toRemove.push(key);
         }
       }
@@ -72,6 +73,8 @@
   }
 
   var api = {
+    namespace: prefixKey,
+    scoped: createStore,
     saveDraft: saveDraft,
     saveDraftImmediate: saveDraftImmediate,
     loadDraft: loadDraft,
@@ -80,6 +83,7 @@
     flushAll: flushAll,
   };
 
+  if (namespace) return api;
   window.crit = window.crit || {};
   window.crit.draft = api;
 

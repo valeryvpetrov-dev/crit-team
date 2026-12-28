@@ -71,7 +71,7 @@ crit-team plugins enable review-priority
 crit-team plugins enable review-analytics
 ```
 
-**review-preloader** заранее готовит назначенные ревью, пока работает Inbox. Готовый обзор можно использовать повторно в течение 30 минут. При включённом ai-review провайдер автоматически получит diff до открытия карточки.
+**review-preloader** заранее готовит назначенные ревью, пока работает Inbox. После перезапуска Inbox сначала сверит назначение и версию. Обзор можно использовать повторно до семи суток, пока совпадают изменения, обсуждения и профиль подготовки. При включённом auto-review или ai-review провайдер автоматически получит diff до открытия карточки.
 
 ```sh
 crit-team plugins enable review-preloader
@@ -83,6 +83,18 @@ crit-team plugins enable review-preloader
 
 ```sh
 crit-team plugins enable agent-workflow
+```
+
+**auto-review** группирует изменения входящего PR или MR по главам, объясняет разницу и предлагает замечания. Выбери доверенную программу. Она увидит diff и сообщения коммитов. Вместе с review-preloader анализ идёт в фоне, в том числе для отслеживаемых запросов. Для снимков подключи visual-diff. Для этого сценария auto-review заменяет ai-review. В клоне есть пример plugins/auto-review/ollama.py для локального сервера Ollama с моделью qwen2.5-coder:7b.
+
+```sh
+crit-team plugins enable auto-review /absolute/path/to/provider
+```
+
+**review-editor** сохраняет черновики к строкам и файлам в браузере на сутки для текущего раунда. Перед Finish и отправкой он проверяет незавершённые правки и ответы. Сохрани общие комментарии и ответы до перезагрузки вкладки.
+
+```sh
+crit-team plugins enable review-editor
 ```
 
 **ai-review** получает черновики замечаний от выбранной тобой программы. Она увидит diff, заголовок и сообщения коммитов. Проверь, куда программа передаёт данные. Если включён review-preloader, обработка назначенных ревью начинается в фоне.
@@ -97,7 +109,7 @@ crit-team plugins enable ai-review /absolute/path/to/reviewer
 crit-team plugins enable visual-diff /absolute/path/to/screenshot-provider
 ```
 
-**review-delivery** добавляет Publish review для полного diff одного PR или MR из Inbox. Проверь адресата, аккаунт, версию и текст на экране Preview. Только Confirm and send отправляет решение. Finish сохраняет локальный результат. Для GitLab замечания объединяются в общее сообщение.
+**review-delivery** добавляет Publish review для полного diff одного PR или MR из Inbox. Проверь адресата, аккаунт, версию и текст на экране Preview. Только Confirm and send отправляет решение. Finish сохраняет локальный результат. Для GitLab можно отправить замечания к отдельным строкам, ответить в обсуждениях и закрыть их. Диапазоны попадут в общий текст. Проверь каждое действие перед подтверждением.
 
 ```sh
 crit-team plugins enable review-delivery

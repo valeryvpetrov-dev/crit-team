@@ -40,10 +40,10 @@ type previousRange struct {
 // Every extension gets a separate JSON copy. A provider failure never replaces
 // a verified Story, publishes feedback, or changes the review range.
 func (c Config) BuildGuide(ctx context.Context, dir string, scope session.StoryScope, request team.GuideRequest, meta Snapshot, threads []team.GuideThread) (session.Story, error) {
-	return c.buildGuide(ctx, dir, scope, request, meta, threads, false)
+	return c.buildGuide(ctx, dir, scope, request, meta, threads, nil)
 }
 
-func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryScope, request team.GuideRequest, meta Snapshot, threads []team.GuideThread, preparing bool) (session.Story, error) {
+func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryScope, request team.GuideRequest, meta Snapshot, threads []team.GuideThread, preparing *guidePreparation) (session.Story, error) {
 	ctx, cancel := context.WithTimeout(ctx, 115*time.Second)
 	defer cancel()
 	input, indexed, _ := story.FromScope(scope)
@@ -55,15 +55,18 @@ func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryS
 	// comparisons must validate against exactly the same anchors.
 	threads = slices.Clone(threads)
 	result, err := run.chapters(ctx, c, dir, meta, threads, preparing)
-	if err != nil || preparing {
+	if err != nil || preparing != nil || run.auto {
 		return result, err
 	}
-	// Screenshot providers run only on demand, outside the cache lock.
+	// Without auto-review, screenshot providers only run on demand.
 	return run.transform(ctx, c, result, []string{"visual-diff"}, meta, threads, false)
 }
 
-func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Snapshot, threads []team.GuideThread, preparing bool) (session.Story, error) {
+func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Snapshot, threads []team.GuideThread, preparing *guidePreparation) (session.Story, error) {
 	guide := basicGuide(run.request, run.indexed)
+	// Only incoming full snapshots may go to this provider. Local work,
+	// agent exports, stacks, and follow-ups keep their existing pipelines.
+	run.auto = c.Enabled("auto-review") && preparableRange(meta, run.request)
 	key := c.preparedGuideKey(dir, meta, run.input, run.request)
 	if key != "" {
 		lock, err := os.OpenFile(filepath.Join(dir, ".git", preparedFile+".lock"), os.O_CREATE|os.O_RDWR, 0600)
@@ -80,20 +83,27 @@ func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Sn
 			return guide, ctx.Err()
 		}
 		if cached, hit := readPreparedGuide(dir, key); hit && checkGuide(&cached, run.scope, run.indexed, run.request, nil) == nil {
+			if preparing != nil {
+				preparing.restored = true
+			}
 			return cached, nil
 		}
-	} else if preparing {
-		return guide, nil
+	} else if preparing != nil {
+		return guide, errGuide
 	}
 	steps := []string{"guided-review", "incremental-review", "review-history", "ai-review"}
-	result, err := run.transform(ctx, c, guide, steps, meta, threads, preparing)
+	if run.auto {
+		// A single provider supplies both the narrative and the drafts.
+		steps = []string{"guided-review", "auto-review", "visual-diff"}
+	}
+	result, err := run.transform(ctx, c, guide, steps, meta, threads, preparing != nil)
 	if err != nil || key == "" || run.failed {
 		return result, err
 	}
 	if key != c.preparedGuideKey(dir, meta, run.input, run.request) {
 		return session.Story{}, story.ErrDrift
 	}
-	if err = writePreparedGuide(dir, key, result); err != nil && preparing {
+	if err = writePreparedGuide(dir, key, result); err != nil && preparing != nil {
 		return result, err
 	}
 	return result, nil
@@ -111,6 +121,7 @@ func basicGuide(request team.GuideRequest, indexed []story.HunkID) session.Story
 }
 
 type guideRun struct {
+	auto    bool
 	failed  bool
 	scope   session.StoryScope
 	indexed []story.HunkID
@@ -145,7 +156,7 @@ func (run *guideRun) transform(ctx context.Context, c Config, guide session.Stor
 				continue
 			}
 			data.Previous, data.Threads = previous, threads
-		case "ai-review":
+		case "ai-review", "auto-review":
 			data.Context.Diff = story.BuildPrep(run.input).Text
 		}
 		candidate, err := run.transformStep(ctx, c, name, data, threads)
@@ -173,7 +184,7 @@ func (run guideRun) transformStep(ctx context.Context, c Config, name string, da
 	}
 	// A stalled transform must leave time for the rest of the chain.
 	budget := 3 * time.Second
-	if name == "ai-review" || name == "visual-diff" {
+	if name == "ai-review" || name == "auto-review" || name == "visual-diff" {
 		budget = 52 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)

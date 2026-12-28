@@ -180,7 +180,7 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 		}
 		return data.Reviews[0]
 	}
-	waitForSnapshot := func(expectedCalls int32) {
+	waitForSnapshot := func(expectedCalls int32, expectedState string) {
 		t.Helper()
 		if card := poll(); card.Preparation != "preparing" {
 			t.Fatalf("expected background preparation, got %+v", card)
@@ -188,8 +188,8 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			card := poll()
-			if card.Preparation == "ready" {
-				if card.Files != 1 || card.Lines != 2 || source.opened.Load() != expectedCalls || card.URL != "" {
+			if card.Preparation == expectedState {
+				if (expectedState != "failed" && (card.Files != 1 || card.Lines != 2)) || source.opened.Load() != expectedCalls || card.URL != "" {
 					t.Fatalf("wrong snapshot: %+v", card)
 				}
 				break
@@ -200,7 +200,7 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 			time.Sleep(20 * time.Millisecond)
 		}
 	}
-	waitForSnapshot(1)
+	waitForSnapshot(1, "ready")
 	files, _ := filepath.Glob(filepath.Join(userdirs.StateDir(home), "team-snapshots", "*", ".git", "crit-team-base"))
 	if len(files) != 1 {
 		t.Fatalf("missing snapshot: %v", files)
@@ -209,12 +209,25 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 	if err != nil || !strings.Contains(string(data), "Review this change.") {
 		t.Fatalf("missing prepared suggestions: %v %s", err, data)
 	}
+	// Simulate a fresh Inbox with no in-memory jobs. The source must
+	// verify the assignment again even when the guide is reusable.
+	update = adapter.QueueExtensions(home, queue)
+	waitForSnapshot(2, "restored")
+	// The source can change the conversation without changing HEAD or
+	// the list timestamp. A restart must then recompute the analysis.
+	source.target.Discussions = []team.Discussion{{Messages: []team.Message{{Body: "Please check weekends."}}}}
+	update = adapter.QueueExtensions(home, queue)
+	waitForSnapshot(3, "ready")
+	source.target.Own = true
+	update = adapter.QueueExtensions(home, queue)
+	waitForSnapshot(4, "failed")
+	source.target.Own = false
 	if err := plugins.Run([]string{"disable", "ai-review"}); err != nil {
 		t.Fatal(err)
 	}
 	syncTeamConfig(t, home)
 	source.target.Head = revision("after again\n")
-	waitForSnapshot(2)
+	waitForSnapshot(5, "ready")
 	if err := plugins.Run([]string{"enable", "ai-review", provider}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,11 +236,11 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 	}
 	syncTeamConfig(t, home)
 	source.target.Head = revision("after third\n")
-	if card := poll(); card.Preparation != "" || source.opened.Load() != 2 {
+	if card := poll(); card.Preparation != "" || source.opened.Load() != 5 {
 		t.Fatalf("unexpected preparation after opt-out: %+v", card)
 	}
 	calls, err := os.ReadFile(filepath.Join(home, "calls"))
-	if err != nil || string(calls) != "call\n" {
+	if err != nil || string(calls) != "call\ncall\n" {
 		t.Fatalf("unexpected provider calls: %v %q", err, calls)
 	}
 }

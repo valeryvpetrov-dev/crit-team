@@ -22,6 +22,9 @@ import (
 // shared by two plugins so it always has a single timer per page.
 func browserPackages(cfg adapter.Config, delivery bool) []string {
 	var names []string
+	if cfg.Enabled("review-editor") {
+		names = append(names, "review-editor")
+	}
 	if cfg.Enabled("review-shortcuts") {
 		names = append(names, "review-shortcuts")
 	}
@@ -151,9 +154,14 @@ func deliveryTarget(cfg adapter.Config, meta adapter.Snapshot, card team.Card) m
 
 func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Event        string `json:"event"`
-		Message      string `json:"message"`
-		Confirmation string `json:"confirmation"`
+		Event        string            `json:"event"`
+		Message      string            `json:"message"`
+		Confirmation string            `json:"confirmation"`
+		Edits        map[string]string `json:"edits"`
+		Threads      map[string]struct {
+			Reply   string `json:"reply"`
+			Resolve bool   `json:"resolve"`
+		} `json:"threads"`
 	}
 	if !readExtensionInput(w, r, &request) {
 		return
@@ -184,6 +192,17 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := map[string]any{"target": target, "review": snapshot, "event": request.Event, "message": request.Message, "confirmation": request.Confirmation}
+	if meta.Plugin == "gitlab" {
+		input["edits"] = request.Edits
+		input["threads"] = request.Threads
+		selectedThreads := make(map[string]team.Discussion)
+		target["discussions"] = selectedThreads
+		for _, discussion := range meta.Discussions {
+			if _, selected := request.Threads[discussion.ThreadID]; selected {
+				selectedThreads[discussion.ThreadID] = discussion
+			}
+		}
+	}
 	var result json.RawMessage
 	if err := cmd.Call(r.Context(), operation, input, &result); err != nil {
 		code := "delivery_uncertain"
