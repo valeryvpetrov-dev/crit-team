@@ -206,7 +206,7 @@ window.CritReviewDelivery = (() => {
       if (narrow.matches) section.scrollIntoView({block:'start'});
     }
     function hide(restore) {
-      if (section.hidden) return;
+      if (busy || section.hidden) return;
       section.hidden = true;
       update();
       if (restore) panel(previousPanel);
@@ -231,10 +231,15 @@ window.CritReviewDelivery = (() => {
 
     // Pierre recycles annotations. Keep a single draft per discussion, including
     // when the same thread is visible in both the outline and a chapter.
+    // Detached Pierre annotations may be mounted again. Track each live
+    // form weakly, so a discarded or sent reply cannot reappear on scroll.
+    const forms = new Map();
     function sync(id) {
       const draft = threads.get(id);
-      for (const form of document.querySelectorAll('.delivery-reply')) {
-        if (form.dataset.thread !== id) continue;
+      const refs = forms.get(id);
+      for (const ref of refs || []) {
+        const form = ref.deref();
+        if (!form) { refs.delete(ref); continue; }
         const field = form.querySelector('textarea');
         const resolve = form.closest('.comment-card').querySelector('.resolve-btn');
         if (published.has(id)) {
@@ -250,7 +255,6 @@ window.CritReviewDelivery = (() => {
           resolve.textContent = draft?.resolve ? 'Undo resolve' : 'Resolve';
         }
       }
-      update();
     }
     function attachThread(thread, card, controls) {
       const id = thread.thread_id;
@@ -262,6 +266,10 @@ window.CritReviewDelivery = (() => {
         form.append('Sent · Reopen the MR to refresh this thread.');
         return;
       }
+      if (!forms.has(id)) forms.set(id, new Set());
+      const refs = forms.get(id);
+      for (const ref of refs) if (!ref.deref()) refs.delete(ref);
+      refs.add(new WeakRef(form));
       const field = editor('Reply to ' + threadLabel(thread), threads.get(id)?.reply || '');
       field.className = 'reply-input';
       field.placeholder = 'Reply in GitLab review…';
@@ -279,6 +287,7 @@ window.CritReviewDelivery = (() => {
         else threads.delete(id);
         if (checked) reset('Discussion changed. Preview again before sending.');
         sync(id);
+        update();
       }
       field.oninput = () => change(Boolean(threads.get(id)?.resolve));
       if (thread.resolvable && !thread.resolved) {
@@ -360,6 +369,15 @@ window.CritReviewDelivery = (() => {
       } catch (error) {
         const code = error?.code || error?.message;
         reset(errors[code] || (sending ? errors.delivery_uncertain : 'Could not prepare the review.'));
+        if (code === 'stale_edit') {
+          const restore = button('Reset comment edits');
+          restore.onclick = () => {
+            changes.clear();
+            edits.replaceChildren();
+            reset('Using the current saved comments. Preview again before sending.');
+          };
+          actions.prepend(restore);
+        }
         if (sending && (!errors[code] || ['delivery_uncertain', 'approval_uncertain', 'partial_delivery', 'note_sent_only'].includes(code))) {
           actions.replaceChildren();
         }
@@ -367,6 +385,8 @@ window.CritReviewDelivery = (() => {
         busy = container.inert = choice.inert = compose.inert = actions.inert = heading.inert = false;
         for (const node of document.querySelectorAll('.delivery-reply, .crit-team-thread .resolve-btn')) node.inert = false;
         section.setAttribute('aria-busy', 'false');
+        // The sidebar may have been collapsed by another control mid-send.
+        if (sending && !narrow.matches && sidebar.classList.contains('comments-panel-hidden')) panel(true);
         if (checked) view.focus();
         else if (actions.contains(preview)) preview.focus();
         else close.focus();

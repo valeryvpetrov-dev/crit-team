@@ -353,3 +353,21 @@ test('editing survives a redraw before the debounce timer fires', () => {
   area.dispatchEvent(new Event('input'));
   assert.equal(render().value,'Updated');
 });
+
+test('Inline source threads require both revisions and follow the current rendering mode', () => {
+  const file = {viewMode:'diff', diffHunks:[{Lines:[{Type:'add', NewNum:4}]}]};
+  const ctx = vm.createContext({file, getFileByPath:() => file, currentFileDataScope:() => 'all',
+    diffCommit:null, session:{base_ref:'base',focus:{head_sha:'head'}}});
+  for (const fn of ['pierreIsDocumentView', 'pierreIsFileView', 'renderedDiffLineKeys']) {
+    vm.runInContext(hostFunction(fn), ctx);
+  }
+  const api = vm.runInContext('({' + app.slice(app.indexOf('sourceKeys: (path'), app.indexOf('sourceCard: (comment')) + '})', ctx);
+  assert.equal(api.sourceScope('base', 'head'), true);
+  assert.equal(api.sourceScope('other', 'head'), false);
+  assert.equal(api.sourceScope('base', 'other'), false);
+  file.fileType = 'markdown';
+  assert.ok(api.sourceKeys('readme.md', false).has('4:'));
+  file.viewMode = 'document';
+  assert.equal(api.sourceKeys('readme.md', false).size, 0);
+  assert.ok(api.sourceKeys('readme.md', true).has('4:'));
+});

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extensions
 
 
-class GitLabDelivery(extensions.Profiles):
+class GitLabDelivery(extensions.ProfileFixture):
     def commit(self, text):
         end = 18 if text == "First" else 20
         (self.home / "demo.py").write_text(

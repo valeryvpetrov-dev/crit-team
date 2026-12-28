@@ -48,7 +48,7 @@ class Element extends EventTarget {
   focus() {}
 }
 
-function fixture({own = false, beforeOpen = async () => true, provider = 'gitlab', deliver} = {}) {
+function fixture({own = false, beforeOpen = async () => true, provider = 'gitlab', deliver, stale = false} = {}) {
   const thread = {thread_id:'d'.repeat(40), url:'https://gitlab.example.org/demo/library/-/merge_requests/7#note_12',
     messages:[{author:'reviewer', body:'Check hours'}], resolvable:true};
   const body = new Element('body');
@@ -70,6 +70,7 @@ function fixture({own = false, beforeOpen = async () => true, provider = 'gitlab
     call: async (operation, data) => {
       calls.push({operation, data:JSON.parse(JSON.stringify(data))});
       if (operation === 'delivery.send') return deliver ? deliver() : {sent:true};
+      if (stale && data.edits.line) throw new Error('stale_edit');
       const text = data.edits.line || 'Original';
       return {event:data.event, provider, target:'demo/library !7', account:'reviewer', head:'a'.repeat(40),
         drafts:[{key:'line', label:'hours.go:2', body:text}], confirmation:'token' + calls.length,
@@ -178,7 +179,7 @@ test('An ambiguous response removes send and retains the message', async () => {
 });
 
 test('One header action opens the decision picker with Comment selected', async () => {
-  const {plugin, find, calls} = fixture();
+  const {plugin, find, calls, fill} = fixture();
   plugin.ready();
   assert.equal(find('Approve'), undefined);
   assert.equal(find('Request Changes'), undefined);
@@ -193,7 +194,61 @@ test('One header action opens the decision picker with Comment selected', async 
   assert.equal(calls[0].data.event, 'approve');
   find('Back to editing').onclick();
   find('Request Changes').onclick();
+  fill(find('Overall message'), 'Please cover the boundary.');
   assert.equal(find('Send review'), undefined);
   await find('Preview').onclick();
   assert.equal(calls[1].data.event, 'request-changes');
+  assert.equal(calls[1].data.message, 'Please cover the boundary.');
+});
+
+test('Resetting stale publication edits keeps independent replies and the overall message', async () => {
+  const {plugin, find, calls, fill, reply, thread} = fixture({stale:true});
+  plugin.ready();
+  fill(reply, 'Reply');
+  find('Resolve').onclick();
+  await find('Review').onclick();
+  fill(find('Overall message'), 'Summary');
+  await find('Preview').onclick();
+  find('Back to editing').onclick();
+  fill(find('hours.go:2'), 'Changed');
+  await find('Preview').onclick();
+  assert.equal(find('Send review'), undefined);
+  find('Reset comment edits').onclick();
+  await find('Preview').onclick();
+  assert.deepEqual(calls[2].data.edits, {});
+  assert.equal(calls[2].data.message, 'Summary');
+  assert.deepEqual(calls[2].data.threads[thread.thread_id], {reply:'Reply', resolve:true});
+  assert.ok(find('Send review'));
+});
+
+test('Discard also clears detached replies before a recycled card can resolve the thread', async () => {
+  const {plugin, find, fill, reply, body, calls, thread} = fixture();
+  plugin.ready();
+  fill(reply, 'Discarded');
+  const card = reply.closest('.comment-card');
+  card.remove();
+  await find('Review').onclick();
+  find('Discard draft').onclick();
+  find('Discard all').onclick();
+  body.append(card);
+  assert.equal(reply.value, '');
+  find('Resolve').onclick();
+  await find('Review').onclick();
+  await find('Preview').onclick();
+  assert.deepEqual(calls[0].data.threads[thread.thread_id], {reply:'', resolve:true});
+});
+
+test('Switching panels during a send cannot hide a partial delivery warning', async () => {
+  let fail;
+  const {plugin, find} = fixture({deliver:() => new Promise((_, reject) => { fail = reject; })});
+  plugin.ready();
+  await find('Review').onclick();
+  await find('Preview').onclick();
+  const sending = find('Send review').onclick();
+  plugin.showComments();
+  plugin.panelClosed();
+  fail(new Error('partial_delivery'));
+  await sending;
+  assert.ok(find('GitLab published part of the review. Check the MR before preparing the remaining changes.'));
+  assert.equal(find('Send review'), undefined);
 });

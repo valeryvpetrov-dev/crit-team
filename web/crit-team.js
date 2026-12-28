@@ -682,7 +682,7 @@ window.crit.team = (() => {
       if (!thread.id || (paths && !paths.has(thread.path))) return false;
       // The overview is also the index for old, missing and collapsed hunks.
       if (pid === 'overview' || !thread.path || !currentSource()) return true;
-      if (!keys.has(thread.path)) keys.set(thread.path, api.sourceKeys(thread.path));
+      if (!keys.has(thread.path)) keys.set(thread.path, api.sourceKeys(thread.path, Boolean(pid)));
       return !anchored(thread, keys.get(thread.path));
     });
     if (!threads.length) return;
@@ -690,6 +690,16 @@ window.crit.team = (() => {
     container.appendChild(ui.divider('Source discussions', threads.length));
     for (const thread of threads) container.append(sourceThread(thread.id, pid, false));
     parent.append(container);
+  }
+
+  // Rebuild only the source list. Local comment editors must retain focus and drafts.
+  function refreshSourceDiscussions() {
+    if (!discussions.length) return;
+    const section = document.getElementById('reviewConversation');
+    if (!section) return;
+    section.querySelector('.crit-team-discussions')?.remove();
+    const header = section.querySelector('.review-conversation-header');
+    if (header) renderDiscussions({append: node => header.before(node)}, null, null);
   }
 
   function guideProgress(parent, pages, progress, show) {
@@ -715,5 +725,5 @@ window.crit.team = (() => {
   return {init, drain, finished, ready:() => delivery?.ready(), hasDelivery:() => Boolean(delivery),
     panelClosed:() => delivery?.panelClosed(), showComments:() => delivery?.showComments(),
     sourceThread, sourceAnnotations, workflow:() => workflow, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
-    hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, guideProgress};
+    hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, refreshSourceDiscussions, guideProgress};
 })();

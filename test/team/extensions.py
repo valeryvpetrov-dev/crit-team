@@ -16,7 +16,7 @@ from urllib.request import build_opener, ProxyHandler, Request
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class Profiles(unittest.TestCase):
+class ProfileFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -53,6 +53,8 @@ class Profiles(unittest.TestCase):
         with build_opener(ProxyHandler({})).open(request, timeout=20) as res:
             return res.read()
 
+
+class Profiles(ProfileFixture):
     def test_profiles_and_rounds(self):
         self.assertEqual(len(self.cli("plugins", "check").splitlines()), 24)
         registry = json.loads((ROOT / "plugins/extensions.json").read_text())

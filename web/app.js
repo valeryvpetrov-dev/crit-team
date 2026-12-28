@@ -1344,9 +1344,11 @@
         fullDiff: () => !diffCommit && currentFileDataScope() === 'all' &&
           (session.story?.base_sha || '') === (session.base_ref || '') &&
           (session.story?.head_sha || '') === (session.focus?.head_sha || ''),
-        sourceKeys: path => {
+        sourceKeys: (path, inStory) => {
           const file = getFileByPath(path);
-          return file && !pierreIsDocumentView(file) ? renderedDiffLineKeys(file.diffHunks || []) : new Set();
+          // Story always renders diff hunks, independently of the file's tab.
+          if (!file || (!inStory && (pierreIsDocumentView(file) || pierreIsFileView(file)))) return new Set();
+          return renderedDiffLineKeys(file.diffHunks || []);
         },
         sourceScope: (base, head) => !diffCommit && currentFileDataScope() === 'all' &&
           session?.base_ref === base && session.focus?.head_sha === head,
@@ -4069,6 +4071,7 @@
           if (file._viewModeToken !== token) return;
           file.viewMode = mode;
           renderFileByPath(file.path);
+          window.crit.team?.refreshSourceDiscussions?.();
         });
       });
       header.appendChild(toggle);
@@ -4122,6 +4125,7 @@
         }
         file.viewMode = btn.dataset.mode;
         renderFileByPath(file.path);
+        window.crit.team?.refreshSourceDiscussions?.();
       });
       header.appendChild(toggle);
     }
