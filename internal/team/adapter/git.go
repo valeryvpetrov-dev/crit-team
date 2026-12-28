@@ -74,7 +74,7 @@ func (a GitReview) open(ctx context.Context, target team.Target, card *team.Card
 		return "", err
 	}
 
-	key := daemon.SessionKey(cwd, "", []string{"team", base, target.Head})
+	key := snapshotKey(cwd, base, target.Head)
 	access, err := snapshotAccess(a.Home, cwd, key, target.Protected)
 	if err != nil {
 		return "", err
@@ -287,6 +287,20 @@ func writeSnapshot(path string, value Snapshot) error {
 		return err
 	}
 	return session.AtomicWriteFile(filepath.Join(path, teamaccess.SnapshotFilename), data, 0o600)
+}
+
+func snapshotKey(dir, base, head string) string {
+	return daemon.SessionKey(dir, "", []string{"team", base, head})
+}
+
+// MatchesSnapshotRange checks the same path used at open time. The daemon
+// resolves symlinks in cwd, while existing keys include the configured path.
+func MatchesSnapshotRange(home, cwd string, card team.Card) bool {
+	if !team.ValidCommit(card.Base) || !team.ValidCommit(card.Head) || ReadSnapshot(home, cwd).Head != card.Head {
+		return false
+	}
+	dir := filepath.Join(userdirs.StateDir(home), "team-snapshots", filepath.Base(cwd))
+	return snapshotKey(dir, card.Base, card.Head) == card.ID
 }
 
 func ReadSnapshot(home, cwd string) Snapshot {

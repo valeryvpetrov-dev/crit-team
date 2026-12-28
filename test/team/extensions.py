@@ -363,6 +363,29 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
         self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
         self.assertEqual(len(list(self.home.rglob("team-finish/" + card["id"] + "/*.json"))), 1)
 
+        self.cli("workflow", "start", "--session", card["id"], fail=True)
+        self.cli("stop", "--all")
+        reopened = self.cli("open", "main", "HEAD")
+        finished = json.loads(self.call(reopened, "/api/team/card"))
+        self.assertEqual(finished["state"], "finished")
+        self.assertEqual(finished["generation"], receipt["generation"])
+        self.assertEqual(finished["head"], receipt["head"])
+
+    def test_state_directory_symlink_preserves_open_round(self):
+        state = self.home / "state"
+        state.mkdir()
+        link = self.home / "state-link"
+        link.symlink_to(state, target_is_directory=True)
+        self.env["XDG_STATE_HOME"] = str(link)
+        first = json.loads(self.cli("open", "--json", "main", "HEAD"))
+        key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+        self.cli("stop", "--all")
+        restored = self.cli("open", "main", "HEAD")
+        self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+        self.call(restored, "/api/finish", {})
+        receipt = json.loads(self.cli("workflow", "wait", key, "--wait", "2s"))["receipt"]
+        self.assertEqual(receipt["generation"], first["generation"])
+
     def test_failed_finish_write_keeps_open_key(self):
         url = self.cli("open", "main", "HEAD")
         card = json.loads(self.call(url, "/api/team/card"))

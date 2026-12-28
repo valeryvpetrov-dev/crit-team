@@ -15,7 +15,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/tomasz-tomczyk/crit/internal/daemon"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -80,9 +79,13 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	}
 	// Started identifies the running process. Generation identifies the round
 	// an agent is waiting for and can outlive that process.
-	if open := s.teamResumedOpen; open != nil && open.ID == card.ID && open.Round == card.Round &&
-		open.Base == card.Base && open.Head == card.Head {
-		card.Generation = open.Generation
+	if open := s.teamResumedOpen; open != nil && open.Round == card.Round {
+		if open.ID == card.ID && open.Base == card.Base && open.Head == card.Head {
+			card.Generation = open.Generation
+		} else {
+			// Current must refuse a workflow bookmark for an unfinishable range.
+			card.State = "range_changed"
+		}
 	}
 	if prior := s.teamResumedFinish; prior != nil && prior.Round == card.Round &&
 		prior.Base == card.Base && prior.Head == card.Head {
@@ -240,9 +243,7 @@ func readTeamFinishCheckpoint(reviewPath string) (*session.CritJSON, error) {
 func (s *Server) isPinnedTeamRange(card team.Card) bool {
 	// Only protected snapshots bind an immutable range to the session key.
 	// Working trees and documents can change while Crit is stopped.
-	return s.teamAccess != "" && team.ValidCommit(card.Base) && team.ValidCommit(card.Head) &&
-		daemon.SessionKey(s.projectDir, "", []string{"team", card.Base, card.Head}) == card.ID &&
-		adapter.ReadSnapshot(s.homeDir, s.projectDir).Head == card.Head
+	return s.teamAccess != "" && adapter.MatchesSnapshotRange(s.homeDir, s.projectDir, card)
 }
 
 // RestoreTeamFinish binds a restarted daemon to the last sealed round without
