@@ -338,3 +338,15 @@ test('discarding a detached reply edit restores the original body and removes Sa
   assert.equal(edits.size,0);
   assert.equal(await ctx.window.crit.team.drain(),true);
 });
+
+test('editing survives a redraw before the debounce timer fires', () => {
+  const {ctx} = setup();
+  ctx.debouncedSaveDraft = () => {};
+  const formObj = {filePath:'demo.md',editingId:'note',startLine:2,endLine:2};
+  ctx.addForm(formObj);
+  const render = () => ctx.createCommentFormUI({formObj,initialBody:'Original'}).children[0].children[1];
+  const area = render();
+  area.value = 'Updated';
+  area.dispatchEvent(new Event('input'));
+  assert.equal(render().value,'Updated');
+});

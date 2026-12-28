@@ -119,11 +119,21 @@ window.CritReviewDelivery = (() => {
     }
   }
 
-  function mount({container, call}) {
+  function mount({container, call, beforeOpen}) {
     const open = button('Publish review');
     open.setAttribute('aria-haspopup', 'dialog');
     container.append(open);
-    open.onclick = () => {
+    open.onclick = async () => {
+      // Deal with pending review edits before collecting publication-only text.
+      if (open.disabled) return;
+      if (beforeOpen) {
+        open.disabled = true;
+        try {
+          if (!await beforeOpen()) return;
+        } finally {
+          open.disabled = false;
+        }
+      }
       const modal = dialog('Publish review', 'finish-error-dialog');
       modal.style.cssText = 'width:min(92vw,600px);font-size:14px;max-height:88vh;overflow:auto;overflow-wrap:anywhere';
       const fields = element('div');

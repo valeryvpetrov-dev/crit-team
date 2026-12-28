@@ -134,7 +134,8 @@ window.crit.team = (() => {
         if (name === 'review-delivery') {
           const container = document.createElement('span');
           document.getElementById('finishBtn').before(container);
-          window.CritReviewDelivery.mount({container, call:callExtension});
+          window.CritReviewDelivery.mount({container, call:callExtension, beforeOpen:async () =>
+            api.canAct() && await drain() && api.canAct()});
         }
       } catch {
         console.warn('Could not load a review extension. Check plugin status.');

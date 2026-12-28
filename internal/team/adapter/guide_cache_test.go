@@ -157,6 +157,11 @@ func TestPreloadPoolForgetsWithdrawnAssignments(t *testing.T) {
 	pool := preloadPool{jobs: map[preloadKey]preparation{key: {status: "restored", expires: time.Now().Add(time.Minute)}}}
 	pool.read(&team.Listing{}, "profile")
 	listing := team.Listing{Polled: []string{"sample"}, Reviews: []team.Card{card}}
+	pool.read(&listing, "updated provider")
+	if listing.Reviews[0].Preparation != "" {
+		t.Fatal("new profile inherited the old status")
+	}
+	pool.jobs[key] = preparation{status: "restored", expires: time.Now().Add(time.Minute)}
 	pool.read(&listing, "profile")
 	if listing.Reviews[0].Preparation != "restored" {
 		t.Fatal("failed poll discarded a job")

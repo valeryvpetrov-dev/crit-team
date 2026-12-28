@@ -104,3 +104,21 @@ for (const resolve of [false,true]) {
     assert.deepEqual(calls, [['delivery.preview',expected], ['delivery.send',expected]]);
   });
 }
+
+test('pending drafts block opening the delivery editor before collecting a reply', async () => {
+  const body = new Element('body');
+  const ctx = vm.createContext({window:{}, document:{body, createElement:tag => new Element(tag)},
+    fetch:async () => ({json:async () => []})});
+  for (const file of ['crit-team-ui.js', '../plugins/review-delivery/plugin.js']) {
+    vm.runInContext(fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8'), ctx);
+  }
+  let clean = false;
+  ctx.window.CritReviewDelivery.mount({container:body,beforeOpen:async()=>clean});
+  const open = body.children[0];
+  await open.onclick();
+  assert.equal(body.querySelectorAll('dialog').length,0);
+  assert.equal(open.disabled,false);
+  clean = true;
+  await open.onclick();
+  assert.equal(body.querySelectorAll('dialog').length,1);
+});
