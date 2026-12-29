@@ -163,7 +163,7 @@ func isolatedRunner(args []string, scratch string, bundled bool) ([]string, []st
 	state := args[script+1]
 	handler := filepath.Join(filepath.Dir(args[script]), "plugin.py")
 	if !filepath.IsAbs(state) || !regularFile(handler) ||
-		(!bundled && filepath.Clean(state) != filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(args[script]))), "data")) {
+		(!bundled && filepath.Clean(state) != filepath.Join(filepath.Dir(filepath.Dir(args[script])), "data")) {
 		return args, nil
 	}
 	isolated := slices.Clone(args)

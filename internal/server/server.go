@@ -3571,11 +3571,11 @@ func (s *Server) runAgentCmd(prompt string, commentID string, filePath string) {
 	ctx, cancel := context.WithTimeout(s.effectiveCtx(), 10*time.Minute)
 	defer cancel()
 
-	parts := strings.Fields(s.agentCmd)
+	parts := strings.Fields(s.permittedAgent())
 	if len(parts) == 0 {
 		return
 	}
-	log.Printf("agent-request %s: running %q", commentID, s.agentCmd)
+	log.Printf("agent-request %s: running agent", commentID)
 
 	// Replace {prompt} placeholder with the actual prompt as a single argument.
 	hasPlaceholder := false
@@ -3599,7 +3599,7 @@ func (s *Server) runAgentCmd(prompt string, commentID string, filePath string) {
 
 	err := cmd.Run()
 	if err != nil {
-		log.Printf("agent-request %s: error: %v\nStderr: %s", commentID, err, stderr.String())
+		log.Printf("agent-request %s: agent failed", commentID)
 		return
 	}
 

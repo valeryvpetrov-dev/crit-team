@@ -89,6 +89,12 @@ func (run *guideRun) chapters(ctx context.Context, c Config, dir string, meta Sn
 			return guide, ctx.Err()
 		}
 		if cached, hit := readPreparedGuide(dir, key); hit && checkGuide(&cached, run.scope, run.indexed, run.request, nil) == nil {
+			if key != c.preparedGuideKey(dir, meta, run.input, run.request) || ((run.auto || c.Enabled("ai-review")) && !c.AIAllowed(dir, meta, run.background)) {
+				if preparing != nil {
+					return guide, errGuide
+				}
+				return guide, nil
+			}
 			if preparing != nil {
 				preparing.restored = true
 			}
@@ -182,6 +188,12 @@ func (run *guideRun) transform(ctx context.Context, c Config, guide session.Stor
 			// Never log untrusted provider output or private paths.
 			fmt.Fprintf(os.Stderr, "Crit Team guide: %s failed. Kept the last valid guide.\n", name)
 			continue
+		}
+		if (name == "ai-review" || name == "auto-review") && !c.AIAllowed(run.dir, meta, run.background) {
+			if strict {
+				return session.Story{}, errGuide
+			}
+			return guide, nil
 		}
 		guide = candidate
 	}

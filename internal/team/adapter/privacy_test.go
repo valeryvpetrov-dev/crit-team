@@ -81,3 +81,45 @@ func TestPrivacyRepositoryConsent(t *testing.T) {
 		t.Fatal("silently replaced broken policy")
 	}
 }
+
+func TestPrivacyWorktreeAndReplacement(t *testing.T) {
+	t.Setenv("CRIT_TEAM_AI", "")
+	cfg := Config{root: t.TempDir()}
+	parent := t.TempDir()
+	repo := filepath.Join(parent, "repo")
+	grantFixture(t, cfg, repo, true)
+	work := filepath.Join(parent, "work")
+	for _, args := range [][]string{{"-c", "user.name=Demo", "-c", "user.email=demo@example.invalid", "commit", "--allow-empty", "-qm", "init"}, {"worktree", "add", "--detach", work}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git: %v %s", err, out)
+		}
+	}
+	if !cfg.AIAllowed(work, Snapshot{}, true) {
+		t.Fatal("linked worktree lost consent")
+	}
+	if err := os.Rename(repo, repo+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AIAllowed(repo, Snapshot{}, true) {
+		t.Fatal("new clone inherited consent")
+	}
+}
+
+func TestPrivacyRejectAmbiguousKeys(t *testing.T) {
+	cfg := Config{root: t.TempDir()}
+	for _, raw := range []string{
+		`{"version":1,"ai":"off","ai":"selected","repositories":{},"isolate":{}}`,
+		`{"version":1,"AI":"selected","repositories":{},"isolate":{}}`,
+		`{"version":1,"ai":"selected","repositories":{},"isolate":{"abc":false,"abc":true}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(cfg.root, "privacy.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cfg.Privacy(); err == nil {
+			t.Fatal("ambiguous policy was accepted")
+		}
+	}
+}

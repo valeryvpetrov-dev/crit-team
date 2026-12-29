@@ -49,6 +49,11 @@ func readPrivacy(root string) (Privacy, error) {
 	if err != nil {
 		return Privacy{}, errPolicy
 	}
+	// encoding/json normally accepts duplicate keys and folds case. Neither
+	// behavior is appropriate for consent settings.
+	if !uniquePolicyKeys(json.NewDecoder(bytes.NewReader(raw)), true) {
+		return Privacy{}, errPolicy
+	}
 	var p Privacy
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -66,6 +71,40 @@ func readPrivacy(root string) (Privacy, error) {
 		}
 	}
 	return p, nil
+}
+
+func uniquePolicyKeys(d *json.Decoder, root bool) bool {
+	t, err := d.Token()
+	if err != nil || t != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		k, err := d.Token()
+		key, ok := k.(string)
+		if err != nil || !ok || seen[key] {
+			return false
+		}
+		seen[key] = true
+		if root {
+			switch key {
+			case "repositories", "isolate":
+				if !uniquePolicyKeys(d, false) {
+					return false
+				}
+				continue
+			case "version", "ai":
+			default:
+				return false
+			}
+		}
+		value, err := d.Token()
+		if _, delim := value.(json.Delim); err != nil || value == nil || delim {
+			return false
+		}
+	}
+	end, err := d.Token()
+	return err == nil && end == json.Delim('}')
 }
 
 func (c Config) Privacy() (Privacy, error) { return readPrivacy(c.root) }
@@ -91,7 +130,11 @@ func objectID(objects string) string {
 	if err != nil || !filepath.IsAbs(path) {
 		return ""
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(path)))
+	instance, err := directoryIdentity(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(path+"\x00"+instance)))
 }
 
 func RepositoryID(dir string) (string, error) {
@@ -186,11 +229,14 @@ func (c Config) AIAllowed(dir string, meta Snapshot, background bool) bool {
 
 // WithGuidePolicy restricts a per-request copy, without changing installed extensions.
 func (c Config) WithGuidePolicy(dir string, meta Snapshot, background bool) Config {
-	if !c.Enabled("ai-review") && !c.Enabled("auto-review") {
+	if c.Story == "" && !c.Enabled("ai-review") && !c.Enabled("auto-review") {
 		return c
 	}
 	if c.AIAllowed(dir, meta, background) {
 		return c
+	}
+	if c.Story != "" && (c.Story != "file-guide" || c.CommandPermissions(c.Story).Origin != "bundled") {
+		c.Story = ""
 	}
 	c.Extensions = maps.Clone(c.Extensions)
 	if c.Extensions == nil {

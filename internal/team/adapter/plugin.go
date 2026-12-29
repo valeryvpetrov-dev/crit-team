@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
@@ -115,22 +116,28 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 		}
 		args, files := isolatedRunner(c.Args, scratch, c.bundled != "")
 		var cleanup func()
-		cmd, cleanup, err = sandboxCommand(ctx, c.Program, args, files, work)
+		program := c.Program
+		// Packaged Python handlers use only the standard library. Run them
+		// with the system interpreter rather than exposing user site packages.
+		if len(files) > 0 && (c.bundled != "" || (strings.HasPrefix(filepath.Base(program), "python3") && len(args) > 3 && args[0] == "-I" && args[1] == "-X" && args[2] == "utf8")) {
+			program = "/usr/bin/python3"
+		}
+		cmd, cleanup, err = sandboxCommand(ctx, program, args, files, work)
 		if err != nil {
 			return err
 		}
 		defer cleanup()
 	} else {
 		cmd = exec.CommandContext(ctx, c.Program, c.Args...)
-		if operation == "guide.transform" {
-			cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-		}
 		cmd.Env = []string{}
 		for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {
 			if value, ok := os.LookupEnv(key); ok {
 				cmd.Env = append(cmd.Env, key+"="+value)
 			}
 		}
+	}
+	if operation == "guide.transform" && (!c.isolated || runtime.GOOS == "darwin") {
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	}
 	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(wire)

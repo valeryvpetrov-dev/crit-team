@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/tomasz-tomczyk/crit/internal/clicmd"
+	"github.com/tomasz-tomczyk/crit/internal/config"
 	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/plugins"
@@ -21,7 +23,7 @@ const privacyHelp = `Usage: crit-team privacy [--repo PATH]
        crit-team privacy deny PATH
        crit-team privacy isolate PLUGIN on|off
 
-Only approved repositories can use ai-review or auto-review. Allowing a
+Only approved repositories can use AI providers, custom Story generators or agent_cmd. Allowing a
 repository again without --background removes its background grant.
 Global off overrides all grants. AI settings do not govern external agents
 or independent programs. Inspect a plugin before enabling it.`
@@ -81,7 +83,7 @@ func privacy(args []string) error {
 	if p.Disabled() {
 		global = "off"
 	}
-	fmt.Printf("Built-in AI providers · %s\n", global)
+	fmt.Printf("AI and custom generators · %s\n", global)
 	if os.Getenv("CRIT_TEAM_AI") != "" {
 		fmt.Println("CRIT_TEAM_AI overrides saved grants in this process.")
 	}
@@ -107,8 +109,11 @@ func privacy(args []string) error {
 	if ai {
 		fmt.Println("AI providers receive visible changes and commit context. The executable determines the destination.")
 	}
+	if globalCfg, _, err := config.LoadConfigFile(config.GlobalConfigPath()); err == nil && globalCfg.AgentCmd != "" {
+		fmt.Printf("agent_cmd · configured · access %s · on request, code context and comments. The program determines the destination.\n", switchLabel(mode != "off"))
+	}
 	if cfg.Story != "" {
-		fmt.Println("Custom story generator · visible diff on request, outside built-in AI controls.")
+		fmt.Printf("Story generator %s · visible diff on request · access %s\n", cfg.Story, switchLabel(mode != "off" || (cfg.Story == "file-guide" && cfg.CommandPermissions(cfg.Story).Origin == "bundled")))
 	}
 	if cfg.Minimal {
 		fmt.Println("Minimal profile · optional plugins are paused.")
@@ -132,18 +137,32 @@ func privacy(args []string) error {
 		}
 		lines = append(lines, fmt.Sprintf("  %s · %s · %s", name, kind, strings.Join(labels, ", ")))
 	}
-	for name, cmd := range cfg.Plugins {
+	for name := range cfg.Plugins {
 		if enabled, set := cfg.Extensions[name]; set && !enabled {
 			continue
 		}
 		if !cfg.Enabled(name) && !slices.Contains(cfg.Sources, name) && cfg.Notifier != name && cfg.Sound != name && cfg.Story != name {
 			continue
 		}
-		access := plugins.Permissions{}
-		if strings.HasPrefix(filepath.Base(cmd.Program), "python3") {
-			access = plugins.ConfiguredCommandPermissions(root, name, cmd.Args)
-		}
+		access := cfg.CommandPermissions(name)
 		describe(name, "command", access)
+		args := cfg.Plugins[name].Args
+		if access.Origin == "bundled" && len(args) > 5 {
+			switch name {
+			case "ai-review", "auto-review", "visual-diff":
+				lines = append(lines, fmt.Sprintf("  %s · provider %q · destination set by provider", name, filepath.Base(args[5])))
+			case "github":
+				lines = append(lines, "  github · github.com via gh")
+			case "gitlab", "forgejo":
+				origin := args[5]
+				if name == "gitlab" {
+					origin = "https://" + origin
+				}
+				if u, err := url.Parse(origin); err == nil && u.Host != "" && u.User == nil {
+					lines = append(lines, fmt.Sprintf("  %s · host %q", name, u.Host))
+				}
+			}
+		}
 	}
 	for _, name := range plugins.ExtensionNames() {
 		spec, _ := plugins.Lookup(name)
@@ -154,13 +173,27 @@ func privacy(args []string) error {
 			describe(name, "command", plugins.BundledPermissions(name))
 		}
 		if spec.Browser {
-			describe(name, "browser", plugins.ConfiguredUIPermissions(root, name, cfg.UIPlugins[name]))
+			revision := cfg.UIPlugins[name]
+			if name == "review-sequence" {
+				embed, selected, err := cfg.SequenceRevision()
+				if err != nil {
+					return errors.New("check inbox-view.json before inspecting plugin access")
+				}
+				if !embed {
+					continue
+				}
+				revision = selected
+			}
+			describe(name, "browser", plugins.ConfiguredUIPermissions(root, name, revision))
 		}
 	}
 	for _, name := range []string{"inbox", "reactions"} {
 		if cfg.UIPlugins[name] != "off" {
 			describe(name, "browser", plugins.ConfiguredUIPermissions(root, name, cfg.UIPlugins[name]))
 		}
+	}
+	if cfg.Enabled("review-estimator") && !cfg.Enabled("review-analytics") {
+		describe("review-analytics", "browser", plugins.BundledPermissions("review-analytics"))
 	}
 	sort.Strings(lines)
 	for _, line := range lines {

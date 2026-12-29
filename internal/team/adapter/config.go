@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"unicode/utf8"
@@ -138,28 +139,42 @@ func validateReactions(labels map[string]string) error {
 	return nil
 }
 
-// UI reads only the selected extension so a missing Inbox does not block a review.
-// Only Inbox consumes these settings. Live reviews from earlier versions
-// still read the same team.json on every page load.
-func (c Config) InboxView() (bool, []byte, error) {
+// CommandPermissions reports unknown access for unrecognized launchers.
+func (c Config) CommandPermissions(name string) plugins.Permissions {
+	cmd := c.Plugins[name]
+	python, err := exec.LookPath("python3")
+	current, e := os.Stat(python)
+	installed, f := os.Stat(cmd.Program)
+	if err != nil || e != nil || f != nil || !os.SameFile(current, installed) {
+		return plugins.Permissions{Origin: "unknown"}
+	}
+	return plugins.ConfiguredCommandPermissions(c.root, name, cmd.Args)
+}
+
+func (c Config) SequenceRevision() (bool, string, error) {
 	var view struct {
 		Embed    bool
 		Sequence string
 	}
 	raw, err := os.ReadFile(filepath.Join(c.root, "inbox-view.json"))
 	if errors.Is(err, os.ErrNotExist) || c.Minimal {
-		return false, nil, nil
+		return false, "", nil
 	}
 	if err != nil {
-		return false, nil, err
+		return false, "", err
 	}
 	if err := json.Unmarshal(raw, &view); err != nil {
-		return false, nil, fmt.Errorf("inbox-view.json: %w", err)
+		return false, "", fmt.Errorf("inbox-view.json: %w", err)
 	}
-	if !view.Embed || !c.Enabled("review-sequence") {
-		return view.Embed, nil, nil
+	return view.Embed, view.Sequence, nil
+}
+
+func (c Config) InboxView() (bool, []byte, error) {
+	embed, revision, err := c.SequenceRevision()
+	if err != nil || !embed || !c.Enabled("review-sequence") {
+		return embed, nil, err
 	}
-	assets, err := plugins.UI(c.root, "review-sequence", view.Sequence)
+	assets, err := plugins.UI(c.root, "review-sequence", revision)
 	return true, assets["plugin.js"], err
 }
 

@@ -118,7 +118,7 @@ def apply(binary, version, agent, tx, expected):
             write(cache, None)
     except (OSError, ValueError, KeyError, TypeError):
         print("Could not clear the cached update notice.")
-    print(f"Crit Team {version}. Restart any running Inbox when convenient. Open reviews stay live.")
+    print(f"Crit Team {version}. Restart Inbox to apply this version’s privacy rules. Open reviews retain their previous rules until restarted.")
 
 
 def fetch(source, work, running, check, cache):

@@ -59,6 +59,11 @@ print(json.dumps(dict(id=req['id'],version=1,data={'review_drafts':[]})))
         review("Approved fixture")
         self.assertEqual(len(requests), 1)
         self.assertIn("Approved fixture", requests[0]["diff"])
+        if os.environ.get("CRIT_TEST_REQUIRE_SANDBOX"):
+            self.cli("privacy", "isolate", "ai-review", "on")
+            review("Isolated provider")
+            self.assertEqual(len(requests), 1)
+            self.cli("privacy", "isolate", "ai-review", "off")
         self.assertIn("Background AI allowed", self.cli("privacy", "allow", ".", "--background"))
         self.assertIn("Background AI inactive", self.cli("privacy", "allow", "."))
         self.cli("privacy", "ai", "off")
@@ -73,6 +78,22 @@ print(json.dumps(dict(id=req['id'],version=1,data={'review_drafts':[]})))
         self.cli("privacy", fail=True)
         review("Broken policy")
         self.assertEqual(len(requests), 1)
+
+    def test_report_uses_active_plugins(self):
+        root = self.home / ".config/crit-team"
+        root.mkdir(parents=True, exist_ok=True)
+        (root / "config.json").write_text(json.dumps({"agent_cmd": "example --key PRIVATE_ARG"}))
+        report = self.cli("privacy")
+        self.assertIn("agent_cmd · configured · access off", report)
+        self.assertNotIn("PRIVATE_ARG", report)
+        self.cli("plugins", "enable", "review-sequence")
+        self.assertNotIn("review-sequence · browser", self.cli("privacy"))
+        self.cli("plugins", "enable", "inbox", "--embed")
+        self.assertIn("review-sequence · browser", self.cli("privacy"))
+        (root / "inbox-view.json").write_text(json.dumps({"embed": True, "sequence": "a" * 64}))
+        self.assertIn("review-sequence · browser · undeclared", self.cli("privacy"))
+        self.cli("plugins", "enable", "review-estimator")
+        self.assertIn("review-analytics · browser", self.cli("privacy"))
 
     def test_report_and_sandbox(self):
         self.cli("privacy", "isolate", "not-installed", "on", fail=True)
@@ -91,6 +112,13 @@ print(json.dumps(dict(id=req['id'],version=1,data={'review_drafts':[]})))
             self.assertTrue(json.loads(policy.read_text())["isolate"]["review-priority"])
             self.cli("privacy", "isolate", "review-priority", "off")
             self.assertEqual(json.loads(policy.read_text())["isolate"], {})
+            self.cli("plugins", "enable", "file-guide")
+            self.cli("privacy", "isolate", "file-guide", "on")
+            self.cli("privacy", "ai", "off")
+            url = self.cli("open", "main", "HEAD")
+            story = json.loads(self.call(url, "/api/story"))
+            self.assertEqual(story["prologue"]["overview"], "Review all changes to each file together.")
+            self.call(url, "/api/finish", {})
 
 
 if __name__ == "__main__":
