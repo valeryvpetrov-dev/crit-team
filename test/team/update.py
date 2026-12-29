@@ -139,6 +139,7 @@ class Update(unittest.TestCase):
         data = json.loads(self.settings.read_bytes())
         path = Path(data["plugins"]["file-guide"]["args"][3]).parent
         marker = path / "local.json"
+        self.assertEqual(json.loads(marker.read_bytes()), {"protocol": 1})
         changes = {}
         migration.migrate(self.paths, changes)
         self.assertEqual(changes["team"][0], changes["team"][1])
@@ -146,6 +147,8 @@ class Update(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "protocol"):
             migration.migrate(self.paths, {})
         self.assertEqual(json.loads(self.settings.read_bytes()), data)
+        manage.update("enable", "file-guide", [])
+        self.assertFalse(marker.exists())
 
     def test_corrupt_backup_stops_rollback(self):
         self.tx.commit(self.changes, lambda: None)

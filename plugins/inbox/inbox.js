@@ -615,6 +615,8 @@ async function reload(manual = false) {
     const sentAuthorization = authorization();
     const response = await fetch('/api/reviews', {headers: {Authorization: sentAuthorization}});
     if (response.status === 401) {
+      const notice = $('teamUpdate');
+      if (notice) notice.hidden = true;
       if (sentAuthorization === authorization()) localStorage.removeItem('crit-team-inbox-key');
       connection('off', t('Access required', 'Нужен ключ'));
       status.textContent = t('Open the private Inbox URL printed in your terminal.', 'Открой личную ссылку на Inbox из терминала.');

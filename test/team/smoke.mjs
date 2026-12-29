@@ -229,8 +229,13 @@ try {
   await writeFile(noticePath, JSON.stringify({current, version:'0.25.1-team.99',notes:'Mirror',local:true}));
   await page.locator('#refresh').click();
   await page.locator('#teamUpdate code').filter({hasText:'--source'}).waitFor();
-  await rm(noticePath);
+  await page.route('**/api/reviews', route => route.fulfill({status:401, body:''}), {times:1});
   await page.locator('#refresh').click();
+  await page.locator('#teamUpdate').waitFor({state:'hidden'});
+  await page.getByText('Open the private Inbox URL printed in your terminal.', {exact:true}).waitFor();
+  await rm(noticePath);
+  await page.goto('about:blank');
+  await page.goto(inboxLink);
   await page.locator('#teamUpdate').waitFor({state:'hidden'});
   const inboxUI = await sharedUI();
   assert.deepEqual(inboxUI, {css:['/theme.css','/crit-palette.css','/style.css','/crit-team.css'], components:true});
