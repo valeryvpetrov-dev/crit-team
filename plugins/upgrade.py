@@ -1,5 +1,7 @@
 """Crit Team source updates. Only an explicit update may build or install code."""
 import argparse
+import json
+import signal
 import os
 import re
 import subprocess
@@ -110,6 +112,12 @@ def apply(binary, version, agent, tx, expected):
         doctor(installed)
 
     tx.commit(changes, verify)
+    cache = paths["team"].parent / "available-update.json"
+    try:
+        if cache.exists() and number(json.loads(read(cache))["version"]) <= number(version):
+            write(cache, None)
+    except (OSError, ValueError, KeyError, TypeError):
+        print("Could not clear the cached update notice.")
     print(f"Crit Team {version}. Restart any running Inbox when convenient. Open reviews stay live.")
 
 
@@ -118,8 +126,20 @@ def fetch(source, work, running, check, cache):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0")
     def git(*args):
-        return subprocess.check_output(["git", "-c", "core.hooksPath=/dev/null", *args],
-                                       cwd=work, env=env, timeout=90, text=True).strip()
+        cmd = ["git", "-c", "core.hooksPath=/dev/null", *args]
+        with subprocess.Popen(cmd, cwd=work, env=env, start_new_session=True,
+                              stdout=subprocess.PIPE, text=True) as process:
+            try:
+                output, _ = process.communicate(timeout=90)
+            except BaseException:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, cmd)
+            return output.strip()
 
     tags = {}
     for line in git("ls-remote", "--refs", "--tags", source, "team-*").splitlines():
@@ -145,8 +165,10 @@ def fetch(source, work, running, check, cache):
             text = git("show", ref + ":CHANGELOG.md")
             section = text.partition("## " + version + "\n")[2].split("\n## ", 1)[0].strip()
             changes = section or changes
-        write(cache, encoded(dict(current=running, version=version, notes=changes[:1200])))
-        print(f"Crit Team {version} available. Run crit-team update.")
+        local = source != ORIGIN
+        write(cache, encoded(dict(current=running, version=version, notes=changes[:1200], local=local)))
+        hint = " with the same --source path" if local else ""
+        print(f"Crit Team {version} available. Run crit-team update{hint}.")
         return
     git("checkout", "--quiet", "--detach", ref)
     env.update(GOWORK="off", GOFLAGS="", GOENV="off")
@@ -213,5 +235,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except KeyboardInterrupt:
+        sys.exit(130)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
         sys.exit(f"Update failed: {exc}")

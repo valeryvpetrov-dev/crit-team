@@ -2,11 +2,13 @@
 package plugins
 
 import (
+	"context"
 	"embed"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 )
 
 // Help is served as read-only documentation by the local Inbox.
@@ -46,20 +48,20 @@ var catalog embed.FS
 // Run uses an isolated Python interpreter. Never discover an executable
 // manager in the repository under review. Enabled plugins live in user config.
 func Run(args []string) error {
-	return runPython(args, nil)
+	return runPython(context.Background(), args, nil)
 }
 
 // Upgrade runs the migration code embedded in this release, never a module
 // discovered in the repository under review.
-func Upgrade(command, version string, args []string, skill []byte) error {
+func Upgrade(ctx context.Context, command, version string, args []string, skill []byte) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return runPython(append([]string{exe, version, command}, args...), skill)
+	return runPython(ctx, append([]string{exe, version, command}, args...), skill)
 }
 
-func runPython(args []string, skill []byte) error {
+func runPython(ctx context.Context, args []string, skill []byte) error {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return fmt.Errorf("install Python 3.9+ to manage plugins")
@@ -80,7 +82,9 @@ func runPython(args []string, skill []byte) error {
 		}
 	}
 	const launch = "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1),run_name='__main__')"
-	cmd := exec.Command(python, append([]string{"-I", "-B", "-X", "utf8", "-c", launch, dir, entry}, args...)...)
+	cmd := exec.CommandContext(ctx, python, append([]string{"-I", "-B", "-X", "utf8", "-c", launch, dir, entry}, args...)...)
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = 4 * time.Second
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }

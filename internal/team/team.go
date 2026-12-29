@@ -190,6 +190,7 @@ type Queue struct {
 }
 
 type UpdateNotice struct {
+	Local   bool   `json:"local,omitempty"`
 	Current string `json:"current"`
 	Version string `json:"version"`
 	Notes   string `json:"notes"`

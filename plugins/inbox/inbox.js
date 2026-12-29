@@ -637,6 +637,9 @@ async function reload(manual = false) {
       if (data.update) {
         notice.querySelector('summary').textContent = 'Crit Team ' + data.update.version + ' ' + t('available', 'доступен');
         notice.querySelector('p').textContent = data.update.notes;
+        notice.querySelector('code').textContent = data.update.local
+          ? t('Run crit-team update with the same --source path.', 'Укажи прежний путь --source в команде crit-team update.')
+          : 'crit-team update';
       }
     }
     connection('', t('Auto-refresh', 'Автообновление'));

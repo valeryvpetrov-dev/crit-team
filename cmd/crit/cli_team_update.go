@@ -13,7 +13,9 @@ import (
 )
 
 func runUpgrade(command string) func([]string) {
-	return func(args []string) { clicmd.Exit(plugins.Upgrade(command, version, args, managedSkill(teamSkill))) }
+	return func(args []string) {
+		clicmd.Exit(plugins.Upgrade(context.Background(), command, version, args, managedSkill(teamSkill)))
+	}
 }
 
 // Reading this cache never contacts GitHub. Missing notices must not delay reviews.

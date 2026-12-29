@@ -6,6 +6,7 @@ import re
 import subprocess as sp
 import tempfile
 import time
+import signal
 import urllib.parse as url
 import urllib.request as http
 
@@ -58,6 +59,7 @@ def exercise(work, release):
     team("plugins", "enable", "--local", "private-notes", cwd=home)
     config = json.loads(cfg.read_bytes())
     command = config["plugins"]["github"]
+    command["operations"].reverse()
     command["timeout_seconds"] = 37
     command["environment"] = ["MY_REVIEW_FLAG", "XDG_CONFIG_HOME"]
     config["Plugins"] = config.pop("plugins")
@@ -99,7 +101,7 @@ def exercise(work, release):
         if release == 18:
             assert new["ui_plugins"]["review-delivery"] != config["ui_plugins"]["review-delivery"]
             assert new["plugins"]["github"]["args"][3] != command["args"][3]
-        for field in ("environment", "timeout_seconds"):
+        for field in ("environment", "timeout_seconds", "operations"):
             assert new["plugins"]["github"][field] == command[field]
         assert new["plugins"]["github"]["args"][4:] == command["args"][4:]
         assert new["plugins"]["private-notes"] == config["Plugins"]["private-notes"]
@@ -115,10 +117,54 @@ def exercise(work, release):
         print(f".{release} → .21 → .{release}: profile, skills, live story and comments retained", flush=True)
         if release == 20:
             run("sh", "install.sh")
+            check_opt_in(env, binary, home)
             future_release(repo, git, team, binary, cfg)
             assert api("comments") == comments
     finally:
         team("stop", "--all")
+
+
+def check_opt_in(env, binary, home):
+    # Only the release checker uses git ls-remote in this empty profile.
+    scratch = home / "opt-in"
+    scratch.mkdir()
+    log = scratch / "requests"
+    fake = scratch / "git"
+    fake.write_text("""#!/bin/sh
+case " $* " in
+    *" ls-remote "*) echo checked >> "$REQUESTS"; sleep 60 ;;
+    *) exec "$REAL_GIT" "$@" ;;
+esac
+""")
+    fake.chmod(0o700)
+    env = dict(env, HOME=str(scratch), PATH=str(scratch) + ":" + env["PATH"],
+               REQUESTS=str(log), REAL_GIT=sp.check_output(["which", "git"], text=True).strip())
+    for enabled in (False, True):
+        flags = ["--check-updates"] if enabled else []
+        with sp.Popen([binary, "inbox", "--port", "0", *flags], cwd=scratch, env=env,
+                      text=True, stdout=sp.PIPE) as process:
+            try:
+                addr = url.urlparse(process.stdout.readline().strip())
+                request = http.Request(f"http://127.0.0.1:{addr.port}/api/reviews",
+                                       headers={"Authorization": "Bearer " + addr.fragment.split("=")[1]})
+                for _ in range(2):
+                    with http.build_opener(http.ProxyHandler({})).open(request, timeout=5) as response:
+                        assert response.status == 200
+                for _ in range(50 if enabled else 8):
+                    if log.exists():
+                        break
+                    time.sleep(.05)
+                assert log.exists() == enabled
+                if enabled:
+                    assert log.read_text().splitlines() == ["checked"]
+            finally:
+                process.send_signal(signal.SIGINT)
+                try:
+                    process.wait(timeout=8)
+                except sp.TimeoutExpired:
+                    process.kill()
+                    raise
+    assert not list(Path(env["TMPDIR"]).glob("crit-catalog-*"))
 
 
 def future_release(repo, git, team, binary, cfg):
@@ -132,11 +178,12 @@ def future_release(repo, git, team, binary, cfg):
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Fixture")
     git("tag", "team-0.25.1-22")
     args = ("--source", str(repo))
-    team("update", "--check", *args)
+    assert "same --source" in team("update", "--check", *args)
     assert binary.read_bytes() == old
     assert json.loads(cfg.with_name("available-update.json").read_bytes())["notes"] == "Improved search."
     team("update", *args)
     assert "0.25.1-team.22" in team("--version")
+    assert not cfg.with_name("available-update.json").exists()
     assert "Already up to date" in team("update", *args)
     team("rollback")
     assert binary.read_bytes() == old and cfg.read_bytes() == settings

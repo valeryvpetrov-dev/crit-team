@@ -76,6 +76,27 @@ class Transaction:
         self.previous = root / "previous.json"
         directory(root)
 
+    def discard(self, raw):
+        # A previous backup can be retired only after the new journal is durable.
+        # Leave unexpected files and manually modified backups alone.
+        if not raw:
+            return
+        try:
+            record = json.loads(raw)
+            folder = self.root / record["backup"]
+            if folder.parent != self.root or not folder.name.startswith("backup-") or folder.is_symlink():
+                return
+            files = record["files"]
+            if not set(files).issubset(self.paths):
+                return
+            for key, entry in files.items():
+                target = folder / key
+                if entry["before"] and digest(read(target)) == entry["before"]:
+                    target.unlink()
+            folder.rmdir()
+        except (OSError, ValueError, KeyError, TypeError):
+            print("Kept a modified or inaccessible backup.")
+
     def rollback(self, interrupted=False):
         journal = self.pending if interrupted else self.previous
         raw = read(journal)
@@ -105,6 +126,7 @@ class Transaction:
         for path, data, mode in restore:
             write(path, data, mode)
         write(self.pending, None)
+        self.discard(raw)
         print("Restored previous installation. Existing reviews were left running.")
 
     def recover(self):
@@ -126,6 +148,7 @@ class Transaction:
         if not files:
             print("Already up to date.")
             return
+        superseded = read(self.previous)
         backup = Path(tempfile.mkdtemp(dir=self.root, prefix="backup-"))
         for key in files:
             if changes[key][0] is not None:
@@ -144,4 +167,5 @@ class Transaction:
                 self.recover()
             raise
         sync_dir(self.root)
+        self.discard(superseded)
         print(f"Backup: {backup}\nRun crit-team rollback to undo this update.")

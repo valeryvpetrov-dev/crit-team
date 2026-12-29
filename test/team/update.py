@@ -44,6 +44,21 @@ class Update(unittest.TestCase):
         self.assertEqual(self.binary.stat().st_mode & 0o777, 0o711)
         self.assertFalse(self.tx.pending.exists())
 
+    def test_null_arguments_are_valid_for_external_commands(self):
+        raw = b'{"plugins":{"custom":{"program":"/bin/true","args":null}}}'
+        self.settings.write_bytes(raw)
+        changes = {}
+        migration.migrate(self.paths, changes)
+        self.assertEqual(changes["team"], (raw, raw))
+
+    def test_only_the_last_backup_is_retained(self):
+        self.tx.commit(self.changes, lambda: None)
+        self.tx.commit({"binary": (b"new", b"next")}, lambda: None)
+        self.assertEqual(len(list(self.tx.root.glob("backup-*"))), 1)
+        self.tx.rollback()
+        self.assertEqual(self.binary.read_bytes(), b"new")
+        self.assertFalse(list(self.tx.root.glob("backup-*")))
+
     def test_write_failure(self):
         write = transaction.write
 
@@ -81,7 +96,9 @@ class Update(unittest.TestCase):
         self.binary.write_bytes(b"edited")
         with self.assertRaisesRegex(ValueError, "Save changes"):
             self.tx.rollback()
-        self.assertTrue(self.paths["schema"].exists())
+        self.assertEqual(self.binary.read_bytes(), b"edited")
+        self.assertEqual(self.settings.read_bytes(), self.changes["team"][1])
+        self.assertEqual(self.paths["schema"].read_bytes(), self.changes["schema"][1])
         self.binary.write_bytes(b"new")
         self.tx.rollback()
         self.original()

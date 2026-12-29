@@ -110,8 +110,12 @@ func teamInbox(args []string) error {
 	url := "http://" + listener.Addr().String() + "/#key=" + token
 	fmt.Println(url)
 	if *checkUpdates {
+		checkCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
 		go func() {
-			if err := plugins.Upgrade("update", version, []string{"--check"}, managedSkill(teamSkill)); err != nil {
+			defer close(done)
+			if err := plugins.Upgrade(checkCtx, "update", version, []string{"--check"}, managedSkill(teamSkill)); err != nil && checkCtx.Err() == nil {
 				fmt.Fprintln(os.Stderr, "Could not check for updates:", err)
 			}
 		}()

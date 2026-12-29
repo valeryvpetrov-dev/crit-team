@@ -56,7 +56,7 @@ def publish(dest, files):
 
 def command(folder, name, config):
     fields = manage.unique([(k.lower(), v) for k, v in config.items()])
-    args = fields.get("args", [])
+    args = fields.get("args") or []
     if len(args) < 5 or args[:3] != ["-I", "-X", "utf8"]:
         return "external"
     path = Path(args[3]).parent
@@ -65,7 +65,9 @@ def command(folder, name, config):
     path = revision(folder, name, path.name)
     if local(path) or path.name not in HISTORY.get(name, {}).get("command", []):
         return "local"
-    if fields.get("operations") != manage.operations(name, SPECS[name]):
+    operations = fields.get("operations")
+    if (not isinstance(operations, list) or not all(isinstance(op, str) for op in operations)
+            or sorted(operations) != sorted(manage.operations(name, SPECS[name]))):
         raise ValueError(f"Unsupported operations for {name}. Check the plugin contract.")
     runner, code = read(path / "runner.py"), read(path / "plugin.py")
     if not runner or not code:
