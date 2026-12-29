@@ -111,7 +111,7 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 		defer os.RemoveAll(work)
 		scratch := work
 		if runtime.GOOS == "linux" {
-			scratch = "/tmp"
+			scratch = linuxScratch
 		}
 		args, files := isolatedRunner(c.Args, scratch, c.bundled != "")
 		var cleanup func()

@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const linuxScratch = "/scratch"
+
 var errSandboxUnavailable = errors.New("plugin isolation unavailable: a working sandbox-exec (macOS) or bubblewrap (Linux) is required")
 
 // Isolated requires OS-enforced isolation for every invocation of this command.
@@ -79,7 +81,7 @@ func sandboxCommand(ctx context.Context, program string, args, extraFiles []stri
 		cmd = exec.CommandContext(ctx, "/usr/bin/sandbox-exec", append([]string{"-p", macProfile(resolved, work, files), resolved}, args...)...)
 		cmd.Dir = work
 	case "linux":
-		work = "/tmp"
+		work = linuxScratch
 		cmd, cleanup, err = linuxSandboxCommand(ctx, program, resolved, files, args)
 		if err != nil {
 			return nil, nil, err

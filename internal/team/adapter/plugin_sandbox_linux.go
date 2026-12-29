@@ -74,7 +74,7 @@ func networkFilter() (*os.File, error) {
 func linuxSandboxArgs(program, resolved string, files, args []string) []string {
 	flags := []string{
 		"--unshare-all", "--unshare-user", "--disable-userns", "--new-session", "--die-with-parent",
-		"--seccomp", "3", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/tmp", "--umask", "077",
+		"--seccomp", "3", "--dev", "/dev", "--tmpfs", linuxScratch, "--chdir", linuxScratch,
 	}
 	// Mount only system runtimes and tools. In particular, omit /usr/local, /etc,
 	// /proc, /run and each user's home. Mount users' inputs one file at a time.
