@@ -1,0 +1,11 @@
+[
+  "browser_page",
+  "local_api",
+  "review_content",
+  "plugin_data",
+  "network_https",
+  "host_cli",
+  "credential_cli",
+  "credential_environment",
+  "publish_confirmed"
+]

@@ -22,6 +22,7 @@ UI_FILES = {
     "reactions": ("defaults.json", "reactions.js"),
 }
 EXTENSIONS = json.loads((ROOT / "extensions.json").read_text(encoding="utf-8"))
+PERMISSION_LABELS = json.loads((ROOT / "permission-labels.json").read_text(encoding="utf-8"))
 
 
 def operations(name, spec):
@@ -48,9 +49,50 @@ def check_protocol(spec):
         raise ValueError("This build supports plugin protocol 1 only")
 
 
-def mark_origin(dest, source, spec):
+def read_permissions(source, name):
+    path = source / name / "permissions.json"
+    if not path.is_symlink() and not path.exists():
+        return None
+    if path.is_symlink() or not path.is_file() or path.stat().st_size > 4096:
+        raise ValueError(f"{name} has an invalid permissions.json")
+    try:
+        access = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, UnicodeError):
+        raise ValueError(f"{name} has an invalid permissions.json") from None
+    if (not isinstance(access, list) or not access
+            or any(not isinstance(item, str) or item not in PERMISSION_LABELS for item in access)
+            or len(set(access)) != len(access)):
+        raise ValueError(f"{name} has an invalid permissions.json. Use distinct access categories from AUTHORING.md.")
+    return access
+
+
+def show_permissions(local, name, access):
+    origin = "local" if local else "bundled"
+    if access is None:
+        print(f"  {name} ({origin}) has undeclared access. Actual access is unknown.", flush=True)
+        return
+    print(f"  {name} ({origin}) declares this access", flush=True)
+    for category in access:
+        print("    -", PERMISSION_LABELS[category], flush=True)
+
+
+def explain_permissions():
+    print("Access declarations describe expected behavior. Runtime access depends on the plugin and its isolation settings.",
+          flush=True)
+
+
+def save_permissions(dest, local, access, files):
+    path = dest / "permissions.json"
+    if not local or access is None:
+        path.unlink(missing_ok=True)
+        return
+    pins = {filename: hashlib.sha256(content).hexdigest() for filename, content in files.items()}
+    write(path, json.dumps({"access": access, "files": pins}).encode())
+
+
+def mark_origin(dest, local, spec):
     marker = dest / "local.json"
-    if source != ROOT:
+    if local:
         write(marker, json.dumps({"protocol": spec.get("protocol", 1)}).encode())
     else:
         marker.unlink(missing_ok=True)
@@ -196,7 +238,7 @@ def ui_package(source, name):
     return digest.hexdigest(), files
 
 
-def install_ui(folder, source, name):
+def install_ui(folder, source, name, access, local):
     revision, files = ui_package(source, name)
     dest = folder / revision
     if dest.is_symlink():
@@ -204,11 +246,12 @@ def install_ui(folder, source, name):
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     for filename, content in files.items():
         write(dest / filename, content)
-    mark_origin(dest, source, {})
+    mark_origin(dest, local, {})
+    save_permissions(dest, local, access, files)
     return revision
 
 
-def install(folder, name, spec, args, old, source, watch):
+def install(folder, name, spec, args, old, source, watch, access, local):
     runner = (ROOT / "runner.py").read_bytes()
     code = (source / name / "plugin.py").read_bytes()
     validate_entry(name, spec, code)
@@ -225,7 +268,12 @@ def install(folder, name, spec, args, old, source, watch):
     data.mkdir(mode=0o700, exist_ok=True)
     write(dest / "runner.py", runner)
     write(dest / "plugin.py", code)
-    mark_origin(dest, source, spec)
+    mark_origin(dest, local, spec)
+    files = {"runner.py": runner, "plugin.py": code}
+    helper = dest / "forgejo_api.py"
+    if helper.is_file():
+        files[helper.name] = helper.read_bytes()
+    save_permissions(dest, local, access, files)
     command = dict(old or {})
     command.update(program=sys.executable, operations=operations(name, spec),
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
@@ -259,9 +307,20 @@ def viewer_settings(root):
     return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique) if path.exists() else {}
 
 
-def update(action, name, values, source=ROOT, watch=None, settings=None):
+def update(action, name, values, source=ROOT, watch=None, settings=None, local=False):
     if watch is not None and (name not in ("github", "gitlab") or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
         raise ValueError("Use --watch with a positive PR or MR number for github or gitlab")
+    if action == "enable":
+        local = local or source != ROOT
+        spec = dict(catalog(source)).get(name)
+        if not spec:
+            raise ValueError(f"Unknown plugin {name}. Run plugins list or use --local for ./plugins.")
+        access = read_permissions(source, name)
+        explain_permissions()
+        show_permissions(local, name, access)
+        if name in ("ai-review", "auto-review"):
+            print("  Allow a provider for a repository with crit-team privacy allow /path/to/repo.")
+            print("  Background analysis requires the explicit --background option.", flush=True)
     root = profile()
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (root / ".catalog.lock").open("a") as lock:
@@ -311,8 +370,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             if old and name not in extensions:
                 raise ValueError("Existing plugin has the same name")
             if enabled:
-                spec = dict(catalog(source)).get(name)
-                if not spec or spec["kind"] != "extension":
+                if spec["kind"] != "extension":
                     raise ValueError("Missing extension package")
                 if name == "agent-workflow" and values:
                     params = arguments({"kind": "extension", "arguments": ["executable"]}, values)
@@ -321,9 +379,9 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                 else:
                     params = arguments(spec, values)
                 if operations(name, spec):
-                    plugins[name] = install(folder, name, spec, params, old, source, watch)
+                    plugins[name] = install(folder, name, spec, params, old, source, watch, access, local)
                 if browser_extension(name):
-                    revision = install_ui(folder, source, name)
+                    revision = install_ui(folder, source, name, access, local)
                     if name == "review-sequence":
                         viewer["sequence"] = revision
                     else:
@@ -334,10 +392,9 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                 config["ui_plugins"] = {}
             ui = config["ui_plugins"]
             if action == "enable":
-                spec = dict(catalog(source)).get(name)
-                if not spec or spec["kind"] != name or values:
+                if spec["kind"] != name or values:
                     raise ValueError(f"Expected a {name} UI package without arguments")
-                ui[name] = install_ui(folder, source, name)
+                ui[name] = install_ui(folder, source, name, access, local)
                 for key, value in (settings or {}).items():
                     if key == "inbox_embed":
                         viewer["embed"] = value
@@ -352,9 +409,6 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
                 raise ValueError("A different command already uses sound. Rename it in team.json first.")
             config["sound"] = "off"
         elif action == "enable":
-            spec = dict(catalog(source)).get(name)
-            if not spec:
-                raise ValueError(f"Unknown plugin {name}. Run plugins list or use --local for ./plugins.")
             kind = spec["kind"]
             # A notifier and a sound player both implement events.notify.
             # Comparing only operations would allow overwriting the other role.
@@ -368,7 +422,7 @@ def update(action, name, values, source=ROOT, watch=None, settings=None):
             if old and old["operations"] != OPERATIONS[kind]:
                 raise ValueError("Disable the old plugin before changing its kind")
             params = arguments(spec, values)
-            plugins[name] = install(folder, name, spec, params, old, source, watch)
+            plugins[name] = install(folder, name, spec, params, old, source, watch, access, local)
             if kind == "source":
                 if name not in sources:
                     config["sources"] = sources + [name]
@@ -407,7 +461,10 @@ def scaffold(name, kind):
     target.mkdir()
     write(target / "plugin.json", (json.dumps(spec, indent=2) + "\n").encode())
     write(target / "plugin.py", code)
-    print(f"Created {target}. Edit both files, then run crit-team plugins check --local.")
+    access = read_permissions(ROOT, example)
+    if access is not None:
+        write(target / "permissions.json", (json.dumps(access, indent=2) + "\n").encode())
+    print(f"Created {target}. Edit the plugin and its access declaration, then run crit-team plugins check --local.")
     if kind not in ("notifier", "sound"):
         print("Crit renders your JSON with the active theme. See plugins/README.md for UI examples.")
 
@@ -481,24 +538,25 @@ def main():
             sub.add_argument("name")
             sub.add_argument("values", nargs="*")
     args = parser.parse_args()
-    source = Path.cwd() / "plugins" if getattr(args, "local", False) else ROOT
+    local = getattr(args, "local", False)
+    source = Path.cwd() / "plugins" if local else ROOT
     if args.action == "status":
         return status()
     if args.action in ("list", "check"):
         specs = dict(catalog(source))
         if not specs:
             raise ValueError("No plugins found")
+        explain_permissions()
         for name, spec in specs.items():
+            access = read_permissions(source, name)
             if args.action == "check":
-                if spec["kind"] in UI_FILES:
+                is_ui = spec["kind"] in UI_FILES
+                relevant_operations = [] if is_ui else operations(name, spec)
+                if is_ui or browser_extension(name):
                     ui_package(source, name)
-                    print("OK", name, "· UI package")
-                    continue
-                if browser_extension(name):
-                    ui_package(source, name)
-                if operations(name, spec):
+                if relevant_operations:
                     validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
-                print("OK", name, "·", ", ".join(operations(name, spec)) or "UI package")
+                print("OK", name, "·", ", ".join(relevant_operations) or "UI package")
             else:
                 suffix = ["[VOLUME] [ready|finished|all]"] if spec["kind"] == "sound" else []
                 if name == "agent-workflow":
@@ -515,13 +573,14 @@ def main():
                         # Keep listing manifests while editing. check and enable report errors.
                         pass
                 print(" ".join([name, *spec["arguments"], *suffix]), "—", spec["description"])
+            show_permissions(local, name, access)
         return
     if not NAME.fullmatch(args.name):
         raise ValueError("Invalid plugin name")
     if args.action == "new":
         return scaffold(args.name, args.kind)
     settings = ui_settings(args.name, args) if args.action == "enable" else {}
-    update(args.action, args.name, getattr(args, "values", []), source, getattr(args, "watch", None), settings)
+    update(args.action, args.name, getattr(args, "values", []), source, getattr(args, "watch", None), settings, local=local)
 
 
 if __name__ == "__main__":

@@ -239,6 +239,53 @@ class Catalog(unittest.TestCase):
         finally:
             run("stop", "--all")
 
+    def test_permission_declarations_and_legacy_packages(self):
+        for command in ("list", "check"):
+            output = self.manage(command)
+            self.assertIn("github (bundled) declares this access", output)
+            self.assertIn("Read the selected Git repository", output)
+            self.assertIn("User-configured external executable", output)
+        self.assertFalse(self.config.exists())
+
+        self.manage("new", "custom-guide")
+        guide = self.catalog / "custom-guide"
+        manifest = guide / "permissions.json"
+        self.assertEqual(json.loads(manifest.read_text()), ["review_content"])
+        manifest.write_text('["configured_files", "review_content"]')
+        code = guide / "plugin.py"
+        code.write_text("raise RuntimeError('plugin execution')\n" + code.read_text())
+        for command in ("list", "check"):
+            output = self.manage(command, "--local")
+            self.assertIn("custom-guide (local) declares this access", output)
+            self.assertIn("Files in a user-selected folder", output)
+        output = self.manage("enable", "--local", "custom-guide")
+        self.assertLess(output.index("Files in a user-selected folder"), output.index("Updated"))
+        revision = Path(self.settings()["plugins"]["custom-guide"]["args"][3]).parent
+        snapshot = json.loads((revision / "permissions.json").read_text())
+        self.assertEqual(snapshot["access"], ["configured_files", "review_content"])
+        self.assertEqual(set(snapshot["files"]), {"runner.py", "plugin.py"})
+
+        manifest.unlink()
+        self.assertIn("custom-guide (local) has undeclared access", self.manage("check", "--local"))
+        self.assertIn("Actual access is unknown", self.manage("enable", "--local", "custom-guide"))
+        self.assertFalse((revision / "permissions.json").exists())
+        self.assertEqual(self.settings()["story_generator"], "custom-guide")
+
+    def test_invalid_permissions_leave_configuration_intact(self):
+        self.manage("enable", "finish-board")
+        before = self.config.read_bytes()
+        manifest = self.catalog / "finish-board/permissions.json"
+        for invalid in ('null', '[]', '{}', '["review_content", "review_content"]',
+                        '["/example/private.repo"]', '["\\u001b[0m"]', '[true]'):
+            manifest.write_text(invalid)
+            for args in (("list",), ("check",), ("enable", "finish-board")):
+                self.manage(args[0], "--local", *args[1:], fail=True)
+            self.assertEqual(before, self.config.read_bytes())
+        manifest.unlink()
+        manifest.symlink_to(self.config)
+        self.manage("enable", "--local", "finish-board", fail=True)
+        self.assertEqual(before, self.config.read_bytes())
+
     def test_scaffold_and_check_without_execution(self):
         for kind in ("story_generator", "source", "notifier"):
             name = "custom-" + kind.replace("_", "-")

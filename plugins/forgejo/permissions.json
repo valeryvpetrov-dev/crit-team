@@ -1,0 +1,8 @@
+[
+  "network_https",
+  "credential_environment",
+  "git",
+  "repository_read",
+  "review_content",
+  "review_metadata"
+]

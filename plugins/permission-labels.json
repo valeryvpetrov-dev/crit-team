@@ -1,0 +1,21 @@
+{
+  "agent_launcher": "Optional local agent launcher",
+  "audio_program": "Local audio programs and temporary audio files",
+  "browser_page": "Review content and UI in the browser",
+  "configured_executable": "User-configured external executable",
+  "configured_files": "Files in a user-selected folder",
+  "credential_cli": "Credentials managed by the host CLI",
+  "credential_environment": "Forgejo token from the environment",
+  "external_destination": "Network access and destination depend on the executable",
+  "git": "Git executable",
+  "host_cli": "GitHub CLI (gh) or GitLab CLI (glab), as applicable",
+  "local_api": "Local Crit API and its review data",
+  "network_https": "HTTPS requests to the review host",
+  "plugin_data": "Local plugin data files",
+  "publish_confirmed": "Send review decisions, comments or replies after confirmation",
+  "repository_read": "Read the selected Git repository",
+  "review_content": "Local review content, including code or discussions",
+  "review_metadata": "Review metadata and assignment details",
+  "revision_context": "Revision IDs and changed line locations",
+  "snapshot_request": "Ask Crit to prepare local Git snapshots"
+}

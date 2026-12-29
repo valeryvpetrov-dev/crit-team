@@ -10,7 +10,15 @@ Run this once in your Crit Team checkout or an empty working directory.
 crit-team plugins new my-guide --kind story_generator
 ```
 
-The command creates `plugin.json` and `plugin.py` in `plugins/my-guide`. The folder name is the plugin name. Set a short `description` in the manifest. Keep `kind` set to `story_generator` and `arguments` set to an empty array.
+The command creates `plugin.json`, `plugin.py` and `permissions.json` in `plugins/my-guide`. The folder name is the plugin name. Set a short `description` in the manifest. Keep `kind` set to `story_generator` and `arguments` set to an empty array.
+
+### Declare what your plugin accesses
+
+Keep `permissions.json` next to `plugin.json`. It contains a JSON array with one or more distinct access categories. For the guide template, the declaration is `["review_content"]`. Update the list when the plugin starts reading files, using the network, accessing credentials or calling another program. Draw category names from `plugins/permission-labels.json` in the source checkout.
+
+`crit-team plugins list --local` and `crit-team plugins check --local` show the declaration without running the plugin. `crit-team plugins enable --local my-guide` prints it before installing the package. Older packages can omit the file and will show unknown access. Use category names only in the declaration. Describe any required environment variables and the intended destinations in the README without recording their actual values.
+
+The declaration describes expected behavior. Runtime access depends on the plugin and its isolation settings. Browser plugins run within the review page and may see its content and call Crit APIs available to that page. A configured executable can use its own credentials or send data to destinations chosen by the executable.
 
 ### Compatibility with updates
 
@@ -57,7 +65,7 @@ Use `--kind source` for a card source with `reviews.list` and `reviews.open`. Us
 
 ## 5. Contribute to the catalog
 
-Branch from `team-fork`. Add both template files. In `plugins/catalog.go`, add `//go:embed my-guide/plugin.json my-guide/plugin.py` above `var catalog embed.FS`. Document the plugin in `plugins/README.md` and its enable command in `plugins/CATALOG.md`. See `docs/team-plugins.md` in the repository for the operation format.
+Branch from `team-fork`. Add all three template files. In `plugins/catalog.go`, add `//go:embed my-guide/plugin.json my-guide/plugin.py my-guide/permissions.json` above `var catalog embed.FS`. Document the plugin in `plugins/README.md` and its enable command in `plugins/CATALOG.md`. See `docs/team-plugins.md` in the repository for the operation format.
 
 Add a success case and an error case with fictional data in `test/team/catalog.py`. Run `make test-catalog`. Open a pull request against `team-fork`. Describe what the plugin reads, stores, and executes. Remove personal URLs, paths, tokens, and examples from real projects.
 

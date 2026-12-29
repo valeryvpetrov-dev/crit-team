@@ -1,0 +1,9 @@
+[
+  "network_https",
+  "host_cli",
+  "credential_cli",
+  "git",
+  "repository_read",
+  "review_content",
+  "review_metadata"
+]

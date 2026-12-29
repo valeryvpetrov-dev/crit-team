@@ -57,7 +57,7 @@ class Delivery(unittest.TestCase):
         for cli in ("gh", "glab"):
             (home / cli).write_text(f"#!{sys.executable}\n" + FAKE)
             (home / cli).chmod(0o700)
-        for file in ("runner.py", "manage.py", "extensions.json"):
+        for file in ("runner.py", "manage.py", "extensions.json", "permission-labels.json"):
             shutil.copyfile(PLUGINS / file, home / file)
         shutil.copytree(PLUGINS / "review-delivery", home / "review-delivery")
         subprocess.run([sys.executable, "-I", home / "manage.py", "enable", "review-delivery"],
