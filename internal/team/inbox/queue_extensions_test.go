@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -129,6 +130,10 @@ func TestInboxReturnsRepliesOnSameCommit(t *testing.T) {
 }
 
 func TestPreloaderCreatesReusableSnapshotWithoutOpeningReview(t *testing.T) {
+	t.Setenv("CRIT_TEAM_AI", "")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("repository grants require filesystem identity support")
+	}
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("requires Git")
 	}

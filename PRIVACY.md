@@ -12,7 +12,7 @@ crit-team plugins list
 crit-team plugins status
 ```
 
-The report shows the effective grant, active handlers, declared access and any required isolation. It shows recognized provider filenames and forge hosts. A program can choose its own network destination. The report cannot infer that destination or verify a declaration. Treat the report as private.
+The report shows the effective grant, active handlers, declared access and any required isolation. It shows plugin origin (bundled, local or unknown), recognized provider filenames and forge hosts. A program can choose its own network destination. The report cannot infer that destination or verify a declaration. Treat the report as private.
 
 | Action | Data and destination |
 | --- | --- |

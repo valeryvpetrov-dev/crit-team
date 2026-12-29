@@ -14,6 +14,7 @@ window.CritReviewDelivery = (() => {
     own_review: 'Use Comment on your own request.',
     no_new_comments: 'Add a message or a new public comment first.',
     message_required: 'Add an overall message explaining the requested changes.',
+    forgejo_timeout: 'Forgejo checks timed out before sending. Preview again.',
     forgejo_drafts: 'Submit or discard your pending review in Forgejo, then preview again.',
     drafts_present: 'Publish or discard existing drafts in GitLab before requesting changes.',
     quick_action: 'Remove GitLab slash commands before sending.',

@@ -271,6 +271,20 @@ class Catalog(unittest.TestCase):
         self.assertFalse((revision / "permissions.json").exists())
         self.assertEqual(self.settings()["story_generator"], "custom-guide")
 
+    def test_forgejo_local_copy_and_helper_validation(self):
+        args = ("forgejo", "https://forge.example.org", "orchard/ledger", str(self.home))
+        self.manage("enable", *args)
+        self.assertIn("FORGEJO_TOKEN", self.settings()["plugins"]["forgejo"]["environment"])
+        (self.catalog / "forgejo/permissions.json").unlink()
+        self.manage("enable", "--local", *args)
+        self.assertEqual(self.settings()["plugins"]["forgejo"]["environment"], [])
+        before = self.config.read_bytes()
+        (self.catalog / "forgejo/api.py").write_text("def broken(")
+        self.manage("check", "--local", fail=True)
+        self.manage("enable", "--local", *args, fail=True)
+        self.manage("enable", "--local", "review-delivery", fail=True)
+        self.assertEqual(self.config.read_bytes(), before)
+
     def test_invalid_permissions_leave_configuration_intact(self):
         self.manage("enable", "finish-board")
         before = self.config.read_bytes()

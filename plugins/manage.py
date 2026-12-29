@@ -268,6 +268,7 @@ def command_package(source, name):
         if api.is_symlink() or api.parent.is_symlink() or not api.is_file():
             raise ValueError("Check forgejo/api.py")
         files["forgejo_api.py"] = api.read_bytes()
+        compile(files["forgejo_api.py"], "forgejo/api.py", "exec")
     return command_revision(files), files
 
 
@@ -299,7 +300,7 @@ def install(folder, name, spec, args, old, source, watch, access, local):
     if spec["kind"] == "sound":
         command["environment"] = ["XDG_RUNTIME_DIR", "PULSE_SERVER", "PIPEWIRE_REMOTE"]
     if name == "forgejo":
-        command["environment"] = ["FORGEJO_URL", "FORGEJO_TOKEN"]
+        command["environment"] = [] if local else ["FORGEJO_URL", "FORGEJO_TOKEN"]
         command.setdefault("timeout_seconds", 45)
         command["include_scope"] = True
     if name in ("gitlab", "github"):
@@ -578,7 +579,8 @@ def main():
                 if is_ui or browser_extension(name):
                     ui_package(source, name)
                 if relevant_operations:
-                    validate_entry(name, spec, (source / name / "plugin.py").read_bytes())
+                    _, files = command_package(source, name)
+                    validate_entry(name, spec, files["plugin.py"])
                 print("OK", name, "·", ", ".join(relevant_operations) or "UI package")
             else:
                 suffix = ["[VOLUME] [ready|finished|all]"] if spec["kind"] == "sound" else []

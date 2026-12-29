@@ -159,6 +159,11 @@ class ForgejoDelivery(extensions.ProfileFixture):
                 error("discussion_changed", "send", dict(payload, confirmation=plan["confirmation"]))
                 note["body"] = "Is the change intentional?"
                 plan = json.loads(self.call(link, route + "preview", payload))
+                row["head"]["sha"] = "c" * 40
+                error("revision_changed", "send", dict(payload, confirmation=plan["confirmation"]))
+                self.assertFalse(writes)
+                row["head"]["sha"] = head
+                plan = json.loads(self.call(link, route + "preview", payload))
                 row["merge_base"] = "e" * 40
                 error("revision_changed", "send", dict(payload, confirmation=plan["confirmation"]))
                 self.assertFalse(writes)

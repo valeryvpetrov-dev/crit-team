@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import sys
+import shutil
+from urllib.error import HTTPError
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -94,6 +96,63 @@ print(json.dumps(dict(id=req['id'],version=1,data={'review_drafts':[]})))
         self.assertIn("review-sequence · browser · undeclared", self.cli("privacy"))
         self.cli("plugins", "enable", "review-estimator")
         self.assertIn("review-analytics · browser", self.cli("privacy"))
+
+    def test_agent_access_and_environment(self):
+        config = self.home / ".config/crit-team/config.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        self.env["FORGEJO_TOKEN"] = "synthetic-credential"
+        agent = self.home / "fake-agent"
+        agent.write_text("""#!/bin/sh
+cat >/dev/null
+if [ -n "$FORGEJO_TOKEN" ]; then touch "$HOME/leak"; fi
+touch "$HOME/ran"
+echo example
+""")
+        agent.chmod(0o700)
+        config.write_text(json.dumps({"agent_cmd": str(agent)}))
+        git = shutil.which("git", path=self.env["PATH"])
+        wrapper = self.home / "git"
+        wrapper.write_text(f"""#!/bin/sh
+if [ -n "$FORGEJO_TOKEN" ]; then touch "$HOME/leak"; fi
+touch "$HOME/git-ran"
+exec "{git}" "$@"
+""")
+        wrapper.chmod(0o700)
+        self.env["PATH"] = str(self.home) + os.pathsep + self.env["PATH"]
+        # The fake agent deliberately returns invalid Story JSON.
+        self.cli("story", "--no-open", "--range", "main..HEAD", fail=True)
+        marker = self.home / "ran"
+        self.assertFalse(marker.exists())
+        self.cli("privacy", "allow", ".")
+        self.cli("story", "--no-open", "--range", "main..HEAD", fail=True)
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.assertTrue((self.home / "git-ran").exists())
+        self.assertFalse((self.home / "leak").exists())
+        url = self.cli("open", "main", "HEAD")
+        # A missing comment is looked up only after permission is checked.
+        for expected in [404, 403]:
+            if expected == 403:
+                self.cli("privacy", "deny", ".")
+            with self.assertRaises(HTTPError) as problem:
+                self.call(url, "/api/agent/request", {"comment_id": "missing"})
+            with problem.exception as response:
+                self.assertEqual(response.code, expected)
+        self.call(url, "/api/finish", {})
+        self.assertFalse(marker.exists())
+
+    def test_local_generator_requires_grant(self):
+        self.cli("plugins", "new", "my-guide", "--kind", "story_generator")
+        self.cli("plugins", "enable", "--local", "my-guide")
+        self.assertIn(" · local", self.cli("privacy"))
+        for action in ("deny", "allow", "deny"):
+            self.cli("privacy", action, ".")
+            self.commit(action + self.git("rev-parse", "--short", "HEAD"))
+            url = self.cli("open", "main", "HEAD")
+            story = json.loads(self.call(url, "/api/story"))
+            self.assertEqual(story["prologue"]["overview"] == "Review all changes to each file together.",
+                             action == "allow")
+            self.call(url, "/api/finish", {})
 
     def test_report_and_sandbox(self):
         self.cli("privacy", "isolate", "not-installed", "on", fail=True)

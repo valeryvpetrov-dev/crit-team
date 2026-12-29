@@ -4,8 +4,32 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
+
+func requireRepositoryIdentity(t *testing.T) {
+	t.Helper()
+	t.Setenv("CRIT_TEAM_AI", "")
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("repository grants require filesystem identity support")
+	}
+}
+
+func TestUnsupportedIdentityDeniesConsent(t *testing.T) {
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		t.Skip("supported platform")
+	}
+	t.Setenv("CRIT_TEAM_AI", "")
+	repo := t.TempDir()
+	if err := exec.Command("git", "init", "-q", repo).Run(); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{root: t.TempDir()}
+	if _, err := RepositoryID(repo); err == nil || cfg.ChangePrivacy("allow", repo, true) == nil || cfg.AIAllowed(repo, Snapshot{}, true) {
+		t.Fatal("granted access without repository identity")
+	}
+}
 
 // Use a real Git object store for the same identity checks as a review.
 func grantFixture(t *testing.T, cfg Config, repo string, background bool) string {
@@ -24,7 +48,7 @@ func grantFixture(t *testing.T, cfg Config, repo string, background bool) string
 }
 
 func TestPrivacyRepositoryConsent(t *testing.T) {
-	t.Setenv("CRIT_TEAM_AI", "")
+	requireRepositoryIdentity(t)
 	cfg := Config{root: t.TempDir(), Extensions: map[string]bool{"ai-review": true, "auto-review": true}}
 	repo := t.TempDir()
 	other := t.TempDir()
@@ -83,7 +107,7 @@ func TestPrivacyRepositoryConsent(t *testing.T) {
 }
 
 func TestPrivacyWorktreeAndReplacement(t *testing.T) {
-	t.Setenv("CRIT_TEAM_AI", "")
+	requireRepositoryIdentity(t)
 	cfg := Config{root: t.TempDir()}
 	parent := t.TempDir()
 	repo := filepath.Join(parent, "repo")

@@ -141,14 +141,17 @@ func validateReactions(labels map[string]string) error {
 
 // CommandPermissions reports unknown access for unrecognized launchers.
 func (c Config) CommandPermissions(name string) plugins.Permissions {
-	cmd := c.Plugins[name]
+	return c.Plugins[name].permissions()
+}
+
+func (cmd Command) permissions() plugins.Permissions {
 	python, err := exec.LookPath("python3")
 	current, e := os.Stat(python)
 	installed, f := os.Stat(cmd.Program)
 	if err != nil || e != nil || f != nil || !os.SameFile(current, installed) {
 		return plugins.Permissions{Origin: "unknown"}
 	}
-	return plugins.ConfiguredCommandPermissions(c.root, name, cmd.Args)
+	return plugins.ConfiguredCommandPermissions(cmd.policyRoot, cmd.policyName, cmd.Args)
 }
 
 func (c Config) SequenceRevision() (bool, string, error) {

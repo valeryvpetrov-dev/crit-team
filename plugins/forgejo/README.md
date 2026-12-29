@@ -16,7 +16,7 @@ crit-team inbox
 
 For an open PR without an individual review request, add `--watch 7` to the enable command. The source supports one repository per profile and one watched PR at a time. Team review requests remain in Forgejo until an individual review is requested or the PR is watched.
 
-The API client requires HTTPS for remote instances. Loopback HTTP is supported for local instances. Use a Forgejo instance served at the root of its origin. The client sends the token in an Authorization header to that origin and does not follow redirects or use proxy settings. Crit stores the origin and clone path in the profile. The token stays in the launching environment and the Forgejo request process.
+The API client requires HTTPS for remote instances. Loopback HTTP is supported for local instances. Use a Forgejo instance served at the root of its origin. The client sends the token in an Authorization header to that origin and does not follow redirects or use proxy settings. Crit stores the origin and clone path in the profile. Crit Team removes the token from the environment inherited by Git, hooks and in-app agents. It forwards the token to its own review daemon and verified bundled Forgejo handlers. A local copy installed with `--local` does not receive it. Use the bundled source and delivery plugin for authenticated work. Other programs you start from the same shell can still inherit the token.
 
 ## Publish from Crit
 

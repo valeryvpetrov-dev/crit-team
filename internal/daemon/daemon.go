@@ -834,7 +834,7 @@ func setupDaemonCmd(key string, args []string, dir string) (*exec.Cmd, *os.File,
 		return nil, nil, nil, nil, fmt.Errorf("creating readiness pipe: %w", err)
 	}
 	cmd.Stdout = writeEnd
-	cmd.Env = append(os.Environ(), "_CRIT_READY_STDOUT=1")
+	cmd.Env = append(teamaccess.WithForgeCredential(os.Environ()), "_CRIT_READY_STDOUT=1")
 	cmd.SysProcAttr = daemonSysProcAttr()
 
 	return cmd, readEnd, writeEnd, logFile, nil

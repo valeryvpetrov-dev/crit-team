@@ -122,6 +122,7 @@ func TestGuideScreenshots(t *testing.T) {
 }
 
 func TestGuideInstalledProviders(t *testing.T) {
+	requireRepositoryIdentity(t)
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("Python not installed")

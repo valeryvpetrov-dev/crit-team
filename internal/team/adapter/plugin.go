@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/plugins"
 )
 
@@ -131,6 +132,14 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 		cmd = exec.CommandContext(ctx, c.Program, c.Args...)
 		cmd.Env = []string{}
 		for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {
+			if key == "FORGEJO_TOKEN" {
+				// Validate the installed bytes at invocation, including commands
+				// retained by a running Inbox. Declarations alone grant nothing.
+				if (c.policyName == "forgejo" || c.policyName == "review-delivery") && c.permissions().Origin == "bundled" {
+					cmd.Env = teamaccess.WithForgeCredential(cmd.Env)
+				}
+				continue
+			}
 			if value, ok := os.LookupEnv(key); ok {
 				cmd.Env = append(cmd.Env, key+"="+value)
 			}

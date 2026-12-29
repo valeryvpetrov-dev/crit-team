@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import runpy
 
 PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 HEAD, BASE = "b" * 40, "a" * 40
@@ -106,6 +108,37 @@ class Delivery(unittest.TestCase):
         if error is None and operation == "preview":
             self.data["confirmation"] = response["data"]["confirmation"]
         return response.get("data")
+
+    def test_forgejo_local_deadline_vs_uncertain_send(self):
+        handle = runpy.run_path(str(PLUGINS / "review-delivery/plugin.py"),
+                                init_globals={"PluginError": ValueError})["handle"]
+        state = self.home
+        data = {"target": {}, "event": "approve", "review": {}}
+
+        class Fake:
+            key = "deadline"
+            gitlab = False
+            forgejo = True
+            failure = "forgejo_timeout"
+
+            def verify(self, _):
+                return {"user_id": 1}
+
+            def publish_forgejo(self, _):
+                raise ValueError(self.failure)
+
+        def compose(*_):
+            return {"event": "approve"}, [], []
+
+        data["target"]["provider"] = "forgejo"
+        with patch.dict(handle.__globals__, Remote=lambda *_: Fake(), compose=compose):
+            for error in ("forgejo_timeout", "delivery_uncertain"):
+                Fake.failure = error
+                data["confirmation"] = handle(data, state, False)["confirmation"]
+                with self.assertRaisesRegex(ValueError, error):
+                    handle(data, state, True)
+            with self.assertRaisesRegex(ValueError, "delivery_uncertain"):
+                handle(data, state, False)
 
     def test_local_attachment_is_never_delivered(self):
         image = "![Personal name](attachments/1b41aaab-12d1-4674-8ed4-4d8501c765cb.png)"

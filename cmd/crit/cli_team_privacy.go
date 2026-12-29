@@ -135,7 +135,7 @@ func privacy(args []string) error {
 		if kind == "command" && p.Isolate[name] {
 			kind += " (isolation required)"
 		}
-		lines = append(lines, fmt.Sprintf("  %s · %s · %s", name, kind, strings.Join(labels, ", ")))
+		lines = append(lines, fmt.Sprintf("  %s · %s · %s · %s", name, kind, strings.Join(labels, ", "), access.Origin))
 	}
 	for name := range cfg.Plugins {
 		if enabled, set := cfg.Extensions[name]; set && !enabled {

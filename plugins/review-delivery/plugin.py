@@ -540,7 +540,15 @@ def handle(data, state, sending):
         record["pending"] = fingerprint
         save(path, record)
         if remote.forgejo:
-            remote.publish_forgejo(plan)
+            try:
+                remote.publish_forgejo(plan)
+            except PluginError as error:
+                # The local deadline is checked before starting the HTTP
+                # request. Network errors still leave the pending marker.
+                if str(error) == "forgejo_timeout":
+                    record.pop("pending")
+                    save(path, record)
+                raise
         else:
             remote.publish_github(event, plan["body"], plan["inline"])
         record["sent"].extend(keys)
