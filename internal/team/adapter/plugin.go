@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -23,6 +24,7 @@ const maxMessage = 8 << 20
 
 type Command struct {
 	bundled, state string
+	isolated       bool
 	QueueHints     bool     `json:"queue_hints,omitempty"`
 	IncludeScope   bool     `json:"include_scope,omitempty"`
 	Program        string   `json:"program"`
@@ -78,22 +80,47 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 		if err = plugins.Materialize(c.bundled, dir); err != nil {
 			return err
 		}
-		if err = os.MkdirAll(c.state, 0700); err != nil {
-			return err
+		if !c.isolated {
+			if err = os.MkdirAll(c.state, 0700); err != nil {
+				return err
+			}
 		}
 		c.Args = []string{"-I", "-B", "-X", "utf8", filepath.Join(dir, "runner.py"), c.state}
 	}
-	cmd := exec.CommandContext(ctx, c.Program, c.Args...)
-	if operation == "guide.transform" {
-		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	}
-	cmd.WaitDelay = time.Second
-	cmd.Env = []string{}
-	for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {
-		if value, ok := os.LookupEnv(key); ok {
-			cmd.Env = append(cmd.Env, key+"="+value)
+	var cmd *exec.Cmd
+	if c.isolated {
+		if !sandboxAvailable(ctx) {
+			return errSandboxUnavailable
+		}
+		work, err := os.MkdirTemp("", "crit-isolated-plugin-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(work)
+		scratch := work
+		if runtime.GOOS == "linux" {
+			scratch = "/tmp"
+		}
+		args, files := isolatedRunner(c.Args, scratch, c.bundled != "")
+		var cleanup func()
+		cmd, cleanup, err = sandboxCommand(ctx, c.Program, args, files, work)
+		if err != nil {
+			return err
+		}
+		defer cleanup()
+	} else {
+		cmd = exec.CommandContext(ctx, c.Program, c.Args...)
+		if operation == "guide.transform" {
+			cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		}
+		cmd.Env = []string{}
+		for _, key := range append([]string{"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "TMPDIR", "TEMP", "LANG"}, c.Environment...) {
+			if value, ok := os.LookupEnv(key); ok {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
 		}
 	}
+	cmd.WaitDelay = time.Second
 	cmd.Stdin = bytes.NewReader(wire)
 	var stdout cappedBuffer
 	cmd.Stdout = &stdout
@@ -104,6 +131,8 @@ func (c Command) Call(ctx context.Context, operation string, input, output any) 
 			return fmt.Errorf("plugin interrupted: %w", ctx.Err())
 		case stdout.exceeded:
 			return errors.New("plugin response exceeded 8 MiB")
+		case c.isolated:
+			return errors.New("isolated plugin process failed: check its sandbox and runtime requirements")
 		default:
 			return errors.New("plugin process failed")
 		}
