@@ -255,11 +255,20 @@ try {
     await docs.locator('pre code').filter({hasText:'crit-team plugins enable ' + name}).first().waitFor();
   }
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:new URL(inboxURL).origin});
-  await docs.getByRole('button', {name:'Copy'}).first().click();
+  const copyButton = docs.locator('pre').first().getByRole('button');
+  await docs.getByRole('button', {name:'Copy', exact:true}).first().click();
   await docs.getByText('Copied', {exact:true}).waitFor();
   assert.equal(await docs.evaluate(() => navigator.clipboard.readText()), 'crit-team plugins list\ncrit-team plugins status');
   await context.clearPermissions();
   await docs.setViewportSize({width:360,height:720});
+  await docs.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'writeText', {
+      configurable:true,
+      value:() => Promise.reject(new DOMException('Denied', 'NotAllowedError'))
+    });
+  });
+  await copyButton.click();
+  await docs.getByRole('button', {name:'Copy manually', exact:true}).waitFor();
   assert.ok(await docs.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await docs.getByRole('link', {name:'Create a plugin',exact:true}).click();
   assert.equal(new URL(docs.url()).pathname, await pluginNav.getByText('Create a plugin').getAttribute('href'));
