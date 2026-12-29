@@ -39,6 +39,9 @@ def forgejo(routes, token):
             value = routes.get(path)
             if value is None:
                 self.respond(404, {})
+            elif callable(value):
+                data, headers = value(self.path)
+                self.respond(200, data, **headers)
             elif isinstance(value, tuple):
                 location, = value
                 self.respond(302, {}, Location=location)
@@ -134,6 +137,20 @@ class ForgejoDelivery(extensions.ProfileFixture):
                         self.assertEqual(response.read().strip().decode(), code)
 
                 error("new_preview", "send", payload)
+                reviews = routes[pull + "/reviews"]
+                reviews.append({"state": "PENDING", "user": {"id": 3}})
+                pending = {"state": "PENDING", "user": {"id": 2}}
+                approved = json.loads(self.call(link, route + "preview", payload))
+                def pages(url):
+                    if "page=1&" in url:
+                        return [], {"X-Total-Count": "31", "Link": '<ignored>; rel="next"'}
+                    return [pending], {"X-Total-Count": "31"}
+                routes[pull + "/reviews"] = pages
+                error("forgejo_drafts", "send", dict(payload, confirmation=approved["confirmation"]))
+                for event in ("approve", "comment", "request-changes"):
+                    error("forgejo_drafts", "preview", dict(payload, event=event))
+                self.assertFalse(writes)
+                routes[pull + "/reviews"] = reviews
                 plan = json.loads(self.call(link, route + "preview", payload))
                 self.assertEqual((plan["provider"], plan["head"], plan["base"]), ("forgejo", head, base))
                 self.assertNotIn("Private", json.dumps(plan))

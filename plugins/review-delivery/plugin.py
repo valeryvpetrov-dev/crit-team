@@ -93,6 +93,13 @@ class Remote:
             if ((row.get("head") or {}).get("sha") != self.head or row.get("merge_base") != self.base):
                 raise PluginError("revision_changed")
             owner, account = row["user"]["id"], user["login"]
+            # A submitted review would also publish this account's pending
+            # comments, even on a bare approval. They were never previewed.
+            for review in self.forge.pages(self.path + "/reviews"):
+                if review.get("state") == "PENDING":
+                    author = (review.get("user") or {}).get("id")
+                    if type(author) is not int or author <= 0 or author == user["id"]:
+                        raise PluginError("forgejo_drafts")
             label = f"{self.project} #{self.number}"
         elif self.github:
             repo = row["base"]["repo"]

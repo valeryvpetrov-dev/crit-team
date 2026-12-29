@@ -111,11 +111,14 @@ class Forgejo:
             count += len(rows)
             total = headers.get("X-Total-Count", "")
             more = bool(re.search(r'rel="?next\b', headers.get("Link", ""), re.I))
-            if not rows:
-                return
-            if total.isdecimal() and count >= int(total):
-                return
-            if not total.isdecimal() and not more and len(rows) < 30:
+            # Forgejo filters other users' drafts after pagination. A page
+            # can be empty even when later pages contain our own drafts.
+            if more:
+                continue
+            if total.isdecimal():
+                if count >= int(total) or page * 30 >= int(total):
+                    return
+            elif len(rows) < 30:
                 return
         raise PluginError("too_many_results")
 
@@ -161,6 +164,10 @@ class Forgejo:
         if kind == "code":
             if note.get("resolver"):
                 result["resolved"] = True
+            if note.get("path"):
+                result["path"] = note["path"]
+            # Forgejo positions can refer to an older blame commit.
+            # Keep the file without guessing a line on the current diff.
             if note.get("commit_id") == head:
                 line, side = note.get("position"), "new"
                 if not positive(line):

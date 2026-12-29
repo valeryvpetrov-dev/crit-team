@@ -644,7 +644,9 @@ window.crit.team = (() => {
     const badge = element('a', provider || 'Source', 'forge-badge ' + (provider ? source.provider + '-badge' : ''));
     try {
       const url = new URL(thread.url);
-      if (url.protocol === 'https:' && !url.username && !url.password) {
+      const loopback = source.provider === 'forgejo' && url.protocol === 'http:' &&
+        (url.hostname === '[::1]' || url.hostname.startsWith('127.') && /^127\.\d+\.\d+\.\d+$/.test(url.hostname));
+      if ((url.protocol === 'https:' || loopback) && !url.username && !url.password) {
         badge.href = url.href;
         badge.target = '_blank';
         badge.rel = 'noopener noreferrer';

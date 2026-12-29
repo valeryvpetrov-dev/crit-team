@@ -204,7 +204,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := map[string]any{"target": target, "review": snapshot, "event": request.Event, "message": request.Message, "confirmation": request.Confirmation}
-	if meta.Plugin == "forgejo" {
+	if meta.Plugin == "forgejo" && cfg.CommandPermissions("review-delivery").Origin == "bundled" {
 		cmd.Environment = append(slices.Clone(cmd.Environment), "FORGEJO_URL", "FORGEJO_TOKEN")
 	}
 	if meta.Plugin == "gitlab" {

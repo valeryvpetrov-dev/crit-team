@@ -102,8 +102,9 @@ def exercise(work, release):
         assert new["ui_plugins"]["reactions"] == "off"
         if release < 21:
             assert new["ui_plugins"]["inbox"] != config["ui_plugins"]["inbox"]
+        assert new["ui_plugins"]["review-delivery"] != config["ui_plugins"]["review-delivery"]
+        assert Path(new["plugins"]["review-delivery"]["args"][3]).with_name("forgejo_api.py").is_file()
         if release == 18:
-            assert new["ui_plugins"]["review-delivery"] != config["ui_plugins"]["review-delivery"]
             assert new["plugins"]["github"]["args"][3] != command["args"][3]
         for field in ("environment", "timeout_seconds", "operations"):
             assert new["plugins"]["github"][field] == command[field]
