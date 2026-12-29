@@ -2,9 +2,11 @@
 
 Review a branch, a pull request, or a merge request in your browser. **Guided Review** groups the diff into chapters so you can follow one change across code, tests, and docs. **Inbox** keeps your work, incoming reviews, and past decisions in one place.
 
-[First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub and GitLab](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update)
+[First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub and GitLab](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update) · [Rollback](#undo-an-update) · [Changelog](CHANGELOG.md)
 
 ## Install from source
+
+**Already using Crit Team?** [Upgrade from .20 or earlier](#first-upgrade) or [update .21 and later](#update). You can keep reviewing during the update.
 
 On macOS or Linux, install **Git 2.31+** and **Go 1.26+**. You also need a browser. You can install Crit Team and try the demo without a GitHub account, SSH key, token, or AI service.
 
@@ -24,7 +26,7 @@ The installer builds the default branch (`team-fork`) and installs `~/.local/bin
 
 - To install an agent skill at the same time, replace `sh install.sh` with `sh install.sh codex` or `sh install.sh claude`.
 - To manage plugins or upgrade an installation, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
-- To build [0.25.1-team.20](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-20) with the English guides and Inbox help, add `--branch team-0.25.1-20` after `git clone`. Git checks out the tag in detached HEAD mode.
+- To build the [0.25.1-team.21 release](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-21) from a specific tag, add `--branch team-0.25.1-21` after `git clone`. Git checks out the tag in detached HEAD mode.
 
 ## First review
 
@@ -174,29 +176,41 @@ Restart Inbox and add a Markdown file to `~/Review`. Find more examples under **
 
 ## Update
 
-From 0.25.1-team.21 onward, run this from any directory on macOS or Linux.
+Run `crit-team --version` to check your version. Updates require Git 2.31+, Go 1.26+ and Python 3.9+ on macOS or Linux.
+
+**On 0.25.1-team.21 or later**, run this from any directory.
 
 ```sh
 crit-team update
 ```
 
-You need Git, Go and Python 3.9+. Crit Team builds the latest stable `team-X.Y.Z-N` tag from this public repository in a temporary directory. This runs code from that tag. Your checkout stays untouched. For a trusted local mirror, use `crit-team update --source /absolute/path/to/crit-team`.
+Crit Team builds the latest stable `team-X.Y.Z-N` tag from this public repository in a temporary directory. It checks the build and your settings before replacing files. Your checkout stays untouched. For a trusted local mirror, use `crit-team update --source /absolute/path/to/crit-team`. Only use a source you trust. The build runs code from the selected tag.
 
-**Coming from .20 or earlier?** Older builds have no update command. In a clean, trusted clone, run this once to install the updater from the default branch. The installer uses the same migration and backup process.
+To check without installing, run `crit-team update --check`. If a newer tag exists, open Inbox to read the [changes](CHANGELOG.md). Start Inbox with `crit-team inbox --check-updates` to check once at startup. Ordinary Inbox refreshes only read a local notice.
+
+<a id="first-upgrade"></a>
+### Upgrade from .20 or earlier
+
+Older builds have no `update` command. Run this once in a clean Crit Team clone whose `origin` points to this repository. If you no longer have a clone, use [Install from source](#install-from-source) in a new directory.
 
 ```sh
-git fetch origin team-fork &&
-git switch --detach origin/team-fork &&
-sh install.sh
+git fetch origin tag team-0.25.1-21 &&
+git switch --detach team-0.25.1-21 &&
+sh install.sh &&
+export PATH="$HOME/.local/bin:$PATH" &&
+crit-team --version &&
+crit-team doctor
 ```
 
-**Check first.** Run `crit-team update --check` to see whether a newer tag exists. Open Inbox to read the [changes](CHANGELOG.md). Use `crit-team inbox --check-updates` to check once at Inbox startup. Ordinary Inbox refreshes only read a local notice. These checks fetch release information from GitHub without sending your review data.
+The version line should read `crit 0.25.1-team.21`. A detached HEAD is expected when you select a tag. Use `crit-team update` for subsequent releases.
 
-**What stays open?** Continue your current reviews. Restart a running Inbox when convenient to load the new interface. Start a new agent chat to use updated instructions.
+### What changes during an update?
 
-- Built-in plugins follow the build. Recognized official copies update in place by switching to a new revision. Arguments, watched requests, timeouts, disabled plugins and plugin data stay in your profile.
-- Crit Team leaves custom commands and local plugins alone. Older builds did not record local origin. A byte-for-byte match with a recognized official revision counts as official. Check the update report for unrecognized copies. To opt in to updates, enable the bundled plugin again with its original arguments.
-- Managed Codex and Claude Code skills update automatically. Edited skills stay intact. Use the same `CLAUDE_CONFIG_DIR` as during setup. If you maintain a wrapper or symlink, update it separately. The installer refuses to replace a symlink.
+- **Reviews.** Keep open tabs and review processes running. Restart Inbox when convenient to load its new interface. You can continue an open review at the same URL.
+- **Plugins.** Built-in plugins follow the build. Recognized official copies switch to a new revision. Arguments, watched requests, timeouts, disabled plugins and plugin data stay in your profile. Run `crit-team plugins status` to see which plugins are active.
+- **Custom plugins.** Crit Team keeps custom commands and local plugins. Older releases did not record local origin. A byte-for-byte match with a recognized official revision counts as official. To manage a copy yourself, [install it with `--local`](#update-inbox).
+- **Codex and Claude Code.** Managed skills update automatically. Edited skills stay intact. Use the same `CLAUDE_CONFIG_DIR` as during setup. Start a new agent chat to use updated instructions.
+- **Custom launchers.** The installer refuses to replace a symlink. If you maintain a wrapper, update the underlying build separately.
 
 ### Undo an update
 
@@ -204,7 +218,7 @@ sh install.sh
 crit-team rollback
 ```
 
-Rollback restores the binary, settings and skills changed by the last successful update. It leaves reviews, comments and plugin data alone. If a file changed afterward, save your edits separately and restore the expected file before retrying. Backups under `$XDG_CONFIG_HOME/crit-team/.updates` (by default `~/.config/crit-team/.updates`) may contain private settings. Keep them private.
+Rollback restores the binary, settings and skills changed by the last successful update. It leaves reviews, comments and plugin data alone. If a file changed afterward, save your edits separately and restore the expected file before retrying. Backups under `$XDG_CONFIG_HOME/crit-team/.updates` (by default `~/.config/crit-team/.updates`) may contain private settings. Keep them private. If you roll back to .20 or earlier, follow the [first upgrade](#first-upgrade) steps to reinstall the updater.
 
 If validation fails, Crit Team restores the previous files. After an interrupted update, run the command again to recover, then retry. If your old binary lacks the command, rerun `sh install.sh` from the newer checkout. Use the same home and configuration directories throughout.
 

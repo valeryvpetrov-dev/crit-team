@@ -71,4 +71,10 @@ Any platform can supply PNG or JPEG pairs. Your project or CI produces the image
 
 After restarting Crit, reopen the same commit range in the same clone. Ask the agent to recover the saved round and verify its IDs. If a branch moved, check which commits you reviewed. If saved results were cleared, start a new review. The old key cannot retrieve a new decision. Recheck the contents of documents and uncommitted changes.
 
-Before an [update](../README.md#update), finish open rounds and save your plugin arguments. Afterwards, run `crit-team plugins status` and `crit-team doctor`. Repeat `enable` with your arguments to update pinned plugins. Omit keys, review contents, and personal paths from diagnostic reports.
+## Update without closing a review
+
+Check your version with `crit-team --version`. On .20 or earlier, [install the updater once](../README.md#first-upgrade). From .21 onward, run `crit-team update` from any directory.
+
+Leave the review tab and its process open. Restart Inbox when convenient to load the new interface. Run `crit-team doctor` and `crit-team plugins status` to check the installation. Keep access keys, review contents and personal paths out of diagnostic reports.
+
+To undo the last update, see [Rollback and recovery](../README.md#undo-an-update).
