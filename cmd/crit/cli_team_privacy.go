@@ -159,7 +159,7 @@ func privacy(args []string) error {
 					origin = "https://" + origin
 				}
 				if u, err := url.Parse(origin); err == nil && u.Host != "" && u.User == nil {
-					lines = append(lines, fmt.Sprintf("  %s · host %q", name, u.Host))
+					lines = append(lines, fmt.Sprintf("  %s · origin %q", name, u.Scheme+"://"+u.Host))
 				}
 			}
 		}

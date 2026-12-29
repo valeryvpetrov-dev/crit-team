@@ -7294,14 +7294,16 @@
         }
         if (comment && (isLiveThread(comment) || pendingAgentRequests.has(commentId))) {
           pendingAgentRequests.add(commentId);
-          fetch('/api/agent/request', {
+          await fetch('/api/agent/request', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ comment_id: commentId, file_path: filePath }),
+          }).then(function(response) {
+            if (!response.ok) throw new Error('Server returned ' + response.status);
           }).catch(function(err) {
             console.error('Error sending reply to agent:', err);
             pendingAgentRequests.delete(commentId);
-            showMiniToast('Failed to send to agent');
+            showMiniToast('Reply saved. Could not send it to the agent.');
           });
         }
 

@@ -111,6 +111,7 @@ class ForgejoDelivery(extensions.ProfileFixture):
             self.git("remote", "add", "origin", repo["clone_url"])
             self.cli("plugins", "enable", "forgejo", origin, "orchard/ledger", str(self.home))
             self.cli("plugins", "enable", "review-delivery")
+            self.assertIn(f'forgejo · origin "{origin}"', self.cli("privacy"))
             config = self.home / ".config/crit-team/team.json"
             self.assertNotIn(self.token, config.read_text())
             with self.inbox() as inbox:
@@ -151,6 +152,17 @@ class ForgejoDelivery(extensions.ProfileFixture):
                     error("forgejo_drafts", "preview", dict(payload, event=event))
                 self.assertFalse(writes)
                 routes[pull + "/reviews"] = reviews
+                preview = json.loads(self.call(link, route + "preview", payload))
+
+                def add_draft(_):
+                    reviews.append(pending)
+                    return diff, {}
+
+                routes[pull + ".diff"] = add_draft
+                error("forgejo_drafts", "send", dict(payload, confirmation=preview["confirmation"]))
+                self.assertFalse(writes)
+                routes[pull + ".diff"] = diff
+                reviews.remove(pending)
                 plan = json.loads(self.call(link, route + "preview", payload))
                 self.assertEqual((plan["provider"], plan["head"], plan["base"]), ("forgejo", head, base))
                 self.assertNotIn("Private", json.dumps(plan))

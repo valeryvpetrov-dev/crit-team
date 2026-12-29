@@ -65,11 +65,18 @@ func (f Focus) ExternalReview() bool {
 	return f.ChangeNumber != 0 || f.PRURL != "" || f.MRURL != "" || f.RemoteProject != "" || f.RemoteBaseProject != ""
 }
 
+// A Git grant cannot authorize a diff supplied by another VCS, even
+// when that VCS has a working tree around a nested Git clone.
+func externalScope(mode string, provider vcs.VCS, focus Focus) bool {
+	_, git := provider.(*vcs.GitVCS)
+	return mode != "git" || !git || focus.ExternalReview()
+}
+
 // IsExternalReview reads the current focus without materializing the diff.
 func (s *Session) IsExternalReview() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.Focus.ExternalReview() || s.Mode == "files"
+	return externalScope(s.Mode, s.VCS, s.Focus)
 }
 
 // StoryScope builds a StoryScope for the session's current focus. It forces
@@ -85,13 +92,13 @@ func (s *Session) StoryScope(ignorePatterns []string) StoryScope {
 	s.mu.RLock()
 	focus := s.Focus
 	baseRef := s.BaseRef
-	filesOnly := s.Mode == "files"
+	mode := s.Mode
 	repoRoot := s.RepoRoot
 	vc := s.VCS
 	files := append([]*FileEntry(nil), s.Files...)
 	s.mu.RUnlock()
 
-	scope := StoryScope{BaseSHA: baseRef, ExternalReview: filesOnly || focus.ExternalReview()}
+	scope := StoryScope{BaseSHA: baseRef, ExternalReview: externalScope(mode, vc, focus)}
 
 	// HeadSHA is meaningful only for fixed-range scopes (--pr/--mr/--range). For a
 	// working-tree scope it stays empty (the tree is the head).

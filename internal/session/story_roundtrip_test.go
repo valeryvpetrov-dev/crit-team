@@ -297,6 +297,13 @@ func TestScreenshotRevisionOnRestoredStory(t *testing.T) {
 }
 
 func TestStoryScopeExternalReview(t *testing.T) {
+	dir := initTestRepo(t)
+	for _, provider := range []vcs.VCS{&vcs.JJVCS{}, &vcs.SaplingVCS{}, nil} {
+		s := &Session{Mode: "git", VCS: provider}
+		if !s.IsExternalReview() {
+			t.Fatalf("Git grant should not apply to %T", provider)
+		}
+	}
 	for _, tc := range []struct {
 		name, mode string
 		focus      Focus
@@ -309,7 +316,7 @@ func TestStoryScopeExternalReview(t *testing.T) {
 		{"remote project", "git", Focus{RemoteProject: "a/b"}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s := &Session{Mode: tc.mode, Focus: tc.focus}
+			s := &Session{Mode: tc.mode, Focus: tc.focus, RepoRoot: dir, VCS: &vcs.GitVCS{}}
 			if s.IsExternalReview() != tc.external || s.StoryScope(nil).ExternalReview != tc.external {
 				t.Fatalf("expected external review = %v for both session and story", tc.external)
 			}

@@ -6,6 +6,7 @@ import sys
 import shutil
 from urllib.error import HTTPError
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -135,6 +136,15 @@ exec "{git}" "$@"
         self.assertTrue((self.home / "git-ran").exists())
         self.assertFalse((self.home / "leak").exists())
         url = self.cli("open", "main", "HEAD")
+        comment = json.loads(self.call(url, "/api/comments", dict(body="Check the example", author="Reviewer")))
+        request = {"comment_id": comment["id"]}
+        self.assertEqual(json.loads(self.call(url, "/api/agent/request", request))["status"], "accepted")
+        deadline = time.monotonic() + 5
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(marker.exists())
+        marker.unlink()
+        self.assertFalse((self.home / "leak").exists())
         # A missing comment is looked up only after permission is checked.
         for expected in [404, 403]:
             if expected == 403:
@@ -144,7 +154,7 @@ exec "{git}" "$@"
             if expected == 403:
                 self.assertFalse(config["agent_cmd"])
             with self.assertRaises(HTTPError) as problem:
-                self.call(url, "/api/agent/request", {"comment_id": "missing"})
+                self.call(url, "/api/agent/request", request if expected == 403 else {"comment_id": "missing"})
             with problem.exception as response:
                 self.assertEqual(response.code, expected)
         self.call(url, "/api/finish", {})

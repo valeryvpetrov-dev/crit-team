@@ -10,7 +10,7 @@
   "git": "Git executable",
   "host_cli": "GitHub CLI (gh) or GitLab CLI (glab), as applicable",
   "local_api": "Local Crit API and its review data",
-  "network_https": "HTTPS requests to the review host",
+  "network_https": "HTTPS requests to the review host (Forgejo also supports HTTP on loopback)",
   "plugin_data": "Local plugin data files",
   "publish_confirmed": "Send review decisions, comments or replies after confirmation",
   "repository_read": "Read the selected Git repository",
