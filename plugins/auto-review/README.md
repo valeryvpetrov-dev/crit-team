@@ -1,12 +1,12 @@
-# Подготовка входящих ревью
+# Prepare incoming reviews automatically
 
-Открой назначенный PR или MR и начни с объяснения, что поменялось. В каждой главе есть сравнение «было / стало» и ссылки на код. Замечания модели остаются черновиками. Проверь их вручную. Плагин не отправляет комментарии и не принимает решений.
+Open an assigned PR or MR with a guide that explains what changed. Each chapter compares behavior before and after the change and links to the code. Check every model suggestion yourself. The plugin leaves suggestions as drafts and never publishes comments or makes decisions.
 
-## Попробовать с локальной моделью
+## Try a local model
 
-1. [Подключи GitHub или GitLab](../README.md) и проверь, что карточка видна в Inbox. Останови Inbox.
-2. Запусти [Ollama](https://docs.ollama.com/api/chat) на этом компьютере с локальной моделью `qwen2.5-coder:7b`. Если модель ещё не установлена, её можно скачать командой `ollama pull qwen2.5-coder:7b`.
-3. Из корня доверенного клона Crit Team выполни команды ниже. Сохрани клон на месте. Crit запоминает путь к программе.
+1. [Connect GitHub or GitLab](../README.md#sources), verify that the card appears in Inbox, then stop Inbox.
+2. Start [Ollama](https://docs.ollama.com/api/chat) on this computer with `qwen2.5-coder:7b`. If needed, download it with `ollama pull qwen2.5-coder:7b`.
+3. Run the following commands at the root of a trusted Crit Team checkout. Keep the checkout in place because Crit stores the provider path.
 
 ```sh
 crit-team plugins enable auto-review "$PWD/plugins/auto-review/ollama.py"
@@ -14,30 +14,30 @@ crit-team plugins status
 crit-team inbox
 ```
 
-Открой полную версию входящего запроса. Для первого опыта выбери небольшое изменение. Пример обращается к `127.0.0.1:11434`, принимает до 24 000 байт входного JSON и ждёт ответ сервера до 45 секунд. Проверь, что модель действительно работает локально. Если она недоступна или вернула неподходящие данные, открой обычное ревью вручную.
+Open the full diff of a small incoming request. The example uses `127.0.0.1:11434`, accepts up to 24,000 bytes of input JSON, and waits up to 45 seconds for the server. Verify that the model runs locally. If it’s unavailable or the response is invalid, open a regular review manually.
 
-## Подготовить до открытия
+## Prepare a guide before opening a card
 
-Останови Inbox, включи `crit-team plugins enable review-preloader` и запусти `crit-team inbox` снова. Теперь программа может получить изменения ещё до открытия карточки, включая запросы из списка наблюдения. Она запускается с твоими правами и получает заголовок, версии, фрагменты кода и сообщения коммитов. Используй только программы, которым разрешено передавать эти данные. Установка навыка Codex или Claude Code сама по себе анализ не включает.
+Stop Inbox, run `crit-team plugins enable review-preloader`, and restart `crit-team inbox`. The provider can now receive assigned and watched changes before you open a card. It runs with your permissions and receives the title, revisions, code hunks, and commit messages. Only use a provider authorized to handle that data. Installing a Codex or Claude Code skill alone does not enable this analysis.
 
-Для снимков подключи [visual-diff](../visual-diff/README.md). Эта программа получает версии и расположение фрагментов после подготовки глав. Снимки нужно получить из проекта или CI. Без программы для снимков останется текстовое сравнение.
+For screenshots, connect [visual-diff](../visual-diff/README.md). Its provider receives revisions and hunk locations after the chapters are ready. Supply images from your project or CI. Without a screenshot provider, you still get text comparisons.
 
-Crit повторно использует готовый обзор не дольше семи суток. Сам файл может остаться в локальном снимке репозитория до его очистки. После перезапуска Inbox сверяет источник, изменения, обсуждения и профиль подготовки. При изменении внешней модели за тем же адресом обнови и файл провайдера, чтобы пересобрать обзор. Старый формат кэша пересоберётся один раз. Уже открытый раунд с правками сохраняет свои главы.
+Crit reuses a guide for up to seven days. The file may stay in a local repository snapshot until cleanup. On restart, Inbox checks the source, diff, discussions, and preparation profile. If the model changes at the same endpoint, update the provider file to trigger a rebuild. Crit rebuilds older cache formats once. An open round with edits keeps its chapters.
 
-Для своих изменений, цепочек, повторных ревью с дельтой и экспорта агенту действуют прежние настройки. На полных входящих ревью auto-review имеет приоритет над [ai-review](../ai-review/README.md). Пользовательский генератор Story может заменить штатную подготовку. Для отключения выполни `crit-team plugins disable auto-review` и перезапусти Inbox. Если хочешь остановить и фоновую подготовку, отключи также `review-preloader`.
+Your settings for your own work, stacks, incremental reviews, and agent exports still apply. For full incoming reviews, auto-review takes precedence over [ai-review](../ai-review/README.md). A custom Story generator can replace built-in preparation. Run `crit-team plugins disable auto-review` and restart Inbox to turn it off. Disable `review-preloader` too if you want to stop background preparation.
 
-## Подключить другую программу
+## Use another provider
 
-Замени путь к ollama.py абсолютным путём к своему исполняемому файлу. Программа читает один JSON из stdin с полями `version` (1), `operation` (review.prepare), `id` и `data`. В ответе в stdout верни те же version и id и объект data, как в примере ниже. Диагностику пиши в stderr.
+Replace the path to `ollama.py` with the absolute path to your executable. Read one JSON request from stdin with `version` (1), `operation` (`review.prepare`), `id`, and `data`. Write one JSON response to stdout with the same `version` and `id`. Put the following example object under `data`. Send diagnostics to stderr.
 
 ```json
 {
-  "overview": "Библиотека закрывается позже.",
+  "overview": "The library closes later on Sundays.",
   "chapters": [
-    {"title": "Часы работы", "summary": "Воскресенье", "before": "До 15", "after": "До 16", "blocks": [0]}
+    {"title": "Opening hours", "summary": "Sunday closing time", "before": "3 pm", "after": "4 pm", "blocks": [0]}
   ],
   "review_drafts": []
 }
 ```
 
-В blocks укажи индексы из data.hunks с нуля. Распредели все блоки по главам без повторов. Длина title до 48 символов, summary до 160, before и after до 300. Для замечания укажи path, side (old или new), line от единицы и body. Crit проверит привязку к видимому коду. Пример реализации и схема ответа есть в [ollama.py](ollama.py).
+Use zero-based indices from `data.hunks` in `blocks`. Assign each block to exactly one chapter. The limits are 48 characters for `title`, 160 for `summary`, and 300 each for `before` and `after`. Each draft needs `path`, `side` (`old` or `new`), a one-based `line`, and `body`. Crit checks positions against the visible code. See [ollama.py](ollama.py) for the example implementation and response schema.

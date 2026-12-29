@@ -1,16 +1,16 @@
-# Первое ревью в Crit Team
+# Your first Crit Team review
 
-Сначала [собери Crit Team из исходников](../README.md#установка-из-исходников). Проверь `crit-team --version` и `crit-team doctor`. Команда `crit-team demo` создаёт учебный проект с тремя главами. Открой ссылку у себя и оставь замечание. Ссылка содержит ключ доступа. Не пересылай её и не показывай адресную строку при демонстрации.
+[Install Crit Team](../README.md#install-from-source), then run `crit-team --version` and `crit-team doctor`. The installer example ends with `crit-team demo`. Run it again any time to try a three-chapter review. Open the link locally and leave a comment. Keep the link private and hide the address bar when sharing your screen. The URL contains an access key.
 
-## Открыть локальные изменения
+## Review a local change
 
-Перейди в свой проект. Для ревью последнего коммита выполни `crit-team open`. Чтобы сравнить свою ветку с основной, выполни `crit-team open main HEAD`. Подставь имя основной ветки проекта вместо `main`. Для незакоммиченных изменений используй `crit-team review`.
+In your project, run `crit-team open` to review the last commit or `crit-team open main HEAD` to compare your branch with its base. Replace `main` with your project's base branch. Use `crit-team review` for uncommitted changes.
 
-Чтобы видеть ревью в общей очереди, запусти `crit-team inbox` в отдельном терминале и открой ссылку из него. Оставь процесс запущенным. Для работы без внешних сервисов можно сразу [перейти к агенту](#пройти-ревью-с-агентом).
+To see your queue, run `crit-team inbox` in a separate terminal, open the URL, and leave the process running. You can [try an agent](#review-with-an-agent) without connecting a code hosting service.
 
-## Подключить GitLab
+## Connect GitLab
 
-Понадобятся Git, Python 3.9+, [GitLab CLI](https://gitlab.com/gitlab-org/cli) и локальная копия проекта. В примере замени сервер, числовой ID проекта и целевую ветку. Выполняй команды из корня проекта.
+You'll need Git, Python 3.9+, the [GitLab CLI](https://gitlab.com/gitlab-org/cli), and a local clone. Run the commands from the project root. Substitute your server, numeric project ID, and target branch.
 
 ```sh
 host=gitlab.example.org
@@ -18,14 +18,14 @@ project=42
 glab auth status --hostname "$host"
 ```
 
-Если ты ещё не вошёл, выполни `glab auth login --hostname "$host"`. Проверь аккаунт, затем сравни адреса в том же терминале.
+If needed, run `glab auth login --hostname "$host"`. Verify the account, then compare these URLs in the same terminal.
 
 ```sh
 git remote get-url origin
 glab api --hostname "$host" "projects/$project" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["ssh_url_to_repo"], p["http_url_to_repo"])'
 ```
 
-Адрес `origin` должен совпадать с одним из двух адресов клонирования, которые вернул GitLab. В настройках плагина укажи имя сервера без протокола и порта. Если Inbox уже запущен, останови его в его терминале через Ctrl+C.
+Your `origin` must match one of the two clone URLs. Pass the hostname without a protocol or port to the plugin. If Inbox is running, press Ctrl+C in its terminal before restarting it.
 
 ```sh
 git fetch origin main
@@ -34,40 +34,41 @@ crit-team plugins status
 crit-team inbox
 ```
 
-Открой личную ссылку. Плагин показывает открытые MR, в которых ты ревьюер. Он пропускает черновики и твои MR. Чтобы следить за одним MR, повтори команду подключения с параметром `--watch 17` в конце. Замени 17 на номер MR и перезапусти Inbox. Подключение источника само по себе ничего не публикует.
+Open the private URL. By default, the source lists open merge requests assigned to you for review, excluding drafts and your own MRs. To follow a single MR, repeat the enable command with `--watch 17` at the end, substituting its number. Restart Inbox. Connecting a source publishes nothing.
 
-Для начала выбери один MR. Подключи [редактор](../plugins/review-editor/README.md), оставь замечание к строке и проверь, что Finish предупреждает о черновике. Для ответа в GitLab включи [review-delivery](../plugins/review-delivery/README.md), введи ответ под строкой кода и выбери **Review → Comment → Preview**. До подтверждения отправки проверь, какие обсуждения будут закрыты.
+Start with one MR. Enable [review-editor](../plugins/review-editor/README.md), start typing a line comment, and check that Finish warns about the draft. To reply on GitLab, enable [review-delivery](../plugins/review-delivery/README.md), type under the relevant line, and choose **Review → Comment → Preview**. Check which threads will close before you send.
 
-Для готового обзора к моменту открытия подключи [auto-review](../plugins/auto-review/README.md) и review-preloader. Сначала проверь, что выбранной программе можно передавать изменения всех подключённых проектов.
+For a guide ready when you open a card, enable [auto-review](../plugins/auto-review/README.md) and `review-preloader`. First check whether the provider may receive code from every connected project.
 
-## Пройти ревью с агентом
+## Review with an agent
 
-Оставь Inbox запущенным. Во втором терминале выполни `crit-team setup codex` или `crit-team setup claude`. Проверь установку через `crit-team setup codex --check` или `crit-team setup claude --check`. Для общения с моделью нужен вход в выбранный клиент. Начни новый чат в папке проекта.
+Leave Inbox running. In another terminal, run `crit-team setup codex` or `crit-team setup claude`. Append `--check` to verify the installation. Sign in to your agent and start a new chat in the project directory. Use `$crit-team` in Codex or `/crit-team` in Claude Code for either example.
 
-- **Своя ветка.** Попроси «$crit-team Подготовь ревью моей ветки относительно origin/main». В Inbox проверь обзор, главы и изменения. Оставь замечание и нажми **Finish Review**. После исправления попроси показать изменения с прошлого ревью. Проверь ответ на замечание и новый diff.
-- **Чужая ветка.** Обнови ссылки через `git fetch origin`. Попроси «/crit-team Покажи изменения origin/feature относительно origin/main. Оставь ветку без изменений». После **Finish Review** сверь замечания с ответом агента. Публикация в GitLab требует отдельного действия.
+**Your branch.** Ask `$crit-team Review my branch against origin/main.` Open the overview and chapters in Inbox, leave a comment, and choose **Finish Review**. After the agent makes a fix, ask for changes since your last review. Check the reply and the new diff.
 
-Для обоих сценариев используй `$crit-team` в Codex или `/crit-team` в Claude Code. Если замечаний нет, нажми **Approve**. Закрытие вкладки оставляет ревью открытым.
+**Someone else’s branch.** Run `git fetch origin`. Ask `/crit-team Show origin/feature against origin/main. Leave the branch unchanged.` After **Finish Review**, compare the agent’s summary with your comments. Publishing to GitLab requires a separate action.
 
-## Сравнить поведение
+Choose **Approve** when there are no issues. Closing the tab leaves the round open.
 
-В главе можно описать, как изменились ответы API, расчёты или обработка ошибок. Приложи результаты проверок. Для изменений интерфейса подойдут два снимка одного состояния с одинаковыми данными и размерами окна.
+## Compare behavior
 
-Любая платформа может передать готовые PNG или JPEG. Снимки создаёт проект или его CI. Агент может приложить их к главе, а для автоматизации есть [контракт visual-diff](../plugins/visual-diff/README.md). Плагин получает идентификаторы версий и главы. Программа проекта возвращает пары по ID главы. Если соответствие версий подтвердить нельзя, пропусти пару. Перед подключением программы проверь, куда она отправляет данные.
+For an API, calculation, or error handler, show an example input and the results before and after the change. Include test evidence. For UI changes, capture the same state with the same data and viewport on both revisions.
 
-## Если что-то пошло не так
+Any platform can supply PNG or JPEG pairs. Your project or CI produces the images. An agent can attach them to a chapter, or you can automate the process with [visual-diff](../plugins/visual-diff/README.md). The provider receives revisions and chapters and returns pairs keyed by chapter ID. Omit a pair if you cannot verify the revisions. Check where the provider sends data before enabling it.
 
-| Симптом | Что проверить |
+## Troubleshooting
+
+| Symptom | What to check |
 | --- | --- |
-| В Inbox нет MR | Проверь назначение, статус и фильтр проектов. Для конкретного MR используй `--watch`. |
-| `check_glab` | В том же терминале проверь `glab --version`, подключение к серверу и `glab auth status --hostname "$host"`. Повтори запрос проекта. `doctor` не обращается в GitLab. |
-| `project_mismatch` | Сверь ID проекта, путь к локальной копии и точный адрес `origin`. |
-| Нет нужных коммитов | Обнови целевую ветку и выполни `git fetch origin refs/merge-requests/17/head` с номером своего MR. |
-| `revision_changed` | Обнови Inbox, сверь новый коммит и открой актуальную карточку. Прошлое решение относится только к старому коду. |
-| GitLab недоступен | Продолжай уже открытое локальное ревью. После восстановления связи обнови Inbox и проверь актуальную версию и обсуждения перед отправкой. |
-| Агент прервался | Попроси продолжить тот же раунд. Сверь обе версии и номер раунда. Если доступна **Copy result command**, передай команду только своему локальному агенту. Отсутствие результата не означает одобрение. |
-| На Linux не работает звук | Установи один из проигрывателей `pw-play`, `paplay` или `aplay` либо отключи звук через `crit-team plugins disable sound`. |
+| Missing MR | Check assignment, draft status, and the project filter. Use `--watch` for a specific MR. |
+| `check_glab` | In the same terminal, check `glab --version`, connectivity, and `glab auth status --hostname "$host"`. Repeat the project query. `doctor` doesn't contact GitLab. |
+| `project_mismatch` | Check the numeric project ID, clone path, and exact `origin` URL. |
+| Missing commits | Fetch the target branch and run `git fetch origin refs/merge-requests/17/head` with your MR number. |
+| `revision_changed` | Refresh Inbox, verify the new commit, and open the current card. The earlier decision applies to the earlier code. |
+| GitLab offline | Continue the open local review. Once connected, refresh Inbox and check the revision and discussions before sending. |
+| Agent stopped | Ask it to resume the same round. Check both commits and the round number. Share **Copy result command** only with your local agent. A missing result never implies approval. |
+| No audio on Linux | Install `pw-play`, `paplay`, or `aplay`, or run `crit-team plugins disable sound`. |
 
-После перезапуска самого Crit открой тот же диапазон коммитов в том же клоне. Если работал с агентом, попроси его восстановить сохранённый раунд и сверить идентификаторы. При изменении ветки сначала проверь, какие коммиты ты уже посмотрел. После очистки сохранённых результатов начни новое ревью. Старый ключ не получит новое решение. Для незакоммиченных изменений и документов заново сверь содержимое.
+After restarting Crit, reopen the same commit range in the same clone. Ask the agent to recover the saved round and verify its IDs. If a branch moved, check which commits you reviewed. If saved results were cleared, start a new review. The old key cannot retrieve a new decision. Recheck the contents of documents and uncommitted changes.
 
-Перед [обновлением](../README.md#как-обновить-приложение) заверши активные раунды и сохрани параметры установленных плагинов. После обновления проверь `crit-team plugins status` и `crit-team doctor`. Для смены закреплённой версии плагина повтори `enable` со своими параметрами. При диагностике не публикуй ключи, содержимое ревью и локальные пути.
+Before an [update](../README.md#update), finish open rounds and save your plugin arguments. Afterwards, run `crit-team plugins status` and `crit-team doctor`. Repeat `enable` with your arguments to update pinned plugins. Omit keys, review contents, and personal paths from diagnostic reports.

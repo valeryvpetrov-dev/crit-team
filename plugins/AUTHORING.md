@@ -1,30 +1,30 @@
-# Как создать плагин для Crit Team
+# Create a Crit Team plugin
 
-Сделаем генератор глав. Он сгруппирует изменения по файлам и покажет свою подсказку в обзоре. Для локальной разработки хватит Crit Team, Python 3.9+ и Git.
+Build a guide generator that groups changes by file and adds a custom hint to the overview. You’ll need Crit Team, Python 3.9 or later, and Git.
 
-## 1. Создай шаблон
+## 1. Create a template
 
-Из корня своей ветки Crit Team или в пустой рабочей папке выполни команду один раз.
+Run this once in your Crit Team checkout or an empty working directory.
 
 ```sh
 crit-team plugins new my-guide --kind story_generator
 ```
 
-В папке `plugins/my-guide` появятся `plugin.json` и `plugin.py`. Имя папки задаёт имя плагина. В манифесте укажи короткое описание в `description`. Оставь `kind` равным `story_generator`, а `arguments` пустым массивом.
+The command creates `plugin.json` and `plugin.py` in `plugins/my-guide`. The folder name is the plugin name. Set a short `description` in the manifest. Keep `kind` set to `story_generator` and `arguments` set to an empty array.
 
-## 2. Измени результат
+## 2. Customize the overview
 
-В функции `build(data, state)` замени строку с полем `overview` внутри `prologue` на следующую, сохранив отступ.
+In `build(data, state)`, replace the `overview` entry inside `prologue` with this line, keeping its indentation.
 
 ```python
-"overview": "Начни с тестов и проверь граничные случаи.",
+"overview": "Start with the tests and check the boundary cases.",
 ```
 
-Шаблон уже переносит `base`, `head` и `scope_fingerprint` в результат. Он группирует `hunks` по `file_path`. Сохрани каждую пару `file_path` и `old_start` в `hunk_refs` ровно одной главы. У каждой главы должен быть уникальный ID. Crit сам отрисует главы в текущей теме.
+The template copies `base`, `head`, and `scope_fingerprint` into the result and groups `hunks` by `file_path`. Include every `file_path` and `old_start` pair in the `hunk_refs` of exactly one chapter. Give each chapter a unique ID. Crit renders your data in the current theme.
 
-Оставь обработчик `story.build` в словаре `OPERATIONS`. Возвращай данные из функции. Оболочка `runner.py` сама формирует ответ JSON. Для ошибки вызови `raise PluginError("invalid_input")`. Не пиши в stdout и не сохраняй diff или ключи в логах.
+Keep the `story.build` handler in `OPERATIONS`. Return data from the function. The `runner.py` wrapper writes the JSON response. For errors, use `raise PluginError("invalid_input")`. Keep stdout clear and never log the diff or access keys.
 
-## 3. Проверь генератор
+## 3. Test the generator
 
 ```sh
 crit-team plugins check --local
@@ -32,31 +32,31 @@ crit-team plugins list --local
 crit-team plugins status
 ```
 
-Проверка читает манифест, синтаксис и список операций. Перед запуском прочитай код. Плагин получит diff и права твоей учётной записи. Если уже выбран другой генератор, запиши его параметры и отключи его либо используй отдельный тестовый профиль.
+The checks cover the manifest, syntax, and operation list. Inspect the code before running it. The plugin receives the diff and runs with your permissions. If you already use a generator, save its settings and disable it or use a separate test profile.
 
 ```sh
 crit-team plugins enable --local my-guide
 crit-team demo
 ```
 
-Открой личную ссылку. В обзоре должна появиться подсказка про граничные случаи. Если ты уже открывал демо, выбери в тестовом Git-репозитории свежий диапазон через `crit-team open main`. Crit сохраняет готовые главы. После каждой правки повторяй `enable --local` из папки с каталогом. Установщик копирует код в профиль.
+Open the private URL and look for the hint about boundary cases. If you’ve already used the demo, try `crit-team open main` on a fresh range in a test repository. Crit preserves saved chapters. After each edit, repeat `enable --local` from the directory containing `plugins`. The installer copies the code into your profile.
 
 ```sh
 crit-team plugins disable my-guide
 ```
 
-Верни прежний генератор, если отключал его.
+Restore your previous generator if you disabled it.
 
-## 4. Выбери другой шаблон
+## 4. Try another plugin type
 
-Параметр `--kind source` создаёт источник карточек с операциями `reviews.list` и `reviews.open`. Для журнала событий используй `--kind notifier`, для звука — `--kind sound`. Оба обрабатывают `events.notify`. Для каждого шаблона выбери новое имя. Пакеты интерфейса Inbox и реакций имеют фиксированные имена и набор файлов. Создать произвольный экран через `new` нельзя.
+Use `--kind source` for a card source with `reviews.list` and `reviews.open`. Use `--kind notifier` for an event log or `--kind sound` for audio. Both handle `events.notify`. Give each template a new name. Inbox and reaction UI packages have fixed names and file lists. The `new` command cannot create arbitrary screens.
 
-## 5. Добавь плагин в общий каталог
+## 5. Contribute to the catalog
 
-В ветке от `team-fork` добавь оба файла примера, строку `//go:embed my-guide/plugin.json my-guide/plugin.py` над `var catalog embed.FS` в `plugins/catalog.go`, описание в `plugins/README.md` и команду в `plugins/CATALOG.md`. Формат операций описан в `docs/team-plugins.md` в репозитории.
+Branch from `team-fork`. Add both template files. In `plugins/catalog.go`, add `//go:embed my-guide/plugin.json my-guide/plugin.py` above `var catalog embed.FS`. Document the plugin in `plugins/README.md` and its enable command in `plugins/CATALOG.md`. See `docs/team-plugins.md` in the repository for the operation format.
 
-Добавь тест с вымышленными данными в `test/team/catalog.py`. Проверь успешный вызов и ошибку. Запусти `make test-catalog`. Открой pull request в `team-fork`. Опиши, какие данные читает и сохраняет плагин и какие программы запускает. Удали реальные адреса, пути, токены и примеры из рабочих проектов.
+Add a success case and an error case with fictional data in `test/team/catalog.py`. Run `make test-catalog`. Open a pull request against `team-fork`. Describe what the plugin reads, stores, and executes. Remove personal URLs, paths, tokens, and examples from real projects.
 
-После слияния коллеги смогут подключить плагин из обновлённого клона с `--local`. Встроенная версия появится после сборки приложения из этих исходников.
+After merge, others can install from an updated checkout with `--local`. The plugin becomes available in the bundled catalog when they rebuild Crit Team.
 
-[Вернуться в каталог](CATALOG.md)
+[Back to the catalog](CATALOG.md)

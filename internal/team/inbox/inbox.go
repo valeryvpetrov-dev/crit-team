@@ -147,11 +147,11 @@ func inboxCards(cards []team.Card) []inboxCard {
 }
 
 const pluginPage = `<!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Плагины · Crit Team</title>
+  <title>Plugins · Crit Team</title>
   <link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/crit-palette.css">
@@ -167,7 +167,7 @@ const pluginPage = `<!doctype html>
 </head>
 <body id="home">
   <main class="plugin-doc">
-    <nav class="plugin-links"><a href="/">← Inbox</a><a href="CATALOG.md">Каталог</a><a href="AUTHORING.md">Как создать плагин</a></nav>
+    <nav class="plugin-links"><a href="/">← Inbox</a><a href="CATALOG.md">Plugin catalog</a><a href="AUTHORING.md">Create a plugin</a></nav>
     <article><pre>%s</pre></article>
   </main>
 </body></html>`

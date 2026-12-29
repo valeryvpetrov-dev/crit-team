@@ -9,13 +9,13 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn btn-sm';
-    button.textContent = 'Копировать';
+    button.textContent = 'Copy';
     button.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(code.textContent.trimEnd());
-        button.textContent = 'Скопировано';
+        button.textContent = 'Copied';
       } catch {
-        button.textContent = 'Скопируй вручную';
+        button.textContent = 'Copy manually';
       }
     });
     code.before(button);

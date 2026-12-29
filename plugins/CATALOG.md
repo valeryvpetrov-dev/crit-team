@@ -1,15 +1,15 @@
-# Каталог плагинов Crit Team
+# Crit Team plugin catalog
 
-Выбери задачу и выполни нужную команду в терминале. Нужен Python 3.9 или новее. Плагины работают с твоими правами. Проверь код и замени учебные пути, адреса и номера своими.
+Choose a plugin below and run its command in a terminal with Python 3.9 or later. Plugins run with your permissions. Read the code first and replace example paths, hosts, and IDs with your own.
 
 ```sh
 crit-team plugins list
 crit-team plugins status
 ```
 
-## Профили
+## Profiles
 
-При первой установке включены inbox, reactions, guided-review, incremental-review, review-history и agent-workflow. В минимальном профиле можно читать diff, комментировать и завершать ревью. Верни configured, чтобы восстановить свой выбор. После переключения перезапусти Inbox и открой новый раунд.
+A fresh install enables inbox, reactions, guided-review, incremental-review, review-history, and agent-workflow. Choose the minimal profile for a diff, comments, and Finish. Switch back to configured to restore your choices. Restart Inbox and open a new round after switching.
 
 ```sh
 crit-team plugins profile minimal
@@ -19,109 +19,107 @@ crit-team plugins profile minimal
 crit-team plugins profile configured
 ```
 
-## Главы и повторное ревью
+## Chapters and follow-up reviews
 
-**guided-review** собирает обзор и главы по видимым изменениям. Уже сохранённый обзор останется прежним.
+**guided-review** builds an overview and chapters from the visible diff. Existing guides stay intact.
 
 ```sh
 crit-team plugins enable guided-review
 ```
 
-**incremental-review** открывает изменения с прошлого ревью. В повторном обзоре у каждого открытого замечания своя глава. Для сравнения из терминала используй `crit-team open --since OLD_HEAD main HEAD` с точным предыдущим коммитом.
+**incremental-review** shows changes since the last review. The follow-up guide gives each open comment its own chapter. From a terminal, use `crit-team open --since OLD_HEAD main HEAD` with the exact commit you reviewed.
 
 ```sh
 crit-team plugins enable incremental-review
 ```
 
-**review-history** переносит обсуждения и ответы между раундами. Если строка исчезла, обсуждение останется в истории. Отключи этот плагин, чтобы оценивать изменения с чистого листа.
+**review-history** carries threads and replies across rounds. If a line disappears, its discussion stays in history. Disable this plugin to start fresh.
 
 ```sh
 crit-team plugins enable review-history
 ```
 
-**review-shortcuts** переключает главы стрелками влево и вправо, а блоки изменений стрелками вверх и вниз. Пробел отмечает главу прочитанной. Shift + пробел отмечает её и открывает первую непрочитанную.
+**review-shortcuts** maps ← and → to chapters, ↑ and ↓ to hunks, and Space to marking a chapter viewed. Shift+Space marks it viewed and opens the first unread chapter.
 
 ```sh
 crit-team plugins enable review-shortcuts
 ```
 
-## Очередь и время
+## Queue and timing
 
-**review-followup** выделяет новые версии и ответы на замечания в назначенных и отслеживаемых PR и MR. Для сравнения учитываются последние 20 локальных результатов. Обнови плагин источника, чтобы получать сведения об ответах.
+**review-followup** highlights new revisions and replies on assigned and watched PRs and MRs. It compares the last 20 local results. Update the source plugin to get reply information.
 
 ```sh
 crit-team plugins enable review-followup
 ```
 
-**review-estimator** оценивает длительность ревью по размеру изменений и накопленному времени работы.
+**review-estimator** estimates reading time from the size of the change and the time you’ve spent reviewing.
 
 ```sh
 crit-team plugins enable review-estimator
 ```
 
-**review-priority** поднимает в очереди блокирующие изменения, ответы и давно ожидающие ревью. Ручные приоритеты и закреплённые карточки сохраняются.
+**review-priority** moves blocking changes, replies, and long-waiting reviews up the queue. It preserves manual priorities and pins.
 
 ```sh
 crit-team plugins enable review-priority
 ```
 
-**review-analytics** считает время активной работы и решения локально. Таймер останавливается после минуты бездействия, при потере фокуса и после Finish. Посмотри сводку командой `crit-team analytics`.
+**review-analytics** records active time and decisions locally. The timer stops after one idle minute, when the window loses focus, or at Finish. Run `crit-team analytics` for a summary.
 
 ```sh
 crit-team plugins enable review-analytics
 ```
 
-**review-preloader** заранее готовит назначенные ревью, пока работает Inbox. После перезапуска Inbox сначала сверит назначение и версию. Обзор можно использовать повторно до семи суток, пока совпадают изменения, обсуждения и профиль подготовки. При включённом auto-review или ai-review провайдер автоматически получит diff до открытия карточки.
+**review-preloader** prepares assigned reviews while Inbox runs. After a restart, Inbox checks the assignment and revision before reusing a guide. Guides can be reused for up to seven days while the diff, discussions, and preparation settings match. **If auto-review or ai-review is enabled, your provider receives code before you open the card.**
 
 ```sh
 crit-team plugins enable review-preloader
 ```
 
-## Агенты, скриншоты и отправка
+## Agents, screenshots, and delivery
 
-**agent-workflow** сохраняет ключ раунда для агента. Запусти `crit-team workflow start --session ID` с ID из `crit-team team list`. Сохрани ключ из ответа. Команды `crit-team workflow pause KEY` и `crit-team workflow resume KEY` приостанавливают и возобновляют ожидание. Само ревью остаётся открытым. После перезапуска агента используй `crit-team workflow wait KEY --wait 45s`. Продолжать можно только при статусе finished с результатом нужной версии.
+**agent-workflow** lets an agent resume a specific round. Use the ID from `crit-team team list` with `crit-team workflow start --session ID`. Save the returned key. Run `crit-team workflow pause KEY` and `crit-team workflow resume KEY` to pause and resume waiting. The review stays open. After an agent restart, use `crit-team workflow wait KEY --wait 45s`. Continue only when the status is `finished` and the result matches the expected revision.
 
 ```sh
 crit-team plugins enable agent-workflow
 ```
 
-**auto-review** группирует изменения входящего PR или MR по главам, объясняет разницу и предлагает замечания. Выбери доверенную программу. Она увидит diff и сообщения коммитов. Вместе с review-preloader анализ идёт в фоне, в том числе для отслеживаемых запросов. Для снимков подключи visual-diff. Для этого сценария auto-review заменяет ai-review. В клоне есть пример plugins/auto-review/ollama.py для локального сервера Ollama с моделью qwen2.5-coder:7b.
+**auto-review** explains incoming PRs and MRs in chapters and suggests comments. Choose a trusted program that can read the diff and commit messages. With review-preloader, analysis runs in the background for assigned and watched requests. Add visual-diff for screenshots. Use auto-review in place of ai-review for this workflow. The checkout includes `plugins/auto-review/ollama.py` for a local Ollama server running `qwen2.5-coder:7b`.
 
 ```sh
 crit-team plugins enable auto-review /absolute/path/to/provider
 ```
 
-**review-editor** сохраняет черновики к строкам и файлам в браузере на сутки для текущего раунда. Перед Finish и отправкой он проверяет незавершённые правки и ответы. Сохрани общие комментарии и ответы до перезагрузки вкладки.
+**review-editor** keeps line and file drafts in the browser for 24 hours within the current round. It checks pending edits and replies before Finish and publication. Save general comments and replies before reloading.
 
 ```sh
 crit-team plugins enable review-editor
 ```
 
-**ai-review** получает черновики замечаний от выбранной тобой программы. Она увидит diff, заголовок и сообщения коммитов. Проверь, куда программа передаёт данные. Если включён review-preloader, обработка назначенных ревью начинается в фоне.
+**ai-review** asks your chosen program for suggested comments. It receives the diff, title, and commit messages. Check where it sends data. With review-preloader, processing starts in the background.
 
 ```sh
 crit-team plugins enable ai-review /absolute/path/to/reviewer
 ```
 
-**visual-diff** запрашивает у твоей программы скриншоты до и после изменения по версиям кода и фрагментам главы. Программу для получения снимков нужно подключить отдельно.
+**visual-diff** asks a program you configure for before and after screenshots using the code revisions and chapter hunks. Supply your own screenshot provider.
 
 ```sh
 crit-team plugins enable visual-diff /absolute/path/to/screenshot-provider
 ```
 
-**review-delivery** добавляет кнопку **Review** для полного diff одного PR или MR из Inbox. Выбери **Approve**, **Comment** или **Request Changes** в панели ревью. В GitLab ответы и **Resolve** доступны прямо под строкой кода. Проверь адресата, аккаунт, версию и текст на экране Preview. Только Send review отправляет решение. Finish сохраняет локальный результат. Для GitLab можно отправить замечания к отдельным строкам, ответить в обсуждениях и закрыть их. Диапазоны попадут в общий текст. Проверь каждое действие перед подтверждением.
+**review-delivery** adds **Review** to the full diff of a single PR or MR opened from Inbox. Choose **Approve**, **Comment**, or **Request Changes**. GitLab supports inline replies and **Resolve**. Line ranges appear in the summary. In **Preview**, check the target, account, revision, text, and each queued action. Only **Send review** publishes. Finish saves the local result.
 
 ```sh
 crit-team plugins enable review-delivery
 ```
 
-<a id="sequence"></a>
+## Sequence
 
-## Последовательное ревью в Inbox
+Enable **inbox** with `--embed` to review within the queue. Choose **← Inbox** to return. If the browser blocks the embedded page or its cookies, choose **Open separately**. After saving a decision, check the next title and press Enter or click **Next review**.
 
-**inbox** с параметром `--embed` открывает ревью поверх очереди. Нажми **← Inbox**, чтобы вернуться к списку. Если браузер блокирует встроенную страницу или её cookie, выбери **Отдельно**. После сохранения решения проверь название следующего ревью и нажми **Enter** или кнопку перехода.
-
-**review-sequence** добавляет навигацию между связанными MR и выбор диапазона. Если от одного MR зависят несколько других, после Finish выбери нужный MR по названию. Для перехода нужны обе карточки из одного источника и точный коммит родительского MR. Например, если второй MR основан на первом, стрелка вправо откроет второй. Для него можно посмотреть собственные изменения, всю цепочку или исправления после предыдущего ревью, если источник передал нужные версии.
+**review-sequence** adds navigation and comparisons for linked MRs. If several MRs depend on the same parent, choose the next one by title after Finish. Both cards must come from the same source, and the parent commit must match. Use → to move from a parent MR to its child. Depending on the revisions supplied, you can review the child alone, the whole stack, or fixes since the previous review.
 
 ```sh
 crit-team plugins enable inbox --embed
@@ -129,77 +127,77 @@ crit-team plugins enable review-sequence
 crit-team inbox
 ```
 
-Встроенный источник GitLab ищет связи в списке назначенных MR. При обновлении он запрашивает подробности максимум для первых 12 карточек. Режим `--watch` показывает один MR. GitHub не передаёт связи между карточками. Для ранее установленного GitLab повтори команду подключения со своими параметрами, чтобы обновить код источника.
+GitLab finds links among assigned MRs and fetches details for at most the first 12 cards per refresh. The `--watch` option shows one MR. GitHub does not provide links between cards. To update a pinned GitLab source, repeat its setup command with your original arguments.
 
-**review-preloader** можно включить отдельно. Пока он готовит следующую карточку, Inbox показывает её название и ждёт готовности. При ошибке подготовки ревью можно открыть вручную.
+Enable **review-preloader** separately to prepare the next card. Inbox shows its title while you wait. If preparation fails, you can open it manually.
 
-Чтобы убрать стрелки и выбор диапазона, выполни `crit-team plugins disable review-sequence`. Чтобы открывать ревью на отдельной странице, выполни `crit-team plugins enable inbox --standalone`. После изменения настроек перезапусти Inbox.
+To remove the arrows and range picker, run `crit-team plugins disable review-sequence`. To open reviews separately, run `crit-team plugins enable inbox --standalone`. Restart Inbox after changing settings.
 
-## Inbox и уведомления
+## Inbox and notifications
 
-**inbox** показывает очередь и решения. Включён по умолчанию. В списке **Все проекты** можно выбрать проект для обеих колонок, истории и перехода после Finish. Настраивать список вручную не нужно. Inbox группирует карточки по полю `project`. Если оно пустое, берёт имя плагина или метку «Локально». [Как пользоваться фильтрами](../README.md#как-работать-с-inbox). Эта команда закрепит версию из текущей сборки и задаст обновление каждые 30 секунд.
+**inbox** shows your queue and decisions. It’s enabled by default. Choose a project under **All projects** to filter both columns, history, and the next review after Finish. Inbox groups cards by `project`, falling back to the plugin name or **Local**. This command pins the bundled version and refreshes the queue every 30 seconds.
 
 ```sh
 crit-team plugins enable inbox --refresh 30
 ```
 
-**sound** подаёт сигнал о новом ревью. Здесь громкость 30 из 100. Вместо `ready` можно выбрать `finished` для завершённых раундов или `all` для обоих событий.
+**sound** plays an alert for a new review. This example sets the volume to 30 out of 100. Replace `ready` with `finished` for completed rounds or `all` for both.
 
 ```sh
 crit-team plugins enable sound 30 ready
 ```
 
-**reactions** добавляет эмодзи к обсуждениям и просьбы агенту прямо у кода. Включён по умолчанию. Для собственных подписей есть параметр `--labels`.
+**reactions** adds emoji and agent requests to discussions and code. It’s on by default. Customize message labels with `--labels`.
 
 ```sh
 crit-team plugins enable reactions
 ```
 
-## Что попадает в очередь
+## Review sources
 
-**github** добавляет назначенные тебе PR. Авторизуйся в `gh`. Укажи владельца, репозиторий и путь к его локальной копии.
+**github** lists PRs assigned to you. Sign in with `gh` and supply the owner, repository, and local clone path.
 
 ```sh
 crit-team plugins enable github demo/library "$HOME/code/library"
 ```
 
-**gitlab** добавляет назначенные MR и обсуждения. Авторизуйся в `glab` на нужном сервере. Подставь имя сервера, числовой ID проекта и путь к клону.
+**gitlab** lists assigned MRs and discussions. Sign in with `glab` on the correct host. Supply the hostname, numeric project ID, and local clone path.
 
 ```sh
 crit-team plugins enable gitlab gitlab.example.org 42 "$HOME/code/library"
 ```
 
-Для одного PR или MR добавь к соответствующей команде `--watch 17`, заменив 17 нужным номером. Перезапусти Inbox после изменения источников.
+To watch a single PR or MR, append `--watch 17` to the corresponding command and replace 17 with the request number. Restart Inbox after changing sources.
 
-**documents** добавляет локальные документы из выбранной папки. Положи в неё Markdown-файл.
+**documents** lists local documents from a directory you choose. Put a Markdown file in the directory.
 
 ```sh
 mkdir -p "$HOME/Review"
 crit-team plugins enable documents "$HOME/Review"
 ```
 
-## Главы и решения
+## Guide generators and decisions
 
-**file-guide** создаёт главу для каждого изменённого файла. Открой новый диапазон коммитов, чтобы увидеть результат. Сохранённые главы останутся прежними.
+**file-guide** creates one chapter per changed file. Open a new commit range to try it. Saved guides stay intact.
 
 ```sh
 crit-team plugins enable file-guide
 ```
 
-**finish-board** ведёт локальный журнал решений по завершённым ревью.
+**finish-board** keeps a local log of completed review decisions.
 
 ```sh
 crit-team plugins enable finish-board
 ```
 
-## Как обновить или выключить плагин
+## Update or disable a plugin
 
-Повтори `enable` с нужными параметрами. Для версии из проверенной папки `./plugins` добавь `--local`. Изменения попадут в профиль без пересборки. Перезапусти Inbox и открой новое ревью. Чтобы выключить плагин, укажи его имя, например для звука выполни следующую команду.
+Repeat `enable` with your settings. Add `--local` to install from a trusted `./plugins` directory. The profile updates without rebuilding Crit Team. Restart Inbox and open a new review. To disable a plugin, supply its name as in this example.
 
 ```sh
 crit-team plugins disable sound
 ```
 
-Навык для агента устанавливается отдельно через `crit-team setup codex` или `crit-team setup claude`.
+Install agent skills separately with `crit-team setup codex` or `crit-team setup claude`.
 
-[Как создать и проверить свой плагин](AUTHORING.md)
+[Create and test a plugin](AUTHORING.md)

@@ -1,143 +1,135 @@
 # Crit Team
 
-Открой изменения в браузере, пройди по главам и оставь замечания прямо в коде. В Inbox видны твои ревью, назначенные PR и MR, а также решения по завершённым раундам. Первый пример работает локально, без учётных записей и AI-сервисов.
+Review a branch, a pull request, or a merge request in your browser. **Guided Review** groups the diff into chapters so you can follow one change across code, tests, and docs. **Inbox** keeps your work, incoming reviews, and past decisions in one place.
 
-[Первое ревью и настройка GitLab](docs/team-start.md) · [Guided Review](docs/team-guide.md) · [Codex и Claude Code](#agents) · [Каталог плагинов](plugins/CATALOG.md) · [Настройки](plugins/README.md) · [Свой плагин](plugins/AUTHORING.md) · [Протокол JSON](docs/team-plugins.md)
+[First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub and GitLab](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update)
 
-## Установка из исходников
+## Install from source
 
-На macOS и Linux понадобятся Git 2.31+, Go 1.26+ и браузер. Установить Crit Team и пройти учебное ревью можно без аккаунта GitHub, SSH-ключа и токена.
+On macOS or Linux, install **Git 2.31+** and **Go 1.26+**. You also need a browser. You can install Crit Team and try the demo without a GitHub account, SSH key, token, or AI service.
 
-Открой терминал в папке, где ещё нет каталога `crit-team`, и вставь весь блок. При первой сборке Go скачает зависимости.
+Paste this block into a terminal in a directory that doesn't already contain a `crit-team` folder. Go downloads dependencies on the first build.
 
 ```sh
-git clone --branch team-0.25.1-19 https://github.com/valeryvpetrov-dev/crit-team.git &&
+git clone https://github.com/valeryvpetrov-dev/crit-team.git &&
 cd crit-team &&
 sh install.sh &&
 export PATH="$HOME/.local/bin:$PATH" &&
 crit-team demo
 ```
 
-Открой ссылку из последней строки в браузере и [пройди учебное ревью](#первое-ревью-без-агента). В ссылке есть ключ доступа к ревью. Не пересылай её.
+Open the URL on the last line in your browser. **Keep the URL private.** It contains the access key for this review.
 
-Скрипт установит `~/.local/bin/crit-team` и выведет версию `crit 0.25.1-team.19`. Обычный `crit` останется на месте.
+The installer builds the default branch (`team-fork`) and installs `~/.local/bin/crit-team` alongside any existing `crit` command. To use it in new terminals, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, such as `~/.zshrc` or `~/.bashrc`.
 
-Чтобы команда работала и в новых терминалах, добавь `export PATH="$HOME/.local/bin:$PATH"` в `~/.zshrc` для Zsh или `~/.bashrc` для Bash.
+- To install an agent skill at the same time, replace `sh install.sh` with `sh install.sh codex` or `sh install.sh claude`.
+- To manage plugins, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
+- To reproduce the [0.25.1-team.19 release](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-19), add `--branch team-0.25.1-19` after `git clone`. Git will report a detached HEAD. That tag predates the English documentation.
 
-- Для [подключения агента](#agents) выполни `crit-team setup codex` или `crit-team setup claude`. Чтобы установить всё сразу, замени `sh install.sh` в блоке выше на `sh install.sh codex` или `sh install.sh claude`.
-- Для управления [плагинами](#настройка-плагинов) нужен Python 3.9+. Авторизация в GitHub или GitLab понадобится, когда подключишь соответствующий сервис.
-- Команда выше устанавливает версию по тегу. Сообщение Git о `detached HEAD` ожидаемо. Для установки из основной ветки убери `--branch team-0.25.1-19`.
+## First review
 
-## Версия 0.25.1-team.19
+The demo changes a library’s Sunday opening hours. Click **Start review**, check the closing time in the code, then look at the boundary tests. Click a line to leave a comment and choose **Finish Review**. If everything looks good, choose **Approve**. Closing the tab leaves the round open.
 
-В теге `team-0.25.1-19` только исходники. Приложение собирается локально. В [каталоге](plugins/CATALOG.md) 24 плагина. Их можно устанавливать и настраивать без пересборки.
+![Guided Review for a change to library hours, with chapters for code, tests, and documentation](docs/images/team-guide.png)
 
-[Обновить приложение](#как-обновить-приложение) · [Обновить один плагин](#update-inbox)
+[First review and GitLab setup](docs/team-start.md) · [Guided Review walkthrough](docs/team-guide.md) · [Troubleshooting](docs/team-start.md#troubleshooting)
 
-### Как отправить ревью
+## Review your code or someone else’s
 
-Подключи [review-delivery](plugins/review-delivery/README.md) и открой из Inbox один PR или MR.
+Run these commands from the project you want to review. Replace the example refs and request numbers with your own.
 
-1. В Diff или Guided Review прочитай обсуждения рядом с кодом. В GitLab здесь же можно набрать ответ и отметить ветку для закрытия через **Resolve**. Обсуждения без точной привязки к строке ищи в **Source discussions**.
-2. Нажми **Review**. В панели комментариев выбери **Approve**, **Comment** или **Request Changes**. По умолчанию выбран **Comment**. Для своего PR или MR доступен только этот вариант.
-3. Нажми **Preview** и сверь адресата, аккаунт, версию и текст. Стрелка назад или Esc вернёт тебя к правкам. Только **Send review** отправит ревью в GitHub или GitLab.
-
-Чтобы завершить раунд только в Crit, открой **⋯** и выбери **Finish locally** или **Approve locally**. Черновик отправки сохраняется при переходе между главами и Diff до перезагрузки страницы.
-
-### Как выбрать плагины
-
-С `review-preloader` Inbox может использовать готовый обзор до семи суток, пока назначение, изменения, обсуждения и настройки остаются прежними. Чтобы продолжить раунд с агентом после перезапуска, снова открой те же два коммита через `crit-team open` в той же копии проекта. Для документов и незакоммиченных правок сначала сверь содержимое.
-
-| Что хочешь сделать | Какие плагины пригодятся |
+| What to review | Command |
 | --- | --- |
-| Пройти изменения по главам и проверить исправления | `guided-review`, `incremental-review`, `review-history` |
-| Открывать главы с клавиатуры и продолжать ревью с агентом | `review-shortcuts`, `agent-workflow` |
-| Пройти связанные MR в Inbox и сравнить версии | [inbox и review-sequence](plugins/CATALOG.md#sequence) |
-| Найти срочные ревью и новые ответы в Inbox | `review-priority`, `review-followup` |
-| Оценить длительность ревью и посмотреть статистику | `review-estimator`, `review-analytics` |
-| Заранее подготовить главы для назначенных ревью | `review-preloader` |
-| Получить обзор, главы и черновики для входящих PR и MR | [auto-review с примером для Ollama](plugins/auto-review/README.md) |
-| Проверять несохранённые ответы перед Finish и публикацией | [review-editor](plugins/review-editor/README.md) |
-| Добавить замечания от AI и скриншоты до и после изменения | [ai-review](plugins/ai-review/README.md), [visual-diff](plugins/visual-diff/README.md) |
-| Проверить и отправить решение в GitHub или GitLab | [review-delivery](plugins/review-delivery/README.md) |
+| Uncommitted changes | `crit-team review` |
+| Last commit | `crit-team open` |
+| Current branch against main | `crit-team open main` |
+| Another branch after `git fetch origin` | `crit-team open origin/main origin/fix` |
+| Changes since the last reviewed commit | `crit-team open --since abc1234 main fix` |
+| GitHub pull request | `crit-team review --pr 42` |
+| GitLab merge request | `crit-team review --mr 17` |
+| Markdown document | `crit-team review plan.md` |
 
-Для сравнения интерфейсов подойдут готовые снимки из проекта или CI. [Как приложить снимки или описать изменения без них](docs/team-start.md#сравнить-поведение).
-
-**Перед включением фонового анализа** проверь, куда выбранная программа отправляет код. Если вместе с `review-preloader` включить `auto-review` или `ai-review`, программа получит diff назначенного ревью ещё до открытия карточки.
+`open` compares local commits from their common ancestor and prints a private Guided Review URL. It leaves your branch and working files in place. In a regular diff, choose **⋯ → Build guide** to generate chapters. For remote requests, authenticate with `gh` or `glab`.
 
 <a id="agents"></a>
-## Настройка Codex и Claude Code
+## Connect Codex or Claude Code
 
-Если приложение уже установлено, выбери одну команду в терминале. Можно выполнить обе.
+Run the setup command for your agent, or install both skills. Start `crit-team inbox` in a separate terminal, open its private URL, and leave the process running. Start a new agent chat in your project.
 
-| Агент | Установка или обновление | Пример в новом чате агента |
+| Agent | Install or update | Try this in a new chat |
 | --- | --- | --- |
-| [Codex](https://developers.openai.com/codex/skills/) | `crit-team setup codex` | `$crit-team Подготовь ревью моей ветки относительно main` |
-| [Claude Code](https://code.claude.com/docs/en/skills) | `crit-team setup claude` | `/crit-team Покажи в Crit изменения из origin/fix относительно origin/main` |
+| [Codex](https://developers.openai.com/codex/skills/) | `crit-team setup codex` | `$crit-team Review my branch against main.` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `crit-team setup claude` | `/crit-team Show origin/fix against origin/main in Crit. Leave the branch unchanged.` |
 
-1. Запусти `crit-team inbox` в отдельном терминале и открой личную ссылку. Оставь процесс запущенным.
-2. Открой проект в локальном агенте. Начни новый чат и подставь в пример реальные ветки. Для чужой ветки заранее обнови ссылки через `git fetch`. Можно попросить показать незакоммиченные правки, документ, PR или MR.
-3. Открой карточку в Inbox. Для кода агент подготовит обзор, главы и сравнение поведения. Оставь комментарии и реакции, нажми **Finish Review** или **Approve**. Агент прочитает сохранённое решение. Для своего кода он проверит замечания и покажет исправления в следующем раунде. Для чужого кода соберёт замечания. Публикация требует отдельного поручения.
+Fetch remote branches first. You can also ask for a review of a document, uncommitted changes, a PR, or an MR. Open the card in Inbox. If you see **Preparing guide**, wait for the overview and chapters. Add comments or reactions and finish the round. The agent reads the saved decision. For your own code, it can address feedback and show the fixes in the next round. For someone else’s code, it collects feedback for you to check before publication.
 
-[Навык crit-team](cmd/crit/team_agent.md) задаёт порядок работы. Сам агент должен быть установлен, авторизован и иметь доступ к терминалу и проекту. Действуют его правила доступа и обработки кода. Навык не выдаёт разрешений и не запускает фоновый AI-сервис. Если чат прервался, попроси продолжить тот же раунд. В Inbox есть **Copy result command** для точного выбора результата.
+The [agent skill](cmd/crit/team_agent.md) needs an installed, signed-in agent with access to the project and terminal. Your agent’s permissions and data policies apply. The skill grants no extra access and starts no background AI service.
 
-Команда `crit-team open --json main HEAD` возвращает агенту идентификаторы раунда и коммитов без ссылки. Агент записывает главы через `team guide` и сохраняет ключ раунда через `workflow start`. После перезапуска агента `crit-team workflow wait KEY --wait 45s` проверит результат того же раунда. Если плагин `agent-workflow` отключён, агент читает результат через `team result`. Для прямого ревью служит `crit-team team current --session ID`. Команда показывает только указанный раунд и не опрашивает внешние источники. Отметка «Подготовка глав» в Inbox означает, что агент ещё пишет обзор. Дождись его перед завершением ревью.
+Setup writes one `SKILL.md` under `~/.agents/skills/crit-team` for Codex or `~/.claude/skills/crit-team` for Claude Code. Claude Code also supports an absolute `CLAUDE_CONFIG_DIR`. Setup leaves `/crit` and project files alone. If a custom or edited skill occupies the path, save your version separately before updating. Check with `crit-team setup codex --check` or remove with `crit-team setup codex --remove`. Substitute `claude` for Claude Code.
 
-Установщик пишет один файл `SKILL.md` в `~/.agents/skills/crit-team` для Codex или `~/.claude/skills/crit-team` для Claude Code. Для Claude Code учитывается абсолютный путь в `CLAUDE_CONFIG_DIR`. Обычный `/crit` и файлы проекта остаются без изменений. Если навык уже занят или ты его правил, установщик остановится. Сохрани свою версию отдельно перед обновлением.
+### Resume a round
 
-Проверь установку через `crit-team setup codex --check`. Для удаления навыка выполни `crit-team setup codex --remove`. Для Claude Code замени `codex` на `claude`.
+If the chat stops, ask the agent to resume the same round. **Copy result command** in Inbox identifies the exact result. After a Crit restart, reopen the same commits with `crit-team open` in the same clone. Recheck the contents of documents and uncommitted changes first.
 
-## Первое ревью без агента
+For scripts, `crit-team open --json main HEAD` returns round and commit IDs without a review URL. The agent writes chapters with `team guide` and obtains a round key with `workflow start`. Poll that round with `crit-team workflow wait KEY --wait 45s`. With `agent-workflow` disabled, use `team result`. For direct reviews, `crit-team team current --session ID` reads the specified round without polling external sources.
 
-Открой личную ссылку, которую напечатала команда `crit-team demo`. В примере библиотека продлила часы работы в воскресенье. Нажми **Start review**, проверь условие в коде и граничные значения в тесте. Щёлкни по строке, напиши замечание и нажми **Finish Review**. Если замечаний нет, нажми **Approve**. Закрытие вкладки оставит ревью открытым.
+## Send a review
 
-![Обзор трёх глав с изменениями в коде, тестах и документации](docs/images/team-guide.png)
+Enable [review-delivery](plugins/review-delivery/README.md) and open a single PR or MR from Inbox.
 
-### Как обновить приложение
+1. Read discussions alongside the code in Diff or Guided Review. Look in **Source discussions** for threads without an exact line match. On GitLab, write replies inline and choose **Resolve** to queue a resolution.
+2. Choose **Review**. In the comments panel, select **Approve**, **Comment**, or **Request Changes**. **Comment** is the default and the only option for your own request.
+3. Choose **Preview**. Check the target, account, revision, and text. Use the back arrow or Esc to edit. Only **Send review** publishes to GitHub or GitLab.
 
-Заверши активные раунды и останови Inbox через Ctrl+C. Сохрани параметры плагинов. Выполни команды из чистого клона Crit Team. В версии .19 изменились интерфейс Crit и три плагина.
+To finish locally, use **⋯ → Finish locally** or **Approve locally**. Send any external review before finishing. Your publication draft survives switching between chapters and Diff until you reload the page.
+
+## Inbox
+
+Run `crit-team inbox` in a separate terminal. Keep its URL private. Your changes and documents appear on the left, incoming reviews on the right, and decision history below. On narrow screens the columns stack. Inbox refreshes automatically. Use `crit-team inbox --port 0` if the port is busy. Press Ctrl+C to stop.
+
+| Action | How |
+| --- | --- |
+| Open a review | Click its title or press Enter |
+| Move between cards | ↑ and ↓ within a column, ← and → between columns, J and K across both |
+| Search and filter | Press / to start, Esc to clear search and status |
+| Pin a card | Click the pin. The browser stores a hash of the ID until you unpin it or clear site data. |
+| Filter by project | Choose **All projects**, type the first letters or use ↑ and ↓, then press Enter. Esc cancels. |
+
+The project filter applies to both columns, history, and the next review in embedded mode. Counts show active reviews before search and status filters. Inbox groups cards with the same project name, remembers the selection across reloads in this tab, and keeps notifications on for all projects. Choose **All projects** to reset. Theme settings apply to the Inbox address.
+
+### Review a sequence
+
+Reviews open separately by default. To stay in Inbox, stop it and run the following commands.
 
 ```sh
-git fetch origin tag team-0.25.1-19 &&
-git switch --detach team-0.25.1-19 &&
-sh install.sh &&
-export PATH="$HOME/.local/bin:$PATH" &&
-crit-team --version &&
-crit-team doctor &&
-crit-team plugins status
+crit-team plugins enable inbox --embed
+crit-team plugins enable review-sequence
+crit-team inbox
 ```
 
-Проверь версию `crit 0.25.1-team.19`. Обнови навык командой `crit-team setup codex` или `crit-team setup claude`. Открой новый чат агента.
-
-- `bundled` — плагин обновился вместе с приложением.
-- `installed` — установщик сохранил закреплённую версию. Для обновления повтори команду `crit-team plugins enable` с именем плагина и прежними параметрами. Для своей версии используй [инструкцию по установке из локального каталога](#update-inbox).
-- `off` — плагин остался выключенным.
-
-Для нового интерфейса обнови `review-delivery` и свой источник (`github` или `gitlab`), если они отмечены как `installed`. Перенеси [прежние настройки источника](plugins/README.md). Снова запусти `crit-team inbox` и открой ревью из Inbox.
-
-## Как открыть код
-
-Запускай команды из локальной копии репозитория. Замени ветки и номера на свои.
-
-| Что проверить | Команда |
-| --- | --- |
-| Рабочие изменения | `crit-team review` |
-| Последний коммит | `crit-team open` |
-| Свою ветку относительно main | `crit-team open main` |
-| Чужую ветку после git fetch | `crit-team open origin/main origin/fix` |
-| Правки после прошлого ревью | `crit-team open --since abc1234 main fix` |
-| Pull request с GitHub | `crit-team review --pr 42` |
-| Merge request из GitLab | `crit-team review --mr 17` |
-| Документ | `crit-team review plan.md` |
-
-Команда `open` печатает личную ссылку на Guided Review. Она сравнивает доступные локально коммиты от общего предка и оставляет текущую ветку и файлы на месте. Для PR и MR настрой авторизацию через `gh` или `glab`. В обычном diff выбери **⋯ → Build guide**, чтобы получить обзор и главы. [Как добавить объяснение от агента, скриншоты и повторный раунд](docs/team-guide.md).
+After Finish, choose **Next review** or press Enter when the next review is ready. For linked MRs, use the arrows to move between requests. Depending on the source and available history, compare one MR, the entire stack, or just the changes since your last review. [Sequence settings](plugins/CATALOG.md#sequence)
 
 <a id="plugins"></a>
-## Настройка плагинов
+## Configure plugins
 
-По умолчанию включены Inbox, реакции, главы, сравнение версий, история и ожидание агента. Для работы только с diff, комментариями и Finish выполни `crit-team plugins profile minimal`. Верни настройки командой `crit-team plugins profile configured`. Перезапусти Inbox и открой новое ревью.
+The [catalog](plugins/CATALOG.md) lists 24 plugins. Inbox, reactions, guided and incremental reviews, review history, and the agent workflow are on by default. Use `crit-team plugins profile minimal` for just the diff, comments, and Finish. Restore your choices with `crit-team plugins profile configured`. Restart Inbox and open a new round after switching profiles.
 
-Например, для ежедневного ревью можно включить переход между главами стрелками, оценку времени и отслеживание ответов. Для ответов подключи [источник GitHub или GitLab](plugins/CATALOG.md). В Inbox команды доступны в разделе **Подключить плагины**.
+| Goal | Plugins |
+| --- | --- |
+| Review by chapter and check fixes | `guided-review`, `incremental-review`, `review-history` |
+| Navigate with the keyboard and resume with an agent | `review-shortcuts`, `agent-workflow` |
+| Review linked MRs | `inbox`, `review-sequence` |
+| Find urgent work and new replies | `review-priority`, `review-followup` |
+| Estimate review time and see statistics | `review-estimator`, `review-analytics` |
+| Prepare incoming reviews in advance | `review-preloader` |
+| Generate chapters and drafts | [auto-review with an Ollama example](plugins/auto-review/README.md) |
+| Check for unsaved replies before finishing or sending | [review-editor](plugins/review-editor/README.md) |
+| Add suggested comments or screenshot pairs | [ai-review](plugins/ai-review/README.md), [visual-diff](plugins/visual-diff/README.md) |
+| Preview and submit a decision | [review-delivery](plugins/review-delivery/README.md) |
+
+**Check where your provider sends code before enabling background analysis.** With `review-preloader` and either `ai-review` or `auto-review`, the provider can receive assigned diffs before you open a card. Inbox can reuse a prepared guide for up to seven days while the assignment, diff, discussions, and settings match.
+
+Here’s a setup for keyboard navigation, time estimates, and follow-up reminders. Connect a [GitHub or GitLab source](plugins/README.md#sources) for replies.
 
 ```sh
 crit-team plugins enable review-shortcuts
@@ -146,79 +138,27 @@ crit-team plugins enable review-followup
 crit-team plugins status
 ```
 
-Посмотри доступные плагины через `crit-team plugins list` и текущие настройки через `crit-team plugins status`. Каждая команда ниже работает отдельно.
+Each of these commands works independently.
 
 ```sh
 crit-team plugins enable inbox --refresh 30
-crit-team plugins enable reactions --labels '{"👍":"Полезно","❓":"Уточни"}'
+crit-team plugins enable reactions --labels '{"👍":"Helpful","❓":"Please clarify"}'
 crit-team plugins enable sound 30 ready
 ```
 
-- **Inbox** обновляет список каждые 30 секунд. Параметр `--refresh` принимает от 2 до 600 секунд.
-- **Реакции** открываются по кнопке со смайликом. На комментарии и ответы можно поставить ✍️ «Перепиши в моём стиле». Повторный выбор снимает реакцию. Флаг `--labels` меняет набор у сообщений. Чтобы вернуть ✍️, выполни `crit-team plugins enable reactions --labels default`.
-- **Звук** с громкостью 30 сообщает о готовности локального раунда даже без Inbox. При открытом Inbox он также сообщает о новых назначениях и версиях. Вместо `ready` можно выбрать `finished` для завершения ревью или `all` для всех событий. [Настройка звука на macOS и Linux](plugins/README.md#controls).
+- **Inbox** refreshes every 30 seconds in this example. The range is 2–600 seconds.
+- **Reactions** let you tag comments and replies. Select the same emoji again to remove it. Custom labels replace the message menu. Use `crit-team plugins enable reactions --labels default` to restore it.
+- **Sound** plays at volume 30 when a local round is ready, even without Inbox. Inbox also announces new assignments and revisions. Use `finished` for completed rounds or `all` for both. [Audio setup](plugins/README.md#controls)
 
-Чтобы выключить плагин, выполни, например, `crit-team plugins disable sound`. Таким же способом можно отключить `inbox` и `reactions`. Обнови открытые страницы ревью и перезапусти работающий Inbox.
+Disable a plugin with `crit-team plugins disable sound`, substituting its name. Reload open review pages and restart Inbox.
 
-### Как попросить агента проверить код
+### Ask an agent about a line
 
-Наведи мышь на строку или нажми смайлик в заголовке файла. Для диапазона выдели строки, открой форму комментария и выбери, например, 🧪 «Покрой этот сценарий тестами». Текст из формы добавится к просьбе. В обсуждении из PR или MR можно попросить ✍️ подготовить ответ.
+Hover over a line or click the smiley in a file header. For a range, select the lines and open the comment form. Choose 🧪 to request a test for that case. Any text in the form accompanies the request. In a source discussion, use ✍️ to ask for a draft reply.
 
-Просьба с пометкой **Agent only** останется в локальном результате ревью. Crit Team исключит её из публикации в GitHub, GitLab и Crit Share. Агент получает просьбу, когда читает результат. Нажатие на эмодзи само по себе не запускает агента.
+**Agent only** requests stay in the local result. Crit Team excludes them from GitHub, GitLab, and Crit Share. An emoji records a request for the agent to read later. It does not start the agent.
 
-В [Guided Review](docs/team-guide.md) можно обсудить главу, ответить на замечание и принять или пропустить черновик агента у конкретной строки.
-
-<a id="update-inbox"></a>
-### Как обновить один плагин
-
-Для новых функций .18 сначала обнови приложение. Чтобы затем переустановить только интерфейс Inbox, перейди в папку доверенного клона с чистым рабочим деревом. Проверь изменения перед установкой.
-
-```sh
-git fetch origin tag team-0.25.1-19 &&
-git diff HEAD..team-0.25.1-19 -- plugins/inbox
-```
-
-Если проверил изменения, установи плагин.
-
-```sh
-git switch --detach team-0.25.1-19 &&
-crit-team plugins check --local &&
-crit-team plugins enable --local inbox
-```
-
-Перезапусти `crit-team inbox` и открой адрес из терминала. Клон останется на теге этой версии. Для дальнейшей работы на ветке выполни `git switch team-fork`.
-
-Флаг `--local` устанавливает копию из папки `plugins` текущего клона. Без флага `enable` берёт версию из поставки Crit Team. Для плагинов с параметрами укажи их при обновлении. [Как создать свой плагин](plugins/README.md#contribute) · [Как использовать оформление Crit](plugins/README.md#ui)
-
-### Как пройти несколько ревью подряд
-
-По умолчанию ревью открывается на отдельной странице. Чтобы оставаться в Inbox, останови его через **Ctrl+C** и запусти с новыми настройками.
-
-```sh
-crit-team plugins enable inbox --embed
-crit-team plugins enable review-sequence
-crit-team inbox
-```
-
-После сохранения решения нажми **Следующее ревью** или **Enter**. Если следующая карточка ещё готовится, кнопка появится после подготовки. Для фоновой подготовки можно отдельно включить `crit-team plugins enable review-preloader`. Если уже включён `ai-review` или `auto-review`, сначала проверь, куда он отправляет код.
-
-Плагин `review-sequence` добавляет стрелки для связанных MR и кнопки сравнения. Можно посмотреть один MR, всю цепочку или изменения с прошлого ревью. Доступные варианты зависят от источника и истории. [Как обновить источник GitLab и вернуть прежний режим](plugins/CATALOG.md#sequence).
-
-### Как работать с Inbox
-
-Запусти `crit-team inbox` в отдельном терминале и открой адрес из вывода. Держи ссылки на Inbox и защищённые ревью у себя, они содержат ключ доступа. В левой колонке видны твои изменения и документы, в правой — чужие ревью. Нажми на заголовок, чтобы открыть ревью, или на булавку, чтобы закрепить его в браузере. Стрелки вверх и вниз выбирают карточку, влево и вправо меняют колонку. **Enter** открывает ревью. Клавиши **J** и **K** проходят обе колонки. Нажми **/** для поиска и фильтров, **Esc** для сброса поиска и статуса. История решений находится под списком.
-
-Открой **Все проекты**. Нажми на название проекта или выбери его стрелками **↑** и **↓** и подтверди выбор клавишей **Enter**. В открытом меню можно набрать начало названия. **Esc** закрывает список и сохраняет прежний выбор.
-
-Число рядом с названием показывает, сколько в нём активных ревью до применения поиска и статуса. Выбор действует на обе колонки и историю решений. В режиме `--embed` после Finish Inbox предложит следующее ревью из выбранного проекта. Чтобы вернуться к общей очереди, выбери **Все проекты**.
-
-Inbox берёт названия из карточек. Карточки с одинаковым названием проекта попадают в одну группу. Браузер запоминает выбор в текущей вкладке при перезагрузке страницы. Список обновляется автоматически, уведомления продолжают приходить по всем проектам.
-
-Браузер хранит хеши идентификаторов закреплённых ревью до открепления или очистки данных сайта. Inbox использует палитры Crit и настройки темы для своего адреса. На узком экране колонки идут друг за другом. Для обновления уже подключённых источников GitHub, GitLab и documents повтори команду `enable` с прежними параметрами, затем перезапусти Inbox. Старые версии плагинов не сообщают, какие изменения твои, и их карточки появятся справа.
-
-Обновление идёт автоматически. Если порт занят, используй `crit-team inbox --port 0`. Для остановки Inbox нажми **Ctrl+C**.
-
-Попробуй подключить папку с документами и журнал решений.
+### Add a document folder and a decision log
 
 ```sh
 crit-team plugins list
@@ -228,18 +168,66 @@ crit-team plugins enable finish-board
 crit-team plugins status
 ```
 
-Перезапусти Inbox и положи Markdown-файл в `~/Review`. В разделе **Подключить плагины** (Connect plugins) есть команды подключения. Чтобы следить за одним открытым PR или MR вместо всех назначений, добавь `--watch 17` с нужным номером к команде подключения GitHub или GitLab. [Подробные настройки](plugins/README.md) · [Как создать и предложить свой плагин](plugins/AUTHORING.md).
+Restart Inbox and add a Markdown file to `~/Review`. Find more examples under **Connect plugins**. For one open request, append `--watch 17` to the GitHub or GitLab setup command and replace 17 with your request number.
 
-## Данные и ограничения
+[Plugin settings](plugins/README.md) · [Create and contribute a plugin](plugins/AUTHORING.md) · [UI conventions](plugins/README.md#ui) · [JSON protocol](docs/team-plugins.md)
 
-- Inbox слушает локальный адрес. Прямые ревью через `review` рассчитаны на одного пользователя компьютера. Плагины запускаются с твоими правами. Проверяй их код перед подключением.
-- Решения сохраняются локально. Для отправки из Inbox включи [review-delivery](plugins/review-delivery/README.md) и подтверди публикацию до Finish. **Copy result command** в Inbox копирует команду для чтения конкретного раунда. Статистика доступна через `crit-team stats`.
-- Настройки по умолчанию лежат в `~/.config/crit-team`, данные новых установок — в `~/.local/state/crit-team`. Пути покажет `crit-team doctor`. Снимок Git использует объекты исходной копии. Сохрани её до окончания ревью.
+## Update
 
-Основа форка — [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). [Лицензия MIT](LICENSE) · [Источники ресурсов](ASSETS-PROVENANCE.txt)
+Finish active rounds, stop Inbox with Ctrl+C, and save your plugin arguments. From a clean Crit Team clone, fetch and inspect the latest default branch before installing it.
+
+```sh
+git fetch origin team-fork &&
+git diff HEAD..origin/team-fork --stat
+```
+
+Once you’ve checked the changes, run the following commands. Switching to the remote commit leaves your local branches untouched.
+
+```sh
+git switch --detach origin/team-fork &&
+sh install.sh &&
+export PATH="$HOME/.local/bin:$PATH" &&
+crit-team --version &&
+crit-team doctor &&
+crit-team plugins status
+```
+
+Update the agent skill with `crit-team setup codex` or `crit-team setup claude` and start a new chat.
+
+- `bundled` plugins update with the app.
+- `installed` plugins keep their pinned version. Repeat `crit-team plugins enable` with the name and original arguments to update. For a custom plugin, [install from its local directory](#update-inbox).
+- `off` plugins stay disabled.
+
+For the .19 review interface, update pinned copies of `review-delivery` and your `github` or `gitlab` source. Older sources may put your own cards in the incoming column. Restart `crit-team inbox` and open a new review.
+
+<a id="update-inbox"></a>
+### Update one plugin
+
+To update just the Inbox UI, start in a clean, trusted Crit Team checkout. Inspect the changes first.
+
+```sh
+git fetch origin team-fork &&
+git diff HEAD..origin/team-fork -- plugins/inbox
+```
+
+```sh
+git switch --detach origin/team-fork &&
+crit-team plugins check --local &&
+crit-team plugins enable --local inbox
+```
+
+`--local` installs a copy from this checkout’s `plugins` directory. Without it, `enable` uses the bundled version. Include any previous arguments when updating. Restart Inbox. To return to your local branch, use `git switch team-fork`.
+
+## Data and limits
+
+- Inbox listens locally. Direct reviews with `review` assume one user on the computer. Plugins run with your permissions. Inspect their code before enabling them.
+- Decisions stay local by default. Use **Copy result command** to retrieve a specific round and `crit-team stats` for statistics.
+- New installations use `~/.config/crit-team` for settings and `~/.local/state/crit-team` for state. Check your paths with `crit-team doctor`. Keep the original clone until the review ends, since snapshots depend on its Git objects.
+
+Based on [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). [MIT license](LICENSE) · [Asset sources](ASSETS-PROVENANCE.txt)
 
 <details>
-<summary>Справочник исходного Crit на английском. Команды установки ниже относятся к обычному Crit.</summary>
+<summary>Upstream Crit reference. The installation commands below install the original Crit.</summary>
 
 # Upstream Crit reference
 

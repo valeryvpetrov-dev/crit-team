@@ -1,6 +1,6 @@
 ---
 name: crit-team
-description: "Prepare an interactive human review in Crit Team Inbox. Use for requests to prepare, show or resume a Guided Review of a diff, branch, PR, MR or document, including «подготовь ревью моих изменений», «покажи изменения в Crit» and «повторное ревью». Wait for Finish and handle feedback."
+description: "Prepare an interactive human review in Crit Team Inbox. Use for requests to prepare, show or resume a Guided Review of a diff, branch, PR, MR or document, in any language. Wait for Finish and handle feedback."
 ---
 
 # Crit Team review

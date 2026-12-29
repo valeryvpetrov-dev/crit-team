@@ -249,20 +249,22 @@ try {
   docs.on('pageerror', error => errors.push(error.message));
   const pluginNav = page.locator('#plugins nav');
   await docs.goto(new URL(await pluginNav.getByText('Plugin catalog').getAttribute('href'), inboxURL).href);
-  await docs.getByRole('heading', {name:'Каталог плагинов Crit Team'}).waitFor();
+  await docs.getByRole('heading', {name:'Crit Team plugin catalog'}).waitFor();
+  assert.equal(await docs.locator('html').getAttribute('lang'), 'en');
   for (const name of ['inbox','sound','reactions','github','gitlab','documents','file-guide','finish-board']) {
     await docs.locator('pre code').filter({hasText:'crit-team plugins enable ' + name}).first().waitFor();
   }
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:new URL(inboxURL).origin});
-  await docs.getByRole('button', {name:'Копировать'}).first().click();
-  await docs.getByText('Скопировано', {exact:true}).waitFor();
+  await docs.getByRole('button', {name:'Copy'}).first().click();
+  await docs.getByText('Copied', {exact:true}).waitFor();
   assert.equal(await docs.evaluate(() => navigator.clipboard.readText()), 'crit-team plugins list\ncrit-team plugins status');
   await context.clearPermissions();
   await docs.setViewportSize({width:360,height:720});
   assert.ok(await docs.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await docs.getByRole('link', {name:'Как создать плагин',exact:true}).click();
+  await docs.getByRole('link', {name:'Create a plugin',exact:true}).click();
   assert.equal(new URL(docs.url()).pathname, await pluginNav.getByText('Create a plugin').getAttribute('href'));
-  await docs.getByRole('heading', {name:'Как создать плагин для Crit Team'}).waitFor();
+  await docs.getByRole('heading', {name:'Create a Crit Team plugin'}).waitFor();
+  assert.equal(await docs.locator('html').getAttribute('lang'), 'en');
   await docs.locator('pre code').filter({hasText:'crit-team plugins new my-guide'}).waitFor();
   assert.ok(await docs.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await docs.getByText('← Inbox').click();

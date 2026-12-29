@@ -1,40 +1,42 @@
-# Публикация ревью
+# Send a review to GitHub or GitLab
 
-[Подключи источник GitHub или GitLab](../README.md) и авторизуйся в `gh` или `glab` под аккаунтом ревьюера. Затем включи плагин и заново открой ревью из Inbox.
+[Connect a source](../README.md#sources) and sign in to `gh` or `glab` as the reviewer. Enable the plugin, then reopen the review from Inbox.
 
 ```sh
 crit-team plugins enable review-delivery
 ```
 
-В верхней панели открытого PR или MR появится кнопка **Review**. Точка рядом с надписью означает, что есть черновик. Для цепочки выбери один слой, для повторного ревью открой полный diff текущего запроса. Для собственного PR или MR доступен только **Comment**.
+Look for **Review** in the toolbar. A dot means there’s a draft. For a stack, select one layer. For a follow-up, open the full diff of the current request. On your own PR or MR, only **Comment** is available.
 
-1. Сохрани комментарии к коду. Нажми **Review**. В панели комментариев выбери **Approve**, **Comment** или **Request Changes**. По умолчанию выбран **Comment**. На узком экране редактор появится над кодом. При запросе изменений напиши, что нужно исправить.
-2. Нажми **Preview**. Сверь проект, номер запроса, аккаунт, SHA и текст. Замечания к строкам появятся отдельно от общего сообщения. Стрелка в заголовке или Esc вернёт тебя к редактированию. После правок снова нажми **Preview**.
-3. Нажми **Send review**. Плагин снова проверит версию, аккаунт и состав ревью. Подтверждение действует один раз в течение десяти минут. Новый просмотр той же версии отменяет предыдущий.
-4. В меню **⋯** выбери **Finish locally** или **Approve locally**, чтобы завершить локальный раунд. Само завершение ничего не публикует в GitHub или GitLab.
+1. Save your code comments and choose **Review**. Select **Approve**, **Comment** (the default), or **Request Changes** in the comments panel. On narrow screens the editor appears above the code. When requesting changes, explain what needs fixing.
+2. Choose **Preview**. Check the project, request number, account, SHA, and text. Line comments appear separately from the overall message. Use the back arrow or Esc to edit, then preview again.
+3. Choose **Send review**. The plugin checks the revision, account, and contents again. Confirmation works once and expires in ten minutes. A new preview for the same revision invalidates the previous one.
+4. Choose **⋯ → Finish locally** or **Approve locally** to close the local round. Finishing alone publishes nothing.
 
-## Что увидит команда
+## What gets published
 
-Плагин отправляет общий текст и новые открытые комментарии. Локальные ответы в ветках, пометки для агента, перенесённые и устаревшие замечания, импортированные сообщения и вложения остаются вне публикации. Если в тексте есть локальная ссылка на вложение, плагин остановит отправку до предпросмотра. Удали ссылку вместе с подписью и повтори проверку. Изменённый текст ранее отправленного комментария попадёт в новую публикацию. Старый комментарий на сервере останется прежним.
+The plugin sends the overall message and new open comments. Local replies, agent requests, carried-over or outdated comments, imported messages, and attachments stay out of the submission. A local attachment link blocks preview. Remove the link and its label, then try again. Editing a previously published comment creates a new submission. The original remains on the server.
 
-В GitHub плагин сверяет координаты с патчами первых 100 файлов и передаёт SHA в самом ревью. Если строку не удалось подтвердить, замечание попадёт в общий текст с путём и номером строки.
+For GitHub, the plugin checks line positions against patches for the first 100 files and includes the commit SHA in the review. If it cannot verify a line, it adds the comment to the summary with the file path and line number.
 
-## Работа с GitLab
+## Reply and resolve on GitLab
 
-В Diff или Guided Review найди обсуждение под строкой кода. Введи ответ в **Reply in GitLab review**. Нажми **Resolve**, чтобы добавить закрытие ветки к публикации. Этот выбор можно отменить через **Undo resolve**. Ответ и закрытие можно отправить вместе или по отдельности.
+In Diff or Guided Review, find the discussion under the code. Type in **Reply in GitLab review**. Choose **Resolve** to queue a resolution or **Undo resolve** to cancel it. You can send a reply, resolve a thread, or do both.
 
-Если версия или сторона diff неизвестна, ищи обсуждение в **Source discussions** в обзоре или над файлами. Реакция с просьбой к агенту останется в Crit. В предпросмотре проверь историю ветки и новые действия. Плагин сверяет обсуждение с версией из Inbox. Если кто-то успел ответить, открой MR заново и проверь изменения.
+If the revision or diff side is unknown, look in **Source discussions** in the overview or above the files. Agent reactions stay in Crit. Check the thread history and queued actions in the preview. The plugin compares each thread with the version in Inbox. If someone has replied, reopen the MR and check the new messages.
 
-Чтобы изменить текст отдельного замечания, нажми **Preview**, затем стрелку назад в заголовке. Правки затронут только эту публикацию. Исходный текст в Crit сохранится. Если ты изменил или удалил исходное замечание и предпросмотр остановился, нажми **Reset comment edits**. Crit сбросит правки комментариев для отправки и сохранит общий текст, ответы и отметки **Resolve**. Ещё раз нажми **Preview**. В редакторе крестик и Esc сворачивают панель. При переходе между главами и diff черновик остаётся в текущей вкладке. Чтобы удалить черновик, нажми на корзину в заголовке и выбери **Discard all**. При перезагрузке страницы несохранённый текст публикации пропадёт. Плагин блокирует строки с командами вида `/merge`.
+To edit a comment for this submission only, choose **Preview**, then the back arrow. The original text stays in Crit. If you change or delete a source comment and preview stops, choose **Reset comment edits**. This resets publication edits to saved comments while preserving the overall message, replies, and resolutions. Preview again.
 
-Замечание к одной строке плагин привязывает к [обсуждению на этой строке](https://docs.gitlab.com/api/discussions/#create-a-merge-request-thread). Для удалённых строк он использует старую версию файла. Диапазоны, замечания к файлу целиком и строки, которых нет в патчах первых 100 файлов, попадут в общий текст с указанием места.
+In the editor, the close button and Esc collapse the panel. Your draft stays in this tab as you move between chapters and Diff. The trash icon followed by **Discard all** clears the draft. Reloading loses unsaved publication text. The plugin blocks lines containing commands such as `/merge`.
 
-Каждое действие в GitLab выполняется отдельно. Сначала плагин публикует замечания к строкам, затем ответы и закрытия обсуждений, затем общий текст и решение. Перед каждой записью он сверяет проект, аккаунт и версию MR. Для **Approve** плагин передаёт SHA и в самом запросе. Для обычной заметки, ответа, закрытия обсуждения и запроса изменений ветка может измениться между проверкой и записью.
+The plugin attaches a single-line note to a [GitLab diff discussion](https://docs.gitlab.com/api/discussions/#create-a-merge-request-thread). For deletions it uses the old file. Ranges, whole-file comments, and lines missing from patches for the first 100 files go into the summary with their locations.
 
-**Request Changes** требует поддержки на сервере GitLab. Операция `draft_notes/bulk_publish` затрагивает все твои черновики в этом MR. При наличии черновиков плагин останавливается. До окончания отправки не создавай новые черновики в других вкладках.
+**GitLab publishes actions separately.** Line notes go first, followed by replies and resolutions, then the overall message and decision. The plugin checks the project, account, and MR revision before each write. Approval requests also include the SHA. For notes, replies, resolutions, and change requests, the branch can move between the check and the write.
 
-## Повторная отправка
+**Request Changes** requires server support. GitLab’s `draft_notes/bulk_publish` affects all your drafts on the MR. The plugin stops if it finds existing drafts. Avoid creating drafts in another tab until submission finishes.
 
-Уже опубликованные замечания останутся в MR, даже если следующий шаг завершится ошибкой. Плагин хранит в профиле хэши отправленных замечаний для конкретной версии запроса. При потере связи или неоднозначном ответе он блокирует повторную отправку этой версии. Открой PR или MR, проверь опубликованные замечания и решение. Заверши недостающие действия на сайте. У других профилей и команды `crit-team push` отдельный учёт, поэтому повторная отправка через них может создать дубли.
+## If delivery fails
 
-Отключить публикацию можно командой `crit-team plugins disable review-delivery`.
+Earlier actions stay published if a later one fails. The plugin stores hashes of sent comments in the profile for that revision. If the connection drops or the response is ambiguous, it blocks retries for that revision. Open the PR or MR, check the comments and decision, and complete any missing actions on the site. Other profiles and `crit-team push` track submissions separately, so retrying there can create duplicates.
+
+Run `crit-team plugins disable review-delivery` to disable publishing from the review panel.

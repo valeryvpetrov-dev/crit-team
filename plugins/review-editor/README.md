@@ -1,9 +1,9 @@
-# Черновики и сохранение замечаний
+# Save and recover drafts
 
-Включи плагин командой `crit-team plugins enable review-editor` и обнови страницу ревью. Для отключения выполни `crit-team plugins disable review-editor` и снова обнови страницу. Сохрани открытые замечания перед переключением.
+Save open comments before changing the setting. Run `crit-team plugins enable review-editor` and reload the review. To turn it off, run `crit-team plugins disable review-editor` and reload again.
 
-Напиши комментарий к строке и нажми **Finish**. Crit вернёт тебя к черновику. Если редактор уже исчез с экрана, текст можно скопировать из окна восстановления. **Discard draft** удаляет этот черновик. Чтобы сохранить текст в ревью, нажми **Comment**, **Update** или **Reply** в редакторе.
+Start a line comment and choose **Finish**. Crit returns you to the draft. If the editor has disappeared, copy the text from the recovery prompt. **Discard draft** removes that draft. To save your text in the review, choose **Comment**, **Update**, or **Reply** in the editor.
 
-При долгом сохранении появляется **Saving…**. Повторное нажатие кнопки или сочетания клавиш не отправит вторую копию, пока запрос выполняется. Дождись ответа перед завершением ревью или публикацией. После сетевого сбоя проверь ветку обсуждения перед повторной попыткой.
+For a slow request, the editor shows **Saving…**. Pressing the shortcut or button again while a save is pending won’t submit another copy. Wait for the response before finishing or publishing. After a network failure, check the thread before retrying.
 
-Черновики к файлам и строкам хранятся в локальном хранилище браузера. Crit восстанавливает их в той же сессии и раунде в течение суток. При следующем открытии ревью с плагином он удалит просроченные черновики для этого адреса. Перед сменой вида документа сохрани или отмени правку. Старая версия Crit и отключённый плагин используют отдельное хранилище. Для общих замечаний и ответов держи вкладку открытой. Они могут потеряться при перезагрузке страницы.
+Crit keeps file and line drafts in local browser storage for up to 24 hours and restores them in the same session and round. The next time you open a review with the plugin enabled, it removes expired drafts for that origin. Save or cancel edits before switching document views. Older versions of Crit and reviews with this plugin disabled use separate storage. Keep the tab open for general comments and replies. Reloading can lose unsaved text.
