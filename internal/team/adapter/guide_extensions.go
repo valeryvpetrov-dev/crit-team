@@ -50,7 +50,8 @@ func (c Config) buildGuide(ctx context.Context, dir string, scope session.StoryS
 	if len(indexed) == 0 || story.Fingerprint(indexed) != request.ScopeFingerprint || request.Head != scope.HeadSHA || request.Base != scope.BaseSHA {
 		return session.Story{}, story.ErrDrift
 	}
-	run := guideRun{scope: scope, indexed: indexed, input: input, request: request}
+	c = c.WithGuidePolicy(dir, meta, preparing != nil)
+	run := guideRun{dir: dir, background: preparing != nil, scope: scope, indexed: indexed, input: input, request: request}
 	// Chapter generation anchors comments on this private copy. Visual
 	// comparisons must validate against exactly the same anchors.
 	threads = slices.Clone(threads)
@@ -126,12 +127,14 @@ func basicGuide(request team.GuideRequest, indexed []story.HunkID) session.Story
 }
 
 type guideRun struct {
-	auto    bool
-	failed  bool
-	scope   session.StoryScope
-	indexed []story.HunkID
-	input   story.PrepInput
-	request team.GuideRequest
+	dir        string
+	background bool
+	auto       bool
+	failed     bool
+	scope      session.StoryScope
+	indexed    []story.HunkID
+	input      story.PrepInput
+	request    team.GuideRequest
 }
 
 func (run *guideRun) transform(ctx context.Context, c Config, guide session.Story, steps []string, meta Snapshot, threads []team.GuideThread, strict bool) (session.Story, error) {
@@ -162,6 +165,9 @@ func (run *guideRun) transform(ctx context.Context, c Config, guide session.Stor
 			}
 			data.Previous, data.Threads = previous, threads
 		case "ai-review", "auto-review":
+			if !c.WithGuidePolicy(run.dir, meta, run.background).Enabled(name) {
+				return guide, errGuide
+			}
 			data.Context.Diff = story.BuildPrep(run.input).Text
 		}
 		candidate, err := run.transformStep(ctx, c, name, data, threads)

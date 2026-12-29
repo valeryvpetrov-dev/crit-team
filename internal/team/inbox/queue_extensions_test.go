@@ -162,6 +162,13 @@ print(json.dumps(dict(id=request["id"],version=1,data=dict(review_drafts=[draft]
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "--quiet", "--template=")
+	cfg, err := adapter.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.ChangePrivacy("allow", dir, true); err != nil {
+		t.Fatal(err)
+	}
 	revision := func(body string) string {
 		if err := os.WriteFile(filepath.Join(dir, "example.txt"), []byte(body), 0600); err != nil {
 			t.Fatal(err)

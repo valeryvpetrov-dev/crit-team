@@ -69,7 +69,7 @@ func doctor(args []string) error {
 			if _, ok := cfg.Extension(name); !ok {
 				problems = append(problems, fmt.Errorf("%s: check provider and operations", name))
 			}
-			if len(plugin.Args) == 6 && (name == "ai-review" || name == "visual-diff" || name == "agent-workflow") {
+			if len(plugin.Args) == 6 && (name == "ai-review" || name == "auto-review" || name == "visual-diff" || name == "agent-workflow") {
 				if _, err := exec.LookPath(plugin.Args[5]); err != nil {
 					problems = append(problems, fmt.Errorf("%s: unavailable executable", name))
 				}

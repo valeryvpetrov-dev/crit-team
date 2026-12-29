@@ -58,3 +58,13 @@ func Materialize(name, dir string) error {
 	}
 	return nil
 }
+
+// ExtensionNames lists registered capabilities, including bundled defaults.
+func ExtensionNames() []string {
+	names := make([]string, 0, len(definitions))
+	for name := range definitions {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return names
+}

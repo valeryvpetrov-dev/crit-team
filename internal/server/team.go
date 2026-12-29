@@ -127,6 +127,7 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	card := s.teamCard()
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
+	cfg = cfg.WithGuidePolicy(s.projectDir, meta, false)
 	auto := cfg.AutoReviewFor(meta, team.GuideRequest{Base: card.Base, Head: card.Head})
 	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || auto || cfg.Enabled("visual-diff")),
 		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
@@ -437,6 +438,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Check team.json", http.StatusInternalServerError)
 		return
 	}
+	cfg = cfg.WithGuidePolicy(s.projectDir, meta, false)
 	var guide session.Story
 	if mode == "export" || mode == "apply" {
 		revision := guideRevision(card, scope, previous)

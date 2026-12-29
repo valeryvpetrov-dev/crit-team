@@ -1,5 +1,7 @@
 name: Crit Team plugin isolation
 on:
+  push:
+    tags: ["team-*"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -31,4 +33,6 @@ jobs:
             fi
             sudo apparmor_parser -r "$profile"
           fi
-      - run: go test -count=1 -v ./internal/team/adapter -run 'TestPluginIsolation'
+      - run: go test -count=1 -v ./internal/team/adapter -run 'TestPluginIsolation|TestPrivacy|TestIncomingAutoReview|TestGuideInstalledProviders'
+      - run: sh scripts/build-team.sh
+      - run: CRIT_TEAM_BINARY="$PWD/dist/crit-team" python3 -I -B test/team/privacy.py

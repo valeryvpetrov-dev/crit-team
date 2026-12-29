@@ -35,7 +35,7 @@ func (c Config) Extension(name string) (Command, bool) {
 	if !spec.Default || err != nil || !filepath.IsAbs(python) {
 		return Command{}, false
 	}
-	return Command{Program: python, bundled: name, state: filepath.Join(c.root, "catalog", name, "data"), Operations: spec.Operations}, true
+	return Command{policyRoot: c.root, policyName: name, Program: python, bundled: name, state: filepath.Join(c.root, "catalog", name, "data"), Operations: spec.Operations}, true
 }
 
 func sameOperations(a, b []string) bool {

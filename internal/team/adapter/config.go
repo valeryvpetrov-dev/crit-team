@@ -61,6 +61,10 @@ func Load(home string) (Config, error) {
 	if cfg.Minimal {
 		return Config{root: configRoot, Minimal: true, Port: cfg.Port, Refresh: cfg.Refresh, UIPlugins: map[string]string{"inbox": "off", "reactions": "off"}}, nil
 	}
+	for name, cmd := range cfg.Plugins {
+		cmd.policyRoot, cmd.policyName = configRoot, name
+		cfg.Plugins[name] = cmd
+	}
 	return cfg, cfg.validate()
 }
 

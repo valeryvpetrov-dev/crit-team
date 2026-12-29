@@ -25,6 +25,7 @@ import (
 	"github.com/tomasz-tomczyk/crit/internal/server"
 	"github.com/tomasz-tomczyk/crit/internal/session"
 	"github.com/tomasz-tomczyk/crit/internal/story"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 	"github.com/tomasz-tomczyk/crit/internal/vcs"
 )
@@ -694,6 +695,16 @@ func parseStoryJSON(out string) (*session.Story, error) {
 // placeholder with the prompt as a single arg, else pipe the prompt on stdin;
 // cmd.Dir = repo root. A 5-minute deadline bounds each attempt (§10).
 func execAgentCmd(agentCmd, promptText string) (string, error) {
+	if userdirs.IsTeam() {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		cfg, err := adapter.Load(home)
+		if err != nil || !cfg.AIAllowed(mustCWD(), adapter.ReadSnapshot(home, mustCWD()), false) {
+			return "", fmt.Errorf("agent_cmd blocked by privacy settings. Check crit-team privacy or use --skip-llm")
+		}
+	}
 	parts := strings.Fields(agentCmd)
 	if len(parts) == 0 {
 		return "", errors.New("agent_cmd is empty")

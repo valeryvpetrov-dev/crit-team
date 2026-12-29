@@ -79,6 +79,11 @@ func (c Config) preparedGuideKey(dir string, meta Snapshot, input story.PrepInpu
 func (c Config) preparationProfile(content bool) string {
 	hash := sha256.New()
 	encoder := json.NewEncoder(hash)
+	policy, err := c.Privacy()
+	if err != nil {
+		return ""
+	}
+	_ = encoder.Encode([]any{policy, policy.Disabled()})
 	// UI preferences, reminders and priorities do not affect the guide.
 	_ = encoder.Encode([]any{c.Story, c.Enabled("incremental-review"), c.Enabled("review-history")})
 	for _, name := range c.Sources {

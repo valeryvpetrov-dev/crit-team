@@ -171,17 +171,23 @@ print(json.dumps({"version":1,"id":req["id"],"data":out}))
 		t.Fatal(err)
 	}
 	scope, req := guideFixture()
-	g, err := cfg.BuildGuide(t.Context(), "", scope, req, Snapshot{}, nil)
+	g, err := cfg.BuildGuide(t.Context(), home, scope, req, Snapshot{}, nil)
+	if err != nil || len(g.Prologue.ReviewDrafts) != 0 {
+		t.Fatal("unapproved repository sent to AI")
+	}
+	if err = os.Remove(filepath.Join(home, "calls")); err != nil {
+		t.Fatal(err)
+	}
+	key := grantFixture(t, cfg, home, true)
+	g, err = cfg.BuildGuide(t.Context(), home, scope, req, Snapshot{}, nil)
 	if err != nil || len(g.Prologue.ReviewDrafts) != 1 || len(g.Chapters) != 1 || g.Chapters[0].Screenshots == nil {
 		t.Fatalf("installed providers: %+v %v", g, err)
 	}
 	// Only AI and chapter generation run during preload. Opening must
 	// reuse the draft and still call the visual provider.
 	cfg.Extensions["review-preloader"] = true
-	meta := Snapshot{Plugin: "sample", SourceID: "one", Title: req.Title, SourceBase: req.Base, Head: req.Head, Track: "project"}
-	if err = os.Mkdir(filepath.Join(home, ".git"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	meta := Snapshot{RepositoryID: key, Plugin: "sample", SourceID: "one", Title: req.Title, SourceBase: req.Base, Head: req.Head, Track: "project"}
+
 	// A user can open the same review while its assignment is warming.
 	warm := make(chan error, 1)
 	go func() { warm <- cfg.PrepareGuide(t.Context(), home, scope, meta) }()

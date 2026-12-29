@@ -110,6 +110,7 @@ Start here
   crit-team plugins list                 Browse the local catalog
   crit-team update                       Build and install the latest stable source tag
   crit-team rollback                     Restore the previous installation
+  crit-team privacy                      Inspect AI grants and plugin access
   crit-team doctor                       Check your setup
 
 Use crit-team help COMMAND for details. Review links printed in your terminal are private.

@@ -1,0 +1,83 @@
+package adapter
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+// Use a real Git object store for the same identity checks as a review.
+func grantFixture(t *testing.T, cfg Config, repo string, background bool) string {
+	t.Helper()
+	if out, err := exec.Command("git", "init", "-q", "--template=", repo).CombinedOutput(); err != nil {
+		t.Fatalf("init: %v %s", err, out)
+	}
+	if err := cfg.ChangePrivacy("allow", repo, background); err != nil {
+		t.Fatal(err)
+	}
+	id, err := RepositoryID(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestPrivacyRepositoryConsent(t *testing.T) {
+	t.Setenv("CRIT_TEAM_AI", "")
+	cfg := Config{root: t.TempDir(), Extensions: map[string]bool{"ai-review": true, "auto-review": true}}
+	repo := t.TempDir()
+	other := t.TempDir()
+	check := func(dir string, meta Snapshot, background, want bool) {
+		t.Helper()
+		effective := cfg.WithGuidePolicy(dir, meta, background)
+		for _, name := range []string{"ai-review", "auto-review"} {
+			if effective.Enabled(name) != want || !cfg.Enabled(name) {
+				t.Fatalf("%s, background=%v, expected %v", name, background, want)
+			}
+		}
+		if !effective.Enabled("guided-review") {
+			t.Fatal("local guide disabled")
+		}
+	}
+	check(repo, Snapshot{}, false, false)
+	key := grantFixture(t, cfg, repo, false)
+	snap := Snapshot{Track: "change", RepositoryID: key}
+	check(repo, Snapshot{}, false, true)
+	check(other, snap, false, true)
+	check(other, snap, true, false)
+	check(other, Snapshot{Track: "old"}, false, false)
+	if out, err := exec.Command("git", "clone", "-q", repo, other).CombinedOutput(); err != nil {
+		t.Fatalf("clone %s: %v", out, err)
+	}
+	check(other, Snapshot{}, false, false)
+	if err := cfg.ChangePrivacy("allow", repo, true); err != nil {
+		t.Fatal(err)
+	}
+	check(other, snap, true, true)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(repo, alias); err == nil {
+		check(alias, Snapshot{}, true, true)
+	}
+	if err := cfg.ChangePrivacy("ai", "off", false); err != nil {
+		t.Fatal(err)
+	}
+	check(repo, snap, false, false)
+	if err := cfg.ChangePrivacy("ai", "on", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CRIT_TEAM_AI", "off")
+	check(other, snap, true, false)
+	t.Setenv("CRIT_TEAM_AI", "")
+	if err := cfg.ChangePrivacy("deny", repo, false); err != nil {
+		t.Fatal(err)
+	}
+	check(repo, snap, false, false)
+	if err := os.WriteFile(filepath.Join(cfg.root, "privacy.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(other, snap, true, false)
+	if err := cfg.ChangePrivacy("ai", "on", false); err == nil {
+		t.Fatal("silently replaced broken policy")
+	}
+}

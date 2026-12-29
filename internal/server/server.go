@@ -538,6 +538,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) { //nolint
 	if selectedErr == nil {
 		selectedURL = selected.URL
 	}
+	agent := s.permittedAgent()
 	resp := map[string]interface{}{
 		"share_targets":       targetMetadata(targets),
 		"share_base_url":      sess.GetShareBaseURL(),
@@ -551,9 +552,9 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) { //nolint
 		"latest_version":      latestVersion,
 		"installation_source": s.installationSource,
 		"author":              s.author,
-		"agent_cmd_enabled":   s.agentCmd != "",
-		"agent_name":          agentName(s.agentCmd),
-		"agent_cmd":           s.agentCmd,
+		"agent_cmd_enabled":   agent != "",
+		"agent_name":          agentName(agent),
+		"agent_cmd":           agent,
 
 		// Auth status
 		"auth_logged_in":  selectedErr == nil && selected.Auth.Token != "",
@@ -3461,6 +3462,17 @@ func agentName(cmd string) string {
 }
 
 // handleAgentRequest dispatches a comment to the configured agent command.
+func (s *Server) permittedAgent() string {
+	if s.agentCmd == "" || !userdirs.IsTeam() {
+		return s.agentCmd
+	}
+	cfg, err := adapter.Load(s.homeDir)
+	if err != nil || !cfg.AIAllowed(s.projectDir, adapter.ReadSnapshot(s.homeDir, s.projectDir), false) {
+		return ""
+	}
+	return s.agentCmd
+}
+
 // POST /api/agent/request
 func (s *Server) handleAgentRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -3472,6 +3484,10 @@ func (s *Server) handleAgentRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.permittedAgent() == "" {
+		http.Error(w, "Agent access is disabled for this repository", http.StatusForbidden)
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var body agentRequestBody
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.CommentID == "" {

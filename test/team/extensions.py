@@ -56,7 +56,8 @@ class ProfileFixture(unittest.TestCase):
 
 class Profiles(ProfileFixture):
     def test_profiles_and_rounds(self):
-        self.assertEqual(len(self.cli("plugins", "check").splitlines()), 24)
+        checked = {row.split()[1] for row in self.cli("plugins", "check").splitlines() if row.startswith("OK ")}
+        self.assertEqual(checked, {p.parent.name for p in (ROOT / "plugins").glob("*/plugin.json")})
         registry = json.loads((ROOT / "plugins/extensions.json").read_text())
         provider = self.home / "example-provider"
         provider.write_text("""#!/usr/bin/env python3

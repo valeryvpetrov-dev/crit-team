@@ -67,12 +67,21 @@ print(json.dumps({"version":1,"id":req["id"],"data":data}))
 		t.Fatal(err)
 	}
 	scope, req := guideFixture()
-	meta := Snapshot{Plugin: "sample", SourceID: "one", Title: req.Title, SourceBase: req.Base, Head: req.Head, Track: "project",
+	meta := Snapshot{RepositoryID: grantFixture(t, cfg, home, false), Plugin: "sample", SourceID: "one", Title: req.Title, SourceBase: req.Base, Head: req.Head, Track: "project",
 		Discussions: []team.Discussion{{Messages: []team.Message{{Body: "Secret discussion"}}}}}
 	if err := cfg.PrepareGuide(t.Context(), home, scope, meta); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "calls")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("manual grant triggered background provider")
+	}
+	if err = cfg.ChangePrivacy("allow", home, true); err != nil {
+		t.Fatal(err)
+	}
+	if err = cfg.PrepareGuide(t.Context(), home, scope, meta); err != nil {
+		t.Fatal(err)
+	}
 	calls, err := os.ReadFile(path)
 	if err != nil || string(calls) != "review.prepare\nvisual.compare\n" {
 		t.Fatalf("warm: %q %v", calls, err)
@@ -85,7 +94,17 @@ print(json.dumps({"version":1,"id":req["id"],"data":data}))
 	if err != nil || string(calls) != "review.prepare\nvisual.compare\n" {
 		t.Fatalf("cache miss: %q %v", calls, err)
 	}
+	if err = cfg.ChangePrivacy("deny", home, false); err != nil {
+		t.Fatal(err)
+	}
 	cfg.Extensions["visual-diff"] = false
+	blocked, err := cfg.BuildGuide(t.Context(), home, scope, req, meta, nil)
+	if err != nil || len(blocked.Prologue.ReviewDrafts) != 0 || blocked.Prologue.Overview == "Longer hours" {
+		t.Fatal("revoked provider result reused", err)
+	}
+	if err = cfg.ChangePrivacy("allow", home, true); err != nil {
+		t.Fatal(err)
+	}
 	own := meta
 	own.Own = true
 	agent, stack, followup, incomplete := meta, meta, meta, meta

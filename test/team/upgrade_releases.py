@@ -63,7 +63,9 @@ def exercise(work, release):
     command["operations"].reverse()
     command["timeout_seconds"] = 37
     command["environment"] = ["MY_REVIEW_FLAG", "XDG_CONFIG_HOME"]
-    config["Plugins"] = config.pop("plugins")
+    private = config["plugins"]["private-notes"]
+    if release < 21:
+        config["Plugins"] = config.pop("plugins")
     cfg.write_text(json.dumps(config))
     original = cfg.read_bytes()
     try:
@@ -94,18 +96,19 @@ def exercise(work, release):
         git("switch", "--detach", tip)
         run("sh", "install.sh")
         version = team("--version").splitlines()[0]
-        assert version == "crit 0.25.1-team.21"
+        assert version == "crit 0.25.1-team.22"
         new = json.loads(cfg.read_bytes())
         assert new["inbox_port"] == 47821 and new["refresh_seconds"] == 47
         assert new["ui_plugins"]["reactions"] == "off"
-        assert new["ui_plugins"]["inbox"] != config["ui_plugins"]["inbox"]
+        if release < 21:
+            assert new["ui_plugins"]["inbox"] != config["ui_plugins"]["inbox"]
         if release == 18:
             assert new["ui_plugins"]["review-delivery"] != config["ui_plugins"]["review-delivery"]
             assert new["plugins"]["github"]["args"][3] != command["args"][3]
         for field in ("environment", "timeout_seconds", "operations"):
             assert new["plugins"]["github"][field] == command[field]
         assert new["plugins"]["github"]["args"][4:] == command["args"][4:]
-        assert new["plugins"]["private-notes"] == config["Plugins"]["private-notes"]
+        assert new["plugins"]["private-notes"] == private
         assert skill.read_bytes() == edited
         team("setup", "codex", "--check")
         team("doctor")
@@ -115,8 +118,8 @@ def exercise(work, release):
         assert binary.read_bytes() == old and cfg.read_bytes() == original
         assert api("comments") == comments and api("story") == story
         team("setup", "codex", "--check")
-        print(f".{release} → .21 → .{release}: profile, skills, live story and comments retained", flush=True)
-        if release == 20:
+        print(f".{release} → .22 → .{release}: profile, skills, live story and comments retained", flush=True)
+        if release == 21:
             run("sh", "install.sh")
             check_opt_in(env, binary, home)
             future_release(repo, git, team, binary, cfg)
@@ -184,29 +187,29 @@ def future_release(repo, git, team, binary, cfg):
     old = binary.read_bytes()
     settings = cfg.read_bytes()
     script = repo / "scripts/build-team.sh"
-    script.write_text(script.read_text().replace("team.21", "team.22"))
-    (repo / "CHANGELOG.md").write_text("## 0.25.1-team.22\n\nImproved search.\n")
+    script.write_text(script.read_text().replace("team.22", "team.23"))
+    (repo / "CHANGELOG.md").write_text("## 0.25.1-team.23\n\nImproved search.\n")
     git("add", "scripts/build-team.sh", "CHANGELOG.md")
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Fixture")
-    git("tag", "team-0.25.1-22")
+    git("tag", "team-0.25.1-23")
     args = ("--source", str(repo))
     assert "same --source" in team("update", "--check", *args)
     assert binary.read_bytes() == old
     notice = json.loads(cfg.with_name("available-update.json").read_bytes())
     assert notice["local"] and notice["notes"] == "Improved search."
     team("update", *args)
-    assert "0.25.1-team.22" in team("--version")
+    assert "0.25.1-team.23" in team("--version")
     assert not cfg.with_name("available-update.json").exists()
     assert "Already up to date" in team("update", *args)
     team("rollback")
     assert binary.read_bytes() == old and cfg.read_bytes() == settings
-    git("tag", "team-0.25.1-23")
+    git("tag", "team-0.25.1-24")
     team("update", *args, fail=True)
     assert binary.read_bytes() == old and cfg.read_bytes() == settings
     print("Source update, notice, no-op, rollback and tag mismatch passed.", flush=True)
 
 
 if __name__ == "__main__":
-    for release in (18, 19, 20):
+    for release in (18, 19, 20, 21):
         with tempfile.TemporaryDirectory(prefix="team-upgrade-") as tmp:
             exercise(Path(tmp).resolve(), release)

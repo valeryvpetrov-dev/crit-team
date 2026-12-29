@@ -23,15 +23,16 @@ import (
 const maxMessage = 8 << 20
 
 type Command struct {
-	bundled, state string
-	isolated       bool
-	QueueHints     bool     `json:"queue_hints,omitempty"`
-	IncludeScope   bool     `json:"include_scope,omitempty"`
-	Program        string   `json:"program"`
-	Args           []string `json:"args,omitempty"`
-	Operations     []string `json:"operations"`
-	TimeoutSeconds int      `json:"timeout_seconds,omitempty"`
-	Environment    []string `json:"environment,omitempty"`
+	policyRoot, policyName string
+	bundled, state         string
+	isolated               bool
+	QueueHints             bool     `json:"queue_hints,omitempty"`
+	IncludeScope           bool     `json:"include_scope,omitempty"`
+	Program                string   `json:"program"`
+	Args                   []string `json:"args,omitempty"`
+	Operations             []string `json:"operations"`
+	TimeoutSeconds         int      `json:"timeout_seconds,omitempty"`
+	Environment            []string `json:"environment,omitempty"`
 }
 
 func (c Command) validate() error {
@@ -49,6 +50,17 @@ func (c Command) validate() error {
 func (c Command) Call(ctx context.Context, operation string, input, output any) error {
 	if !slices.Contains(c.Operations, operation) {
 		return errors.New("plugin does not provide this operation")
+	}
+	// Source commands can outlive a settings change in a running Inbox.
+	// Resolve isolation again for every call, including calls from a retained queue.
+	if c.policyName != "" {
+		policy, err := readPrivacy(c.policyRoot)
+		if err != nil {
+			return err
+		}
+		if policy.Isolate[c.policyName] {
+			c = c.Isolated()
+		}
 	}
 	timeout := c.TimeoutSeconds
 	if timeout == 0 {

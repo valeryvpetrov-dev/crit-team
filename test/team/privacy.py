@@ -1,0 +1,97 @@
+"""Use an actual provider and a loopback listener. No live service or user profile."""
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from extensions import ProfileFixture
+
+
+class PrivacyTests(ProfileFixture):
+    def test_provider_traffic_and_revocation(self):
+        requests = []
+
+        class Sink(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                requests.append(json.loads(self.rfile.read(int(self.headers['Content-Length']))))
+                self.send_response(204)
+                self.end_headers()
+
+        server = HTTPServer(('127.0.0.1', 0), Sink)
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        provider = self.home / "provider"
+        provider.write_text("""#!/usr/bin/env python3
+import http.client, json, sys
+req = json.load(sys.stdin)
+client = http.client.HTTPConnection('127.0.0.1', %d, timeout=3)
+client.request("POST", "/", json.dumps(req["data"]))
+assert client.getresponse().status == 204
+print(json.dumps(dict(id=req['id'],version=1,data={'review_drafts':[]})))
+""" % server.server_port)
+        provider.chmod(0o700)
+
+        def review(text):
+            self.commit(text)
+            addr = self.cli("open", "main", "HEAD")
+            self.assertIn("view=story", addr)
+            self.assertTrue(json.loads(self.call(addr, "/api/story"))["chapters"])
+            self.call(addr, "/api/finish", {})
+
+        self.assertIn("AI access off", self.cli("privacy"))
+        self.assertIn("ai-review · off", self.cli("privacy"))
+        self.cli("plugins", "enable", "ai-review", str(provider))
+        self.cli("plugins", "enable", "review-preloader")
+        self.assertIn("Background AI inactive", self.cli("privacy"))
+        review("No grant")
+        self.assertEqual(requests, [])
+        self.assertIn("AI access manual", self.cli("privacy", "allow", "."))
+        review("Approved fixture")
+        self.assertEqual(len(requests), 1)
+        self.assertIn("Approved fixture", requests[0]["diff"])
+        self.assertIn("Background AI allowed", self.cli("privacy", "allow", ".", "--background"))
+        self.assertIn("Background AI inactive", self.cli("privacy", "allow", "."))
+        self.cli("privacy", "ai", "off")
+        review("Global deny")
+        self.cli("privacy", "ai", "on")
+        self.cli("privacy", "deny", ".")
+        review("Revoked")
+        self.assertEqual(len(requests), 1)
+        policy = self.home / ".config/crit-team/privacy.json"
+        self.assertEqual(policy.stat().st_mode & 0o077, 0)
+        policy.write_text("{")
+        self.cli("privacy", fail=True)
+        review("Broken policy")
+        self.assertEqual(len(requests), 1)
+
+    def test_report_and_sandbox(self):
+        self.cli("privacy", "isolate", "not-installed", "on", fail=True)
+        self.cli("privacy", "isolate", "inbox", "on", fail=True)
+        self.cli("privacy", "allow", "/no-such-git-dir", fail=True)
+        self.cli("privacy", "deny", ".", "--background", fail=True)
+        self.cli("privacy", "allow", ".")
+        self.env["CRIT_TEAM_AI"] = "off"
+        self.assertIn("AI access off", self.cli("privacy", "--repo", "."))
+        self.env.pop("CRIT_TEAM_AI")
+        self.assertIn("AI access manual", self.cli("privacy"))
+        self.cli("plugins", "enable", "review-priority")
+        policy = self.home / ".config/crit-team/privacy.json"
+        if os.environ.get("CRIT_TEST_REQUIRE_SANDBOX"):
+            self.assertIn("isolation required", self.cli("privacy", "isolate", "review-priority", "on"))
+            self.assertTrue(json.loads(policy.read_text())["isolate"]["review-priority"])
+            self.cli("privacy", "isolate", "review-priority", "off")
+            self.assertEqual(json.loads(policy.read_text())["isolate"], {})
+
+
+if __name__ == "__main__":
+    unittest.main()

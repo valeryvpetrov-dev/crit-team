@@ -216,7 +216,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 		return "", "", err
 	}
 	dst := filepath.Join(root, hex.EncodeToString(sum[:16]))
-	meta := Snapshot{Head: target.Head, Stack: target.Stack, Title: target.Label, Project: target.Project, GroupLabel: target.GroupLabel, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own,
+	meta := Snapshot{RepositoryID: objectID(objects), Head: target.Head, Stack: target.Stack, Title: target.Label, Project: target.Project, GroupLabel: target.GroupLabel, Track: hex.EncodeToString(track[:]), Plugin: target.Plugin, SourceID: target.SourceID, Own: target.Own,
 		Previous: target.Previous, PreviousBase: target.PreviousBase, SourceBase: target.Base, Discussions: target.Discussions,
 		Protected: target.Protected, AgentGuide: target.AgentGuide}
 	if meta.Project == "" {
@@ -264,6 +264,7 @@ func (a GitReview) snapshot(ctx context.Context, target team.Target) (string, st
 }
 
 type Snapshot struct {
+	RepositoryID string            `json:"repository_id,omitempty"`
 	GroupLabel   string            `json:"group_label,omitempty"`
 	Own          bool              `json:"own,omitempty"`
 	Stack        bool              `json:"stack,omitempty"`

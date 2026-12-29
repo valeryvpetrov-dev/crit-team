@@ -253,6 +253,7 @@ func init() {
 			{name: "rollback", handler: runUpgrade("rollback"), help: "Usage: crit-team rollback\n\nRestore the previous installation without closing open reviews."},
 			{name: "install-update", handler: runUpgrade("install-update"), hidden: true, help: "Internal source installer."},
 			{name: "demo", handler: runDemo, help: "Usage: crit-team demo\n\nPrint a private link to a local sample review."},
+			{name: "privacy", handler: runPrivacy, help: privacyHelp},
 			{name: "doctor", handler: runDoctor, help: "Usage: crit-team doctor\n\nCheck local tools and configuration without starting plugins."},
 			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
        crit-team plugins status

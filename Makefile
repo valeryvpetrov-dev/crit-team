@@ -127,6 +127,7 @@ test-team-upgrade:
 
 .PHONY: test-team
 test-team: team
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I -B test/team/privacy.py
 	python3 -I -B test/team/update.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/catalog.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/extensions.py
