@@ -150,10 +150,17 @@ class Transaction:
             return
         superseded = read(self.previous)
         backup = Path(tempfile.mkdtemp(dir=self.root, prefix="backup-"))
-        for key in files:
-            if changes[key][0] is not None:
-                write(backup / key, changes[key][0])
-        write(self.pending, json.dumps(dict(backup=backup.name, files=files)).encode())
+        journal = json.dumps(dict(backup=backup.name, files=files)).encode()
+        try:
+            for key in files:
+                if changes[key][0] is not None:
+                    write(backup / key, changes[key][0])
+            write(self.pending, journal)
+        except BaseException:
+            # A failed directory sync may already have published the journal.
+            if not self.pending.exists():
+                self.discard(journal)
+            raise
         try:
             for key, entry in files.items():
                 path = self.paths[key]

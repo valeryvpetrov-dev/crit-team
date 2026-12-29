@@ -225,6 +225,10 @@ try {
   assert.equal(await page.title(), 'Sample Inbox');
   await page.locator('#teamUpdate summary').click();
   await page.getByText('Search <details> safely.', {exact:true}).waitFor();
+  assert.equal(await page.locator('#teamUpdate code').textContent(), 'crit-team update');
+  await writeFile(noticePath, JSON.stringify({current, version:'0.25.1-team.99',notes:'Mirror',local:true}));
+  await page.locator('#refresh').click();
+  await page.locator('#teamUpdate code').filter({hasText:'--source'}).waitFor();
   await rm(noticePath);
   await page.locator('#refresh').click();
   await page.locator('#teamUpdate').waitFor({state:'hidden'});

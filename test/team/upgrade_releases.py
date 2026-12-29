@@ -1,4 +1,5 @@
 """Build real release tags and keep an old review open across update and rollback."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -132,7 +133,7 @@ def check_opt_in(env, binary, home):
     fake = scratch / "git"
     fake.write_text("""#!/bin/sh
 case " $* " in
-    *" ls-remote "*) echo checked >> "$REQUESTS"; sleep 60 ;;
+    *" ls-remote "*) echo $$ >> "$REQUESTS"; exec sleep 60 ;;
     *) exec "$REAL_GIT" "$@" ;;
 esac
 """)
@@ -156,7 +157,7 @@ esac
                     time.sleep(.05)
                 assert log.exists() == enabled
                 if enabled:
-                    assert log.read_text().splitlines() == ["checked"]
+                    assert len(log.read_text().splitlines()) == 1
             finally:
                 process.send_signal(signal.SIGINT)
                 try:
@@ -164,6 +165,17 @@ esac
                 except sp.TimeoutExpired:
                     process.kill()
                     raise
+        if enabled:
+            group = int(log.read_text().strip())
+            try:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                pass
+            else:
+                os.killpg(group, signal.SIGKILL)
+                raise AssertionError("Inbox left the checker running")
+            with (scratch / ".local/bin/.crit-team-update.lock").open() as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     assert not list(Path(env["TMPDIR"]).glob("crit-catalog-*"))
 
 
@@ -180,7 +192,8 @@ def future_release(repo, git, team, binary, cfg):
     args = ("--source", str(repo))
     assert "same --source" in team("update", "--check", *args)
     assert binary.read_bytes() == old
-    assert json.loads(cfg.with_name("available-update.json").read_bytes())["notes"] == "Improved search."
+    notice = json.loads(cfg.with_name("available-update.json").read_bytes())
+    assert notice["local"] and notice["notes"] == "Improved search."
     team("update", *args)
     assert "0.25.1-team.22" in team("--version")
     assert not cfg.with_name("available-update.json").exists()

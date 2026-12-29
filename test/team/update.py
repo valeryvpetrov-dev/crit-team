@@ -59,6 +59,20 @@ class Update(unittest.TestCase):
         self.assertEqual(self.binary.read_bytes(), b"new")
         self.assertFalse(list(self.tx.root.glob("backup-*")))
 
+    def test_backup_failure_removes_unpublished_copies(self):
+        write = transaction.write
+
+        def no_space(path, data, *args):
+            if path.name == "binary":
+                self.assertEqual((path.parent / "team").read_bytes(), b"{}")
+                raise OSError("no space")
+            write(path, data, *args)
+
+        with patch.object(transaction, "write", no_space), self.assertRaisesRegex(OSError, "no space"):
+            self.tx.commit(self.changes, self.fail)
+        self.original()
+        self.assertFalse(list(self.tx.root.glob("backup-*")))
+
     def test_write_failure(self):
         write = transaction.write
 
