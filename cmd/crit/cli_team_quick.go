@@ -108,6 +108,8 @@ Start here
   crit-team review --pr 42               Review a GitHub pull request
   crit-team review --mr 17               Review a GitLab merge request
   crit-team plugins list                 Browse the local catalog
+  crit-team update                       Build and install the latest stable source tag
+  crit-team rollback                     Restore the previous installation
   crit-team doctor                       Check your setup
 
 Use crit-team help COMMAND for details. Review links printed in your terminal are private.

@@ -218,8 +218,16 @@ try {
       .filter(path => ['/theme.css','/crit-palette.css','/style.css','/crit-team.css'].includes(path)),
     components: typeof window.crit?.teamUI?.divider === 'function',
   }));
+  const noticePath = join(config, 'crit-team', 'available-update.json');
+  const current = (await run(['--version'])).split('\n')[0].split(' ')[1];
+  await writeFile(noticePath, JSON.stringify({current, version:'0.25.1-team.99',notes:'Search <details> safely.'}));
   await page.goto(inboxLink);
   assert.equal(await page.title(), 'Sample Inbox');
+  await page.locator('#teamUpdate summary').click();
+  await page.getByText('Search <details> safely.', {exact:true}).waitFor();
+  await rm(noticePath);
+  await page.locator('#refresh').click();
+  await page.locator('#teamUpdate').waitFor({state:'hidden'});
   const inboxUI = await sharedUI();
   assert.deepEqual(inboxUI, {css:['/theme.css','/crit-palette.css','/style.css','/crit-team.css'], components:true});
   await page.waitForFunction(() => document.documentElement.dataset.critPalette);

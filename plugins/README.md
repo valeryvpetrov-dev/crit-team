@@ -28,7 +28,7 @@ Restart Inbox after configuration changes. Use `crit-team team list` to check ca
 <a id="controls"></a>
 ## Inbox, reactions, and sound
 
-These controls require 0.25.1-team.10 or later. Once you've upgraded, change settings and plugin code without rebuilding. In `crit-team plugins status`, `bundled` means the version shipped with the app, `installed` means a pinned copy, and `off` means disabled.
+These controls require 0.25.1-team.10 or later. Once you've upgraded, change settings and plugin code without rebuilding. In `crit-team plugins status`, `bundled` means the version shipped with the app, `installed` means a pinned copy, and `off` means disabled. During an [application update](../README.md#update), official copies can advance to new revisions. Local copies keep their pins.
 
 ```sh
 crit-team plugins enable inbox --port 47642 --refresh 15

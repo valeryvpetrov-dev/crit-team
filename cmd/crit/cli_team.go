@@ -38,6 +38,7 @@ func teamInbox(args []string) error {
 		return err
 	}
 	flags := flag.NewFlagSet("inbox", flag.ContinueOnError)
+	checkUpdates := flags.Bool("check-updates", false, "check for a new stable tag on startup")
 	port := flags.Int("port", cfg.Port, "loopback port (0 selects a free port)")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -94,7 +95,7 @@ func teamInbox(args []string) error {
 		Reopen: adapter.GitReview{Home: home}, Priorities: cfg.Priorities, Followup: cfg.Enabled("review-followup"), SizeHints: cfg.Enabled("review-estimator") || cfg.Enabled("review-priority") || len(sequence) > 0,
 	}
 	server := &http.Server{
-		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates(), adapter.QueueExtensions(home, queue)),
+		Handler:           inbox.Handler(queue, actual, cfg.Refresh, cfg.Notifications, token, assets, cfg.AssignmentUpdates(), adapter.QueueExtensions(home, queue), updateNotice(home)),
 		ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 60 * time.Second, // Source resolution can take 120s and opening the pinned range another 140s.
 		WriteTimeout: 270 * time.Second,
 	}
@@ -108,6 +109,13 @@ func teamInbox(args []string) error {
 	}()
 	url := "http://" + listener.Addr().String() + "/#key=" + token
 	fmt.Println(url)
+	if *checkUpdates {
+		go func() {
+			if err := plugins.Upgrade("update", version, []string{"--check"}, managedSkill(teamSkill)); err != nil {
+				fmt.Fprintln(os.Stderr, "Could not check for updates:", err)
+			}
+		}()
+	}
 	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

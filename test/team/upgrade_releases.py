@@ -1,0 +1,152 @@
+"""Build real release tags and keep an old review open across update and rollback."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess as sp
+import tempfile
+import time
+import urllib.parse as url
+import urllib.request as http
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def exercise(work, release):
+    home = work / "home"
+    home.mkdir()
+    repo = work / "source"
+    binary = home / ".local/bin/crit-team"
+    cfg = home / ".config/crit-team/team.json"
+    env = dict(HOME=str(home), TMPDIR=str(work), PATH=f"{home}/bin:" + os.environ["PATH"],
+               GIT_CONFIG_NOSYSTEM="1", CRIT_NO_UPDATE_CHECK="1", CRIT_NO_INTEGRATION_CHECK="1",
+               GIT_TERMINAL_PROMPT="0", GOWORK="off", GOFLAGS="-modcacherw")
+    for key in ["GOCACHE", "GOMODCACHE", "GOPATH"]:
+        env[key] = sp.check_output(["go", "env", key], text=True).strip()
+
+    def run(*cmd, fail=False, cwd=repo):
+        result = sp.run(cmd, env=env, cwd=cwd, text=True, capture_output=True, timeout=360)
+        if bool(result.returncode) != fail:
+            raise AssertionError(f"{cmd[0]} returned {result.returncode}: {result.stderr[-500:]}")
+        return result.stdout.strip()
+
+    def team(*args, **kwargs):
+        return run(binary, *args, **kwargs)
+
+    def git(*args):
+        return run("git", *args)
+
+    run("git", "clone", "-q", "--no-local", ROOT, repo, cwd=work)
+    tip = git("rev-parse", "HEAD")
+    git("switch", "--detach", f"team-0.25.1-{release}")
+    run("sh", "install.sh", "codex")
+    old = binary.read_bytes()
+    team("setup", "claude")
+    skill = home / ".claude/skills/crit-team/SKILL.md"
+    skill.write_bytes(skill.read_bytes() + b"\nPersonal workflow\n")
+    edited = skill.read_bytes()
+    team("plugins", "enable", "inbox", "--port", "47821", "--refresh", "47")
+    team("plugins", "disable", "reactions")
+    team("plugins", "enable", "review-delivery")
+    (home / "bin").mkdir()
+    gh = home / "bin/gh"
+    gh.write_text("#!/bin/sh\nexit 1\n")
+    gh.chmod(0o700)
+    team("plugins", "enable", "github", "example/library", str(repo), "--watch", "83")
+    # Keep a third-party plugin with its own catalog files across both transitions.
+    team("plugins", "new", "private-notes", "--kind", "notifier", cwd=home)
+    team("plugins", "enable", "--local", "private-notes", cwd=home)
+    config = json.loads(cfg.read_bytes())
+    command = config["plugins"]["github"]
+    command["timeout_seconds"] = 37
+    command["environment"] = ["MY_REVIEW_FLAG", "XDG_CONFIG_HOME"]
+    config["Plugins"] = config.pop("plugins")
+    cfg.write_text(json.dumps(config))
+    original = cfg.read_bytes()
+    try:
+        addr = url.urlparse(team("demo").splitlines()[-1])
+        assert addr.hostname.endswith(".localhost")
+        key = url.parse_qs(addr.query)["key"][0]
+        opener = http.build_opener(http.ProxyHandler({}))
+
+        def api(path, payload=None):
+            data = None if payload is None else json.dumps(payload).encode()
+            request = http.Request(f"http://127.0.0.1:{addr.port}/api/{path}", data=data,
+                                   headers={"Host": addr.netloc, "Authorization": "Bearer " + key,
+                                            "Content-Type": "application/json", "Origin": "http://" + addr.netloc})
+            return json.load(opener.open(request, timeout=8))
+
+        for _ in range(60):
+            try:
+                story = api("story")
+                break
+            except http.HTTPError as error:
+                if error.code != 503:
+                    raise
+                time.sleep(0.2)
+        assert len(story["chapters"]) == 3
+        api("comments", {"body": "Keep the earlier opening slot."})
+        comments = api("comments")
+        assert comments
+        git("switch", "--detach", tip)
+        run("sh", "install.sh")
+        version = team("--version").splitlines()[0]
+        assert version == "crit 0.25.1-team.21"
+        new = json.loads(cfg.read_bytes())
+        assert new["inbox_port"] == 47821 and new["refresh_seconds"] == 47
+        assert new["ui_plugins"]["reactions"] == "off"
+        assert new["ui_plugins"]["inbox"] != config["ui_plugins"]["inbox"]
+        if release == 18:
+            assert new["ui_plugins"]["review-delivery"] != config["ui_plugins"]["review-delivery"]
+            assert new["plugins"]["github"]["args"][3] != command["args"][3]
+        for field in ("environment", "timeout_seconds"):
+            assert new["plugins"]["github"][field] == command[field]
+        assert new["plugins"]["github"]["args"][4:] == command["args"][4:]
+        assert new["plugins"]["private-notes"] == config["Plugins"]["private-notes"]
+        assert skill.read_bytes() == edited
+        team("setup", "codex", "--check")
+        team("doctor")
+        assert api("story") == story and api("comments") == comments
+        assert "Already up to date" in run("sh", "install.sh")
+        team("rollback")
+        assert binary.read_bytes() == old and cfg.read_bytes() == original
+        assert api("comments") == comments and api("story") == story
+        team("setup", "codex", "--check")
+        print(f".{release} → .21 → .{release}: profile, skills, live story and comments retained", flush=True)
+        if release == 20:
+            run("sh", "install.sh")
+            future_release(repo, git, team, binary, cfg)
+            assert api("comments") == comments
+    finally:
+        team("stop", "--all")
+
+
+def future_release(repo, git, team, binary, cfg):
+    # Synthetic local origin. Never push, or use a live user's remote.
+    old = binary.read_bytes()
+    settings = cfg.read_bytes()
+    script = repo / "scripts/build-team.sh"
+    script.write_text(script.read_text().replace("team.21", "team.22"))
+    (repo / "CHANGELOG.md").write_text("## 0.25.1-team.22\n\nImproved search.\n")
+    git("add", "scripts/build-team.sh", "CHANGELOG.md")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "Fixture")
+    git("tag", "team-0.25.1-22")
+    args = ("--source", str(repo))
+    team("update", "--check", *args)
+    assert binary.read_bytes() == old
+    assert json.loads(cfg.with_name("available-update.json").read_bytes())["notes"] == "Improved search."
+    team("update", *args)
+    assert "0.25.1-team.22" in team("--version")
+    assert "Already up to date" in team("update", *args)
+    team("rollback")
+    assert binary.read_bytes() == old and cfg.read_bytes() == settings
+    git("tag", "team-0.25.1-23")
+    team("update", *args, fail=True)
+    assert binary.read_bytes() == old and cfg.read_bytes() == settings
+    print("Source update, notice, no-op, rollback and tag mismatch passed.", flush=True)
+
+
+if __name__ == "__main__":
+    for release in (18, 19, 20):
+        with tempfile.TemporaryDirectory(prefix="team-upgrade-") as tmp:
+            exercise(Path(tmp).resolve(), release)

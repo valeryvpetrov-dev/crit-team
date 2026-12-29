@@ -21,6 +21,11 @@ if [ -d "$bin/crit-team" ] || [ -L "$bin/crit-team" ]; then
     echo "Choose a regular file for $bin/crit-team. Existing directory or link left intact." >&2
     exit 1
 fi
+# Older releases have no update command. Let the candidate migrate their
+# installation before replacing anything, including optional agent skills.
+if [ -f "$bin/crit-team" ]; then
+    exec "$source_path" install-update "$@"
+fi
 tmp=$(mktemp "$bin/.crit-team.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM

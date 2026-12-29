@@ -23,7 +23,7 @@ Open the URL on the last line in your browser. **Keep the URL private.** It cont
 The installer builds the default branch (`team-fork`) and installs `~/.local/bin/crit-team` alongside any existing `crit` command. To use it in new terminals, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, such as `~/.zshrc` or `~/.bashrc`.
 
 - To install an agent skill at the same time, replace `sh install.sh` with `sh install.sh codex` or `sh install.sh claude`.
-- To manage plugins, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
+- To manage plugins or upgrade an installation, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
 - To build [0.25.1-team.20](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-20) with the English guides and Inbox help, add `--branch team-0.25.1-20` after `git clone`. Git checks out the tag in detached HEAD mode.
 
 ## First review
@@ -174,31 +174,39 @@ Restart Inbox and add a Markdown file to `~/Review`. Find more examples under **
 
 ## Update
 
-Finish active rounds, stop Inbox with Ctrl+C, and save your plugin arguments. From a clean Crit Team clone, fetch and inspect the latest default branch before installing it.
+From 0.25.1-team.21 onward, run this from any directory on macOS or Linux.
+
+```sh
+crit-team update
+```
+
+You need Git, Go and Python 3.9+. Crit Team builds the latest stable `team-X.Y.Z-N` tag from this public repository in a temporary directory. This runs code from that tag. Your checkout stays untouched. For a trusted local mirror, use `crit-team update --source /absolute/path/to/crit-team`.
+
+**Coming from .20 or earlier?** Older builds have no update command. In a clean, trusted clone, run this once to install the updater from the default branch. The installer uses the same migration and backup process.
 
 ```sh
 git fetch origin team-fork &&
-git diff HEAD..origin/team-fork --stat
+git switch --detach origin/team-fork &&
+sh install.sh
 ```
 
-Once you’ve checked the changes, run the following commands. Switching to the remote commit leaves your local branches untouched.
+**Check first.** Run `crit-team update --check` to see whether a newer tag exists. Open Inbox to read the [changes](CHANGELOG.md). Use `crit-team inbox --check-updates` to check once at Inbox startup. Ordinary Inbox refreshes only read a local notice. These checks fetch release information from GitHub without sending your review data.
+
+**What stays open?** Continue your current reviews. Restart a running Inbox when convenient to load the new interface. Start a new agent chat to use updated instructions.
+
+- Built-in plugins follow the build. Recognized official copies update in place by switching to a new revision. Arguments, watched requests, timeouts, disabled plugins and plugin data stay in your profile.
+- Crit Team leaves custom commands and local plugins alone. Older builds did not record local origin. A byte-for-byte match with a recognized official revision counts as official. Check the update report for unrecognized copies. To opt in to updates, enable the bundled plugin again with its original arguments.
+- Managed Codex and Claude Code skills update automatically. Edited skills stay intact. Use the same `CLAUDE_CONFIG_DIR` as during setup. If you maintain a wrapper or symlink, update it separately. The installer refuses to replace a symlink.
+
+### Undo an update
 
 ```sh
-git switch --detach origin/team-fork &&
-sh install.sh &&
-export PATH="$HOME/.local/bin:$PATH" &&
-crit-team --version &&
-crit-team doctor &&
-crit-team plugins status
+crit-team rollback
 ```
 
-Update the agent skill with `crit-team setup codex` or `crit-team setup claude` and start a new chat.
+Rollback restores the binary, settings and skills changed by the last successful update. It leaves reviews, comments and plugin data alone. If a file changed afterward, save your edits separately and restore the expected file before retrying. Backups under `$XDG_CONFIG_HOME/crit-team/.updates` (by default `~/.config/crit-team/.updates`) may contain private settings. Keep them private.
 
-- `bundled` plugins update with the app.
-- `installed` plugins keep their pinned version. Repeat `crit-team plugins enable` with the name and original arguments to update. For a custom plugin, [install from its local directory](#update-inbox).
-- `off` plugins stay disabled.
-
-For the .19 review interface, update pinned copies of `review-delivery` and your `github` or `gitlab` source. Older sources may put your own cards in the incoming column. Restart `crit-team inbox` and open a new review.
+If validation fails, Crit Team restores the previous files. After an interrupted update, run the command again to recover, then retry. If your old binary lacks the command, rerun `sh install.sh` from the newer checkout. Use the same home and configuration directories throughout.
 
 <a id="update-inbox"></a>
 ### Update one plugin

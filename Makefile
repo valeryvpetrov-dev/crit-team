@@ -120,8 +120,14 @@ install-team:
 test-catalog:
 	python3 -I test/team/catalog.py
 
+.PHONY: test-team-upgrade
+test-team-upgrade:
+	python3 -I -B test/team/update.py
+	python3 -I -B test/team/upgrade_releases.py
+
 .PHONY: test-team
 test-team: team
+	python3 -I -B test/team/update.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/catalog.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/extensions.py
 	python3 -I test/team/delivery.py

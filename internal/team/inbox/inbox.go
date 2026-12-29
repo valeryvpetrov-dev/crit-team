@@ -65,6 +65,7 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 		}
 		writeJSON(w, map[string]any{
 			"frame_key": queue.FrameKey,
+			"update":    data.Update,
 			"reviews":   inboxCards(data.Reviews), "analytics": data.Analytics, "errors": data.Errors, "refresh": refresh, "notifications": notifications,
 		})
 	})

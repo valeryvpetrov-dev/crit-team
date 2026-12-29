@@ -189,7 +189,14 @@ type Queue struct {
 	Priorities   map[string]int
 }
 
+type UpdateNotice struct {
+	Current string `json:"current"`
+	Version string `json:"version"`
+	Notes   string `json:"notes"`
+}
+
 type Listing struct {
+	Update    *UpdateNotice  `json:"-"`
 	Analytics map[string]int `json:"analytics,omitempty"`
 	// Successful polls include empty sources. Never treat a failed poll as an empty one.
 	Polled  []string `json:"-"`

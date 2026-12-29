@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 )
 
 // Help is served as read-only documentation by the local Inbox.
@@ -15,7 +16,7 @@ var Help embed.FS
 
 // Keep this allowlist explicit. Local plugins are opt-in, even in a developer build.
 //
-//go:embed manage.py runner.py extensions.json
+//go:embed manage.py runner.py extensions.json upgrade.py migration.py transaction.py revisions.json
 //go:embed review-priority/plugin.json review-priority/plugin.py
 //go:embed review-followup/plugin.json review-followup/plugin.py
 //go:embed review-preloader/plugin.json review-preloader/plugin.py
@@ -45,6 +46,20 @@ var catalog embed.FS
 // Run uses an isolated Python interpreter. Never discover an executable
 // manager in the repository under review. Enabled plugins live in user config.
 func Run(args []string) error {
+	return runPython(args, nil)
+}
+
+// Upgrade runs the migration code embedded in this release, never a module
+// discovered in the repository under review.
+func Upgrade(command, version string, args []string, skill []byte) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return runPython(append([]string{exe, version, command}, args...), skill)
+}
+
+func runPython(args []string, skill []byte) error {
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		return fmt.Errorf("install Python 3.9+ to manage plugins")
@@ -57,7 +72,15 @@ func Run(args []string) error {
 	if err := os.CopyFS(dir, catalog); err != nil {
 		return err
 	}
-	cmd := exec.Command(python, append([]string{"-I", "-B", "-X", "utf8", dir + "/manage.py"}, args...)...)
+	entry := "manage"
+	if skill != nil {
+		entry = "upgrade"
+		if err := os.WriteFile(filepath.Join(dir, "SKILL.md"), skill, 0600); err != nil {
+			return err
+		}
+	}
+	const launch = "import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1),run_name='__main__')"
+	cmd := exec.Command(python, append([]string{"-I", "-B", "-X", "utf8", "-c", launch, dir, entry}, args...)...)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	return cmd.Run()
 }

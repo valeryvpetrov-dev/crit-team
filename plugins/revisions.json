@@ -1,0 +1,131 @@
+{
+  "agent-workflow": {
+    "command": [
+      "33af9df831ed6658345bc9bade93d3b944d987e8ae621279843a0ed4480c4a45"
+    ]
+  },
+  "ai-review": {
+    "command": [
+      "fbd579c2456910fcbb9e4a0846abe250a8544a84479985d9fe2fb9673b43d1bb"
+    ]
+  },
+  "auto-review": {
+    "command": [
+      "e6d799c99714d3014a8263bba76947124a9a84b45cb3a61abb4addab4f584dcd"
+    ]
+  },
+  "documents": {
+    "command": [
+      "0b4424682569eb4148a1977b6879e4ca81d5e514dced3d271cfbe3d9b5654c51"
+    ]
+  },
+  "file-guide": {
+    "command": [
+      "712ee9cca571fedfbb4b16097570b6dee4f080378245f572c1b9d654547fda1b"
+    ]
+  },
+  "finish-board": {
+    "command": [
+      "e35090ee8b81f3ebb7b9d95d7b9503ea7997825621595bb3eb17fabb0d9ba703"
+    ]
+  },
+  "github": {
+    "command": [
+      "2edc9b2c41e3ed94bed9eb6a88597c864cfd55cbdd4da9a0339817ab8c091121",
+      "7fff20d251fb3779a8af2654ac4224a0c111a3024d5d060537c2144acd0b2d7c"
+    ]
+  },
+  "gitlab": {
+    "command": [
+      "9199b8e72719f977dcb6947db219eabea2e7bf499dc2903578954936ee7a9903",
+      "e89cf92dd0f6c5b055de9ddf95e01cdef6939bb860545852ee7eed8e94a9fdae"
+    ]
+  },
+  "guided-review": {
+    "command": [
+      "fe162a95929d092624d7b901045429031e3e5c99bc4bb6c2c666b02879f42bbe"
+    ]
+  },
+  "inbox": {
+    "ui": [
+      "bdf0a2663ad517b4d4af9a89ce50a92a350cbfcf79b6e0c59c35d45728bf1849"
+    ]
+  },
+  "incremental-review": {
+    "command": [
+      "f12f3bab3f16cc778d4c435145f9c6447076fc37e87846efce649194c8857beb"
+    ]
+  },
+  "reactions": {
+    "ui": [
+      "511a11c3b3a30ebbfe1567594bcf4216a95f79055f1da6f54bdd7e30e17fdd4a"
+    ]
+  },
+  "review-analytics": {
+    "command": [
+      "68244d9bcb00f29e01038e01a2f348b5d60c2aa2a72ef18cbf22d26284d81b3f"
+    ],
+    "ui": [
+      "9fb540edd6ddbb5bd32e86833b54c56128364e51dbffab5e62073a3e9d0b26a1"
+    ]
+  },
+  "review-delivery": {
+    "command": [
+      "0e8b573d934f6cd14e27cacfae6741c8f5131e4f6605a593bf1d79c778feed05"
+    ],
+    "ui": [
+      "a5a3e1a13ab52cbd996e1fe3a71270138ec77a78d55e135a0c101e4e109d724b",
+      "c174beb14628490ce71105283e59f298917add42f0eeed3a8dfef6b1f7510ac1"
+    ]
+  },
+  "review-editor": {
+    "ui": [
+      "40788aad9ce8fc7db1a11b5428f95c2312de8129deec310b294420d7522a7475"
+    ]
+  },
+  "review-estimator": {
+    "command": [
+      "84596eb0be9d18bc9f9a5acc8ea79905babc6d8adc0c3f16528a94cbe268d4d6"
+    ]
+  },
+  "review-followup": {
+    "command": [
+      "cab5f3927a06978e492fc63c63294d7d5dbff7464886b0390675cbedb1a250c7"
+    ]
+  },
+  "review-history": {
+    "command": [
+      "7b663b14c5cf08ad4cc32ec3e09c068f5d4a0103708207d9d6da19f4e5f64ea4"
+    ]
+  },
+  "review-preloader": {
+    "command": [
+      "b2bedf194d9a965051da3150fd1e66439ad9e1299158c343f12cef189c701733"
+    ]
+  },
+  "review-priority": {
+    "command": [
+      "294a3bd2e0e40d1eae1f5fbe14f17e05df65d66fa3f0f571f10239c8833fbec5"
+    ]
+  },
+  "review-sequence": {
+    "ui": [
+      "4dec86006cf5ae7dee2324ad97fed625628a3cdc66f6900e4246288a5b10eb68"
+    ]
+  },
+  "review-shortcuts": {
+    "ui": [
+      "441426cbd4a5651f56655166264523fa8c281539bd79c47acd2dad6a805ba975"
+    ]
+  },
+  "sound": {
+    "command": [
+      "abba53b27fad8f022eca31f924135a345377260bdb4d355fc46dac7a02c9b0f7"
+    ]
+  },
+  "visual-diff": {
+    "command": [
+      "74d175081badda1ffd97442883aef4a4ff0c0f699f7e60c04274ccaf00279d7a"
+    ]
+  }
+}

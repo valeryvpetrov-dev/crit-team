@@ -16,6 +16,8 @@ svg:not(.header-logo) { stroke: currentColor; fill: none; stroke-width: 1.75; st
 }
 #live.off::before { background: var(--crit-red); }
 #live.pending::before { background: var(--crit-fg-muted); }
+#teamUpdate { margin-bottom: 16px; overflow-wrap: anywhere; }
+#teamUpdate p { white-space: pre-line; }
 main { max-width: calc(var(--content-width) * 1.5); margin: 32px auto 70px; padding: 0 28px; }
 h1 { font-size: 22px; line-height: 1.3; letter-spacing: -.02em; font-weight: 650; }
 h2 { font-size: 17px; font-weight: 600; letter-spacing: -.01em; }

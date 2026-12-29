@@ -12,6 +12,10 @@ crit-team plugins new my-guide --kind story_generator
 
 The command creates `plugin.json` and `plugin.py` in `plugins/my-guide`. The folder name is the plugin name. Set a short `description` in the manifest. Keep `kind` set to `story_generator` and `arguments` set to an empty array.
 
+### Compatibility with updates
+
+An optional integer `"protocol": 1` in `plugin.json` declares the request and response format. Older manifests default to 1. The installer checks the protocol before enabling a package. Crit Team records local origin for new `--local` installs and preserves them during updates. Keep your data in the plugin data directory. A rollback restores configuration pointers and leaves that data alone, so keep its format readable by the previous plugin.
+
 ## 2. Customize the overview
 
 In `build(data, state)`, replace the `overview` entry inside `prologue` with this line, keeping its indentation.

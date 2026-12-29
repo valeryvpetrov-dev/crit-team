@@ -249,6 +249,9 @@ func init() {
 		commandRegistry = append(commandRegistry, []commandDescriptor{
 			{name: "open", handler: runQuickReview, help: quickHelp},
 			{name: "setup", handler: runAgentSetup, help: agentHelp},
+			{name: "update", handler: runUpgrade("update"), help: "Usage: crit-team update [--check] [--source TRUSTED_LOCAL_REPO]\n\nBuild the latest stable source tag. Use --check to refresh the Inbox notice without installing."},
+			{name: "rollback", handler: runUpgrade("rollback"), help: "Usage: crit-team rollback\n\nRestore the previous installation without closing open reviews."},
+			{name: "install-update", handler: runUpgrade("install-update"), hidden: true, help: "Internal source installer."},
 			{name: "demo", handler: runDemo, help: "Usage: crit-team demo\n\nPrint a private link to a local sample review."},
 			{name: "doctor", handler: runDoctor, help: "Usage: crit-team doctor\n\nCheck local tools and configuration without starting plugins."},
 			{name: "plugins", handler: runPlugins, help: `Usage: crit-team plugins list [--local]
@@ -263,7 +266,7 @@ func init() {
        crit-team plugins check [--local]
 
 Manage trusted local plugins. Use --local for ./plugins instead of the bundled catalog.`},
-			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT]
+			{name: "inbox", handler: runTeamInbox, help: `Usage: crit-team inbox [--port PORT] [--check-updates]
 
 Print a private browser address for local reviews and configured assignments.`},
 			{name: "workflow", handler: runWorkflow, help: workflowHelp},

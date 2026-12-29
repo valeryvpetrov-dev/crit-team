@@ -631,6 +631,14 @@ async function reload(manual = false) {
     }
     if (!response.ok) throw new Error(t('Could not load reviews.', 'Не удалось загрузить список ревью.'));
     const data = await response.json();
+    const notice = $('teamUpdate');
+    if (notice) {
+      notice.hidden = !data.update;
+      if (data.update) {
+        notice.querySelector('summary').textContent = 'Crit Team ' + data.update.version + ' ' + t('available', 'доступен');
+        notice.querySelector('p').textContent = data.update.notes;
+      }
+    }
     connection('', t('Auto-refresh', 'Автообновление'));
     interval = data.refresh * 1000;
     status.textContent = explain(data.errors?.join(' ') || '');

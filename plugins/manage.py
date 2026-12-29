@@ -42,6 +42,20 @@ def profile():
     return (root if root.is_absolute() else Path.home() / ".config") / "crit-team"
 
 
+def check_protocol(spec):
+    version = spec.get("protocol", 1)
+    if type(version) is not int or version != 1:
+        raise ValueError("This build supports plugin protocol 1 only")
+
+
+def mark_origin(dest, source, spec):
+    marker = dest / "local.json"
+    if source != ROOT:
+        write(marker, json.dumps({"protocol": spec.get("protocol", 1)}).encode())
+    else:
+        marker.unlink(missing_ok=True)
+
+
 def catalog(root=ROOT):
     if root.is_symlink() or not root.is_dir():
         raise ValueError(f"Check catalog directory: {root}")
@@ -52,7 +66,8 @@ def catalog(root=ROOT):
                 or script.is_symlink()):
             raise ValueError(f"Invalid plugin directory: {name}")
         spec = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
-        if (set(spec) != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES and spec["kind"] != "extension")
+        check_protocol(spec)
+        if (set(spec) - {"protocol"} != {"description", "kind", "arguments"} or (spec["kind"] not in OPERATIONS and spec["kind"] not in UI_FILES and spec["kind"] != "extension")
                 or (spec["kind"] == "extension" and (name not in EXTENSIONS
                     or (operations(name, spec) and not script.is_file())
                     or spec["arguments"] != (["executable"] if name in ("visual-diff", "ai-review", "auto-review") else [])))
@@ -189,6 +204,7 @@ def install_ui(folder, source, name):
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     for filename, content in files.items():
         write(dest / filename, content)
+    mark_origin(dest, source, {})
     return revision
 
 
@@ -209,6 +225,7 @@ def install(folder, name, spec, args, old, source, watch):
     data.mkdir(mode=0o700, exist_ok=True)
     write(dest / "runner.py", runner)
     write(dest / "plugin.py", code)
+    mark_origin(dest, source, spec)
     command = dict(old or {})
     command.update(program=sys.executable, operations=operations(name, spec),
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
