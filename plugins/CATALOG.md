@@ -1,6 +1,6 @@
 # Crit Team plugin catalog
 
-Choose a plugin below and run its command in a terminal with Python 3.9 or later. Plugins run with your permissions. Read the code first and replace example paths, hosts, and IDs with your own.
+Choose a plugin below and run its command in a terminal with Python 3.9 or later. Check declared access with `list` and active settings with `crit-team privacy`. Commands run with your permissions unless you [require isolation](ISOLATION.md). Read the code first and replace example paths, hosts, and IDs with your own.
 
 ```sh
 crit-team plugins list
@@ -71,7 +71,7 @@ crit-team plugins enable review-priority
 crit-team plugins enable review-analytics
 ```
 
-**review-preloader** prepares assigned reviews while Inbox runs. After a restart, Inbox checks the assignment and revision before reusing a guide. Guides can be reused for up to seven days while the diff, discussions, and preparation settings match. **If auto-review or ai-review is enabled, your provider receives code before you open the card.**
+**review-preloader** prepares assigned reviews while Inbox runs. After a restart, Inbox checks the assignment and revision before reusing a guide. Guides can be reused for up to seven days while the diff, discussions, and preparation settings match. Local preparation needs no AI grant. If you also enable auto-review or ai-review, the provider needs `crit-team privacy allow . --background` in the source clone before it can process changes automatically. Run `crit-team privacy deny .` to revoke access.
 
 ```sh
 crit-team plugins enable review-preloader
@@ -85,7 +85,7 @@ crit-team plugins enable review-preloader
 crit-team plugins enable agent-workflow
 ```
 
-**auto-review** explains incoming PRs and MRs in chapters and suggests comments. Choose a trusted program that can read the diff and commit messages. With review-preloader, analysis runs in the background for assigned and watched requests. Add visual-diff for screenshots. Use auto-review in place of ai-review for this workflow. The checkout includes `plugins/auto-review/ollama.py` for a local Ollama server running `qwen2.5-coder:7b`.
+**auto-review** explains incoming PRs and MRs in chapters and suggests comments. Choose a trusted program that can read the diff and commit messages. Use `crit-team privacy allow .` in the source clone for foreground requests. Background analysis needs a separate grant and review-preloader. Add visual-diff for screenshots. Use auto-review in place of ai-review for this workflow. The checkout includes `plugins/auto-review/ollama.py` for a local Ollama server running `qwen2.5-coder:7b`.
 
 ```sh
 crit-team plugins enable auto-review /absolute/path/to/provider
@@ -97,7 +97,7 @@ crit-team plugins enable auto-review /absolute/path/to/provider
 crit-team plugins enable review-editor
 ```
 
-**ai-review** asks your chosen program for suggested comments. It receives the diff, title, and commit messages. Check where it sends data. With review-preloader, processing starts in the background.
+**ai-review** asks your chosen program for suggested comments. It receives the diff, title, and commit messages. Check where it sends data. Use `crit-team privacy allow .` for foreground requests. Background processing needs a separate grant and review-preloader.
 
 ```sh
 crit-team plugins enable ai-review /absolute/path/to/reviewer
@@ -159,6 +159,13 @@ crit-team plugins enable reactions
 
 ```sh
 crit-team plugins enable github demo/library "$HOME/code/library"
+```
+
+**[forgejo](forgejo/README.md)** lists individually assigned PRs. Set `FORGEJO_TOKEN` through your secret manager. Use the same environment for Inbox. With review-delivery, replies appear as linked text in the review body.
+
+```sh
+export FORGEJO_URL='https://forge.example.org'
+crit-team plugins enable forgejo "$FORGEJO_URL" orchard/ledger "$PWD/ledger"
 ```
 
 **gitlab** lists assigned MRs and discussions. Sign in with `glab` on the correct host. Supply the hostname, numeric project ID, and local clone path.

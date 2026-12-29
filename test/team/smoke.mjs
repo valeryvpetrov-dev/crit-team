@@ -268,7 +268,7 @@ try {
   await docs.goto(new URL(await pluginNav.getByText('Plugin catalog').getAttribute('href'), inboxURL).href);
   await docs.getByRole('heading', {name:'Crit Team plugin catalog'}).waitFor();
   assert.equal(await docs.locator('html').getAttribute('lang'), 'en');
-  for (const name of ['inbox','sound','reactions','github','gitlab','documents','file-guide','finish-board']) {
+  for (const name of ['inbox','sound','reactions','github','gitlab','forgejo','documents','file-guide','finish-board']) {
     await docs.locator('pre code').filter({hasText:'crit-team plugins enable ' + name}).first().waitFor();
   }
   await context.grantPermissions(['clipboard-read','clipboard-write'], {origin:new URL(inboxURL).origin});
@@ -287,6 +287,12 @@ try {
   await copyButton.click();
   await docs.getByRole('button', {name:'Copy manually', exact:true}).waitFor();
   assert.ok(await docs.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const [label, heading] of [['require isolation', 'Executable plugin isolation'], ['forgejo', 'Forgejo']]) {
+    await docs.getByRole('link', {name:label,exact:true}).click();
+    await docs.getByRole('heading', {name:heading,exact:true}).waitFor();
+    await docs.getByRole('link', {name:'Plugin catalog',exact:true}).click();
+    await docs.getByRole('heading', {name:'Crit Team plugin catalog'}).waitFor();
+  }
   await docs.getByRole('link', {name:'Create a plugin',exact:true}).click();
   assert.equal(new URL(docs.url()).pathname, await pluginNav.getByText('Create a plugin').getAttribute('href'));
   await docs.getByRole('heading', {name:'Create a Crit Team plugin'}).waitFor();

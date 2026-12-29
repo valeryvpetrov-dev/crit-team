@@ -40,7 +40,7 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 		})
 	}
 	mux.Handle("GET /pierre/palettes.js", webassets.ServePrecompressed(webassets.FS))
-	for _, name := range []string{"CATALOG.md", "AUTHORING.md"} {
+	for _, name := range []string{"CATALOG.md", "AUTHORING.md", "ISOLATION.md", "forgejo/README.md"} {
 		mux.HandleFunc("GET /plugins/"+name, func(w http.ResponseWriter, r *http.Request) {
 			data, err := plugins.Help.ReadFile(name)
 			if err != nil {
@@ -168,7 +168,7 @@ const pluginPage = `<!doctype html>
 </head>
 <body id="home">
   <main class="plugin-doc">
-    <nav class="plugin-links"><a href="/">← Inbox</a><a href="CATALOG.md">Plugin catalog</a><a href="AUTHORING.md">Create a plugin</a></nav>
+    <nav class="plugin-links"><a href="/">← Inbox</a><a href="/plugins/CATALOG.md">Plugin catalog</a><a href="/plugins/AUTHORING.md">Create a plugin</a></nav>
     <article><pre>%s</pre></article>
   </main>
 </body></html>`

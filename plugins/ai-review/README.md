@@ -4,10 +4,10 @@ Enable a trusted executable that can read the entire visible diff, review title 
 
 ```sh
 crit-team plugins enable ai-review /absolute/path/to/reviewer
-crit-team plugins disable ai-review
+crit-team privacy allow /absolute/path/to/approved-clone
 ```
 
-[auto-review](../auto-review/README.md) takes precedence on eligible incoming full reviews when both plugins are enabled. Otherwise the provider runs when Crit builds a fresh local guide, including a new agent export. **Enabling both review-preloader and ai-review lets Inbox submit assigned diffs automatically before you open a review.** Prepared drafts can be reused for up to seven days on the same full range with matching visible changes, discussions and settings. Opening a cached guide or applying an authored Story does not run it. A custom Story generator takes precedence when automatically opening a review.
+[auto-review](../auto-review/README.md) takes precedence on eligible incoming full reviews when both plugins are enabled. Otherwise the provider runs when Crit builds a fresh local guide, including a new agent export. **Background access is separate.** With review-preloader enabled, `crit-team privacy allow . --background` in the source clone lets Inbox submit assigned diffs before you open a card. Revoke with `crit-team privacy deny .` or disable this plugin with `crit-team plugins disable ai-review`. [Privacy controls](../../PRIVACY.md) Prepared drafts can be reused for up to seven days on the same full range with matching visible changes, discussions and settings. Opening a cached guide or applying an authored Story does not run it. A custom Story generator takes precedence when automatically opening a review.
 
 Read one UTF-8 JSON object from standard input. The following example shortens the hashes and diff.
 

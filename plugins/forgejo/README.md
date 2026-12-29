@@ -26,6 +26,8 @@ crit-team plugins enable review-delivery
 
 Open an assigned or watched PR and choose **Review on Forgejo**. Choose **Comment**, **Approve** or **Request Changes**, then select **Preview**. Check the account, PR, commit and text before you select **Send review**. A change to the review, account or remote revision invalidates the preview. Use **Finish** to close the local Crit round.
 
+Crit checks for your pending Forgejo drafts at preview and again before sending. Submit or discard them in Forgejo first. Avoid editing drafts in another client while sending. Older line comments keep their file context when the current line cannot be verified.
+
 Crit sends a single Forgejo review with the examined commit ID. A comment on a single changed line can be placed inline. Other comments are shown in the review body with their file or line labels. Stable Forgejo releases expose no threaded review-reply endpoint. Crit publishes replies as linked text in the review body and shows that format in the preview. Resolve discussions in Forgejo.
 
 If the send status is uncertain, check the PR in Forgejo. Crit blocks automatic retries of an uncertain send.

@@ -13,7 +13,7 @@ import (
 
 // Help is served as read-only documentation by the local Inbox.
 //
-//go:embed CATALOG.md AUTHORING.md
+//go:embed CATALOG.md AUTHORING.md ISOLATION.md forgejo/README.md
 var Help embed.FS
 
 // Keep this allowlist explicit. Local plugins are opt-in, even in a developer build.

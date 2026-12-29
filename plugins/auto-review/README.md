@@ -4,12 +4,13 @@ Open an assigned PR or MR with a guide that explains what changed. Each chapter 
 
 ## Try a local model
 
-1. [Connect GitHub or GitLab](../README.md#sources), verify that the card appears in Inbox, then stop Inbox.
+1. [Connect GitHub, GitLab or Forgejo](../README.md#sources), verify that the card appears in Inbox, then stop Inbox.
 2. Start [Ollama](https://docs.ollama.com/api/chat) on this computer with `qwen2.5-coder:7b`. If needed, download it with `ollama pull qwen2.5-coder:7b`.
-3. Run the following commands at the root of a trusted Crit Team checkout. Keep the checkout in place because Crit stores the provider path.
+3. Run the following commands at the root of a trusted Crit Team checkout. Replace the clone path with the project you review. Keep the Crit Team checkout in place because Crit stores the provider path.
 
 ```sh
 crit-team plugins enable auto-review "$PWD/plugins/auto-review/ollama.py"
+crit-team privacy allow /absolute/path/to/approved-clone
 crit-team plugins status
 crit-team inbox
 ```
@@ -18,7 +19,7 @@ Open the full diff of a small incoming request. The example uses `127.0.0.1:1143
 
 ## Prepare a guide before opening a card
 
-Stop Inbox, run `crit-team plugins enable review-preloader`, and restart `crit-team inbox`. The provider can now receive assigned and watched changes before you open a card. It runs with your permissions and receives the title, revisions, code hunks, and commit messages. Only use a provider authorized to handle that data. Installing a Codex or Claude Code skill alone does not enable this analysis.
+Stop Inbox and enable `review-preloader`. Run `crit-team privacy allow . --background` inside the approved source clone, then restart `crit-team inbox`. This lets the provider receive assigned and watched changes before you open a card. Run `crit-team privacy allow .` to remove background access or `crit-team privacy deny .` to revoke both grants. [Privacy controls](../../PRIVACY.md) It runs with your permissions and receives the title, revisions, code hunks, and commit messages. Only use a provider authorized to handle that data. Installing a Codex or Claude Code skill alone does not enable this analysis.
 
 For screenshots, connect [visual-diff](../visual-diff/README.md). Its provider receives revisions and hunk locations after the chapters are ready. Supply images from your project or CI. Without a screenshot provider, you still get text comparisons.
 

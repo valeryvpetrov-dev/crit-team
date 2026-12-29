@@ -2,7 +2,9 @@
 
 Review a branch, a pull request, or a merge request in your browser. **Guided Review** groups the diff into chapters so you can follow one change across code, tests, and docs. **Inbox** keeps your work, incoming reviews, and past decisions in one place.
 
-[First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub and GitLab](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update) · [Rollback](#undo-an-update) · [Changelog](CHANGELOG.md)
+Crit Team extends [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1) with a plugin catalog, Inbox and agent workflows. Local reviews work without an AI service. From .22, providers need permission for each clone and a separate grant for background work.
+
+[Privacy](PRIVACY.md) · [Security](SECURITY.md) · [First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub, GitLab and Forgejo](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update) · [Rollback](#undo-an-update) · [Changelog](CHANGELOG.md)
 
 ## Install from source
 
@@ -25,8 +27,8 @@ Open the URL on the last line in your browser. **Keep the URL private.** It cont
 The installer builds the default branch (`team-fork`) and installs `~/.local/bin/crit-team` alongside any existing `crit` command. To use it in new terminals, add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, such as `~/.zshrc` or `~/.bashrc`.
 
 - To install an agent skill at the same time, replace `sh install.sh` with `sh install.sh codex` or `sh install.sh claude`.
-- To manage plugins or upgrade an installation, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
-- To build the [0.25.1-team.21 release](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-21) from a specific tag, add `--branch team-0.25.1-21` after `git clone`. Git checks out the tag in detached HEAD mode.
+- To manage plugins or upgrade an installation, install Python 3.9+. Sign in to a code host only when you connect it.
+- To build a specific release, add `--branch TAG` after `git clone`. Replace `TAG` with a [published source tag](https://github.com/valeryvpetrov-dev/crit-team/tags). To test an untagged checkout, run `sh install.sh` from that checkout.
 
 ## First review
 
@@ -51,7 +53,7 @@ Run these commands from the project you want to review. Replace the example refs
 | GitLab merge request | `crit-team review --mr 17` |
 | Markdown document | `crit-team review plan.md` |
 
-`open` compares local commits from their common ancestor and prints a private Guided Review URL. It leaves your branch and working files in place. In a regular diff, choose **⋯ → Build guide** to generate chapters. For remote requests, authenticate with `gh` or `glab`.
+`open` compares local commits from their common ancestor and prints a private Guided Review URL. It leaves your branch and working files in place. In a regular diff, choose **⋯ → Build guide** to generate chapters. For GitHub and GitLab, authenticate with `gh` or `glab`. For **Forgejo**, [connect a clone and token](plugins/forgejo/README.md), then open the PR from Inbox. Use `--watch 7` on the source to follow PR 7. The direct `review --pr` command is for GitHub.
 
 <a id="agents"></a>
 ## Connect Codex or Claude Code
@@ -81,7 +83,7 @@ Enable [review-delivery](plugins/review-delivery/README.md) and open a single PR
 
 1. Read discussions alongside the code in Diff or Guided Review. Look in **Source discussions** for threads without an exact line match. On GitLab, write replies inline and choose **Resolve** to queue a resolution.
 2. Choose **Review**. In the comments panel, select **Approve**, **Comment**, or **Request Changes**. **Comment** is the default and the only option for your own request.
-3. Choose **Preview**. Check the target, account, revision, and text. Use the back arrow or Esc to edit. Only **Send review** publishes to GitHub or GitLab.
+3. Choose **Preview**. Check the target, account, revision, and text. Use the back arrow or Esc to edit. Only **Send review** publishes to GitHub, GitLab or Forgejo. Forgejo replies appear as links and text in the review body.
 
 To finish locally, use **⋯ → Finish locally** or **Approve locally**. Send any external review before finishing. Your publication draft survives switching between chapters and Diff until you reload the page.
 
@@ -114,7 +116,7 @@ After Finish, choose **Next review** or press Enter when the next review is read
 <a id="plugins"></a>
 ## Configure plugins
 
-The [catalog](plugins/CATALOG.md) lists 24 plugins. Inbox, reactions, guided and incremental reviews, review history, and the agent workflow are on by default. Use `crit-team plugins profile minimal` for just the diff, comments, and Finish. Restore your choices with `crit-team plugins profile configured`. Restart Inbox and open a new round after switching profiles.
+The [catalog](plugins/CATALOG.md) lists 25 plugins. Inbox, reactions, guided and incremental reviews, review history, and the agent workflow are on by default. Use `crit-team plugins profile minimal` for just the diff, comments, and Finish. Restore your choices with `crit-team plugins profile configured`. Restart Inbox and open a new round after switching profiles.
 
 | Goal | Plugins |
 | --- | --- |
@@ -129,9 +131,22 @@ The [catalog](plugins/CATALOG.md) lists 24 plugins. Inbox, reactions, guided and
 | Add suggested comments or screenshot pairs | [ai-review](plugins/ai-review/README.md), [visual-diff](plugins/visual-diff/README.md) |
 | Preview and submit a decision | [review-delivery](plugins/review-delivery/README.md) |
 
-**Check where your provider sends code before enabling background analysis.** With `review-preloader` and either `ai-review` or `auto-review`, the provider can receive assigned diffs before you open a card. Inbox can reuse a prepared guide for up to seven days while the assignment, diff, discussions, and settings match.
+### Check access before connecting a provider
 
-Here’s a setup for keyboard navigation, time estimates, and follow-up reminders. Connect a [GitHub or GitLab source](plugins/README.md#sources) for replies.
+Run these commands in the clone you want to review.
+
+```sh
+crit-team plugins list
+crit-team privacy
+```
+
+**AI starts off for every clone.** Local chapters and comments work immediately. After inspecting your provider, use `crit-team privacy allow .` for foreground requests. Background analysis requires `crit-team privacy allow . --background` plus `review-preloader` and either `ai-review` or `auto-review`. The provider can then receive assigned or watched diffs before you open the card. Only grant this for code it may process.
+
+Run `crit-team privacy deny .` to revoke this clone or `crit-team privacy ai off` to pause all grants. Independently launched agents, hooks and other plugins have their own permissions. [Data flow and retention](PRIVACY.md) · [Isolate a plugin](plugins/ISOLATION.md)
+
+### Example setup
+
+Here’s a setup for keyboard navigation, time estimates, and follow-up reminders. Connect a [review source](plugins/README.md#sources) for replies.
 
 ```sh
 crit-team plugins enable review-shortcuts
@@ -178,6 +193,8 @@ Restart Inbox and add a Markdown file to `~/Review`. Find more examples under **
 
 Run `crit-team --version` to check your version. Updates require Git 2.31+, Go 1.26+ and Python 3.9+ on macOS or Linux.
 
+**Upgrading to .22?** Stop your old Inbox first if it runs background AI. Existing settings and providers are preserved. Start Inbox again after updating and run `crit-team privacy` in each connected clone. AI will wait for your permission. Open reviews and rollbacks keep the rules of the version running them.
+
 **On 0.25.1-team.21 or later**, run this from any directory.
 
 ```sh
@@ -194,19 +211,19 @@ To check without installing, run `crit-team update --check`. If a newer tag exis
 Older builds have no `update` command. Run this once in a clean Crit Team clone whose `origin` points to this repository. If you no longer have a clone, use [Install from source](#install-from-source) in a new directory.
 
 ```sh
-git fetch origin tag team-0.25.1-21 &&
-git switch --detach team-0.25.1-21 &&
+git fetch origin team-fork &&
+git switch --detach FETCH_HEAD &&
 sh install.sh &&
 export PATH="$HOME/.local/bin:$PATH" &&
 crit-team --version &&
 crit-team doctor
 ```
 
-The version line should read `crit 0.25.1-team.21`. A detached HEAD is expected when you select a tag. Use `crit-team update` for subsequent releases.
+This builds the fetched default branch. A detached HEAD is expected. Check the version before relying on .22 privacy controls. Use `crit-team update` for subsequent releases.
 
 ### What changes during an update?
 
-- **Reviews.** Keep open tabs and review processes running. Restart Inbox when convenient to load its new interface. You can continue an open review at the same URL.
+- **Reviews.** Keep open tabs and review processes running. Restart Inbox for the new settings and interface. You can continue an open review at the same URL.
 - **Plugins.** Built-in plugins follow the build. Recognized official copies switch to a new revision. Arguments, watched requests, timeouts, disabled plugins and plugin data stay in your profile. Run `crit-team plugins status` to see which plugins are active.
 - **Custom plugins.** Crit Team keeps custom commands and local plugins. Older releases did not record local origin. A byte-for-byte match with a recognized official revision counts as official. To manage a copy yourself, [install it with `--local`](#update-inbox).
 - **Codex and Claude Code.** Managed skills update automatically. Edited skills stay intact. Use the same `CLAUDE_CONFIG_DIR` as during setup. Start a new agent chat to use updated instructions.
@@ -242,9 +259,15 @@ crit-team plugins enable --local inbox
 
 ## Data and limits
 
-- Inbox listens locally. Direct reviews with `review` assume one user on the computer. Plugins run with your permissions. Inspect their code before enabling them.
+- Inbox listens locally. Direct reviews with `review` assume one user on the computer. Inspect plugins before enabling them. Commands normally run with your permissions. Browser plugins can read the review page.
 - Decisions stay local by default. Use **Copy result command** to retrieve a specific round and `crit-team stats` for statistics.
 - New installations use `~/.config/crit-team` for settings and `~/.local/state/crit-team` for state. Check your paths with `crit-team doctor`. Keep the original clone until the review ends, since snapshots depend on its Git objects.
+
+### Already using Plannotator?
+
+Both tools let you review changes in a browser and return feedback to an agent. Try Crit Team if you want to move from assigned requests to chapter-by-chapter review, then preview and send a decision to the code host. You can try it alongside an existing installation.
+
+For sensitive code, compare the actual settings. Plannotator OSS documents local storage, usage reporting and optional AI in its [data flow guide](https://docs.plannotator.ai/open-source/reference/privacy-and-data-flow) and [privacy policy](https://plannotator.ai/privacy). Crit Team documents [repository grants, plugin access and network tests](PRIVACY.md). Neither tool sets the data policy of an agent you start separately.
 
 Based on [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1). [MIT license](LICENSE) · [Asset sources](ASSETS-PROVENANCE.txt)
 

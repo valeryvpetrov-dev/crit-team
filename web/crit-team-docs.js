@@ -1,4 +1,4 @@
-// Only the two Markdown files bundled with this build are served here.
+// Only the allowlisted Markdown files bundled with this build are served here.
 (function () {
   const article = document.querySelector('.plugin-doc article');
   const md = window.markdownit({ html: false }).disable('image');

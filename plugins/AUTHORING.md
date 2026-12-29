@@ -44,16 +44,19 @@ crit-team plugins list --local
 crit-team plugins status
 ```
 
-The checks cover the manifest, syntax, and operation list. Inspect the code before running it. The plugin receives the diff and runs with your permissions. If you already use a generator, save its settings and disable it or use a separate test profile.
+The checks cover the manifest, syntax, and operation list. Inspect the code before running it. A custom Story generator receives the diff and runs with your permissions. Install from the folder containing `plugins`. Then switch to a disposable test clone with changes against main. Replace the example path before running these commands. The grant covers all configured AI providers in that clone too. Revoke it after testing with `crit-team privacy deny .`. If you already use a generator, save its settings and disable it or use a separate test profile.
 
 ```sh
 crit-team plugins enable --local my-guide
-crit-team demo
+cd /absolute/path/to/test-clone &&
+crit-team privacy allow . &&
+crit-team open main
 ```
 
-Open the private URL and look for the hint about boundary cases. If you’ve already used the demo, try `crit-team open main` on a fresh range in a test repository. Crit preserves saved chapters. After each edit, repeat `enable --local` from the directory containing `plugins`. The installer copies the code into your profile.
+Open the private URL and look for the hint about boundary cases. If you see a previous guide, try a fresh commit range. Crit preserves saved chapters. After each edit, repeat `enable --local` from the directory containing `plugins`. The installer copies the code into your profile.
 
 ```sh
+crit-team privacy deny .
 crit-team plugins disable my-guide
 ```
 

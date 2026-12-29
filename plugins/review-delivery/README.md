@@ -1,6 +1,6 @@
-# Send a review to GitHub or GitLab
+# Send a review to GitHub, GitLab or Forgejo
 
-[Connect a source](../README.md#sources) and sign in to `gh` or `glab` as the reviewer. Enable the plugin, then reopen the review from Inbox.
+[Connect a source](../README.md#sources) and sign in to `gh` or `glab`, or [configure a Forgejo token](../forgejo/README.md). Enable the plugin, then reopen the review from Inbox.
 
 ```sh
 crit-team plugins enable review-delivery
@@ -16,6 +16,8 @@ Look for **Review** in the toolbar. A dot means there’s a draft. For a stack, 
 ## What gets published
 
 The plugin sends the overall message and new open comments. Local replies, agent requests, carried-over or outdated comments, imported messages, and attachments stay out of the submission. A local attachment link blocks preview. Remove the link and its label, then try again. Editing a previously published comment creates a new submission. The original remains on the server.
+
+For Forgejo, replies appear as linked text in the review body. Submit or discard your pending review in Forgejo first. Use Forgejo to resolve threads.
 
 For GitHub, the plugin checks line positions against patches for the first 100 files and includes the commit SHA in the review. If it cannot verify a line, it adds the comment to the summary with the file path and line number.
 

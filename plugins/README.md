@@ -4,7 +4,7 @@
 
 Run `crit-team demo` to try the defaults. Inbox, reactions, chapters, revision comparisons, review history, and agent waiting are enabled. Run `crit-team plugins profile minimal` to turn plugins off temporarily and `crit-team plugins profile configured` to restore your choices. Restart Inbox and open a new round after switching.
 
-The [catalog](CATALOG.md) has commands for all 24 plugins, including priorities, estimates, analytics, follow-ups, preloading, and keyboard navigation. See the dedicated guides for [sending reviews](review-delivery/README.md), [AI suggestions](ai-review/README.md), [automated guides](auto-review/README.md), [editing drafts](review-editor/README.md), and [screenshot pairs](visual-diff/README.md).
+The [catalog](CATALOG.md) has commands for all 25 plugins, including priorities, estimates, analytics, follow-ups, preloading, and keyboard navigation. See the dedicated guides for [sending reviews](review-delivery/README.md), [AI suggestions](ai-review/README.md), [automated guides](auto-review/README.md), [editing drafts](review-editor/README.md), and [screenshot pairs](visual-diff/README.md).
 
 ## Sources
 
@@ -17,11 +17,12 @@ The [catalog](CATALOG.md) has commands for all 24 plugins, including priorities,
 | [file-guide](file-guide/plugin.py) | Builds one chapter per file in a new guide | `crit-team plugins enable file-guide` |
 | [finish-board](finish-board/plugin.py) | Records events and summarizes decisions in Markdown | `crit-team plugins enable finish-board` |
 | [github](github/plugin.py) | Lists assigned PRs and code comments | [Set up GitHub](#github) |
+| [forgejo](forgejo/plugin.py) | Lists assigned or watched PRs and discussions | [Set up Forgejo](forgejo/README.md) |
 | [gitlab](gitlab/plugin.py) | Lists assigned MRs, discussions, and available stacks | [Set up GitLab](#gitlab) |
 
 The bundled catalog works from any directory on macOS and Linux with Python 3.9+. Run `crit-team plugins list` to read manifests without executing plugins.
 
-Review the code before enabling a plugin. It runs with your permissions. Sources receive the card ID and revision, generators see the diff, and event handlers receive card details and the decision. The catalog copies your selected version into the configuration directory and records it in `team.json`. Run `enable` again to pick up source edits. Keep the configured Python interpreter installed.
+Run `crit-team plugins list` for access declarations and `crit-team privacy` for the active profile. Review the code before enabling a plugin. Commands run with your permissions unless you [require isolation](ISOLATION.md). [AI access](../PRIVACY.md) requires an explicit grant for each clone. Sources receive the card ID and revision, generators see the diff, and event handlers receive card details and the decision. The catalog copies your selected version into the configuration directory and records it in `team.json`. Run `enable` again to pick up source edits. Keep the configured Python interpreter installed.
 
 Restart Inbox after configuration changes. Use `crit-team team list` to check cards and source errors. Disabling a plugin, for example with `crit-team plugins disable documents`, leaves its files and history on disk. You can combine multiple distinct sources, one generator, one notifier, and one sound plugin. If a manually configured plugin occupies a slot, change the selection in `team.json`.
 

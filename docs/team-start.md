@@ -38,7 +38,7 @@ Open the private URL. By default, the source lists open merge requests assigned 
 
 Start with one MR. Enable [review-editor](../plugins/review-editor/README.md), start typing a line comment, and check that Finish warns about the draft. To reply on GitLab, enable [review-delivery](../plugins/review-delivery/README.md), type under the relevant line, and choose **Review → Comment → Preview**. Check which threads will close before you send.
 
-For a guide ready when you open a card, enable [auto-review](../plugins/auto-review/README.md) and `review-preloader`. First check whether the provider may receive code from every connected project.
+For a guide ready when you open a card, enable [auto-review](../plugins/auto-review/README.md) and `review-preloader`. Only in an approved source clone, run `crit-team privacy allow . --background`. Check [what the provider receives](../PRIVACY.md). To review [Forgejo PRs](../plugins/forgejo/README.md), configure a source and use Inbox.
 
 ## Review with an agent
 
@@ -75,6 +75,6 @@ After restarting Crit, reopen the same commit range in the same clone. Ask the a
 
 Check your version with `crit-team --version`. On .20 or earlier, [install the updater once](../README.md#first-upgrade). From .21 onward, run `crit-team update` from any directory.
 
-Leave the review tab and its process open. Restart Inbox when convenient to load the new interface. Run `crit-team doctor` and `crit-team plugins status` to check the installation. Keep access keys, review contents and personal paths out of diagnostic reports.
+Leave the review tab and its process open. Restart Inbox to apply the new privacy rules. Older processes keep their previous permissions. Run `crit-team doctor` and `crit-team plugins status` to check the installation. Keep access keys, review contents and personal paths out of diagnostic reports.
 
 To undo the last update, see [Rollback and recovery](../README.md#undo-an-update).

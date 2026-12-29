@@ -1,5 +1,14 @@
 # Crit Team changes
 
+## 0.25.1-team.22
+
+Restart Inbox after upgrading. Existing reviews keep running under their previous rules. Provider settings survive the update, but AI access now requires a grant for each clone.
+
+- Inspect data access with `crit-team privacy`. Grant foreground and background access separately. [Privacy guide](PRIVACY.md)
+- See declared plugin access before enabling a package. Require OS isolation for compatible executable plugins on macOS and Linux. [Isolation guide](plugins/ISOLATION.md)
+- Review assigned or watched Forgejo PRs in Inbox. Preview comments, linked replies and decisions before publishing. [Forgejo setup](plugins/forgejo/README.md)
+- Check provider traffic and isolation against local fixtures in automated tests.
+
 ## 0.25.1-team.21
 
 On .20 or earlier, follow the first upgrade instructions in the README. You can leave active reviews open.
