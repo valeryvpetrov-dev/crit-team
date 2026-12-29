@@ -24,7 +24,7 @@ The installer builds the default branch (`team-fork`) and installs `~/.local/bin
 
 - To install an agent skill at the same time, replace `sh install.sh` with `sh install.sh codex` or `sh install.sh claude`.
 - To manage plugins, install Python 3.9+. Sign in to GitHub or GitLab only when you connect that service.
-- To reproduce the [0.25.1-team.19 release](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-19), add `--branch team-0.25.1-19` after `git clone`. Git will report a detached HEAD. That tag predates the English documentation.
+- To build [0.25.1-team.20](https://github.com/valeryvpetrov-dev/crit-team/tree/team-0.25.1-20) with the English guides and Inbox help, add `--branch team-0.25.1-20` after `git clone`. Git checks out the tag in detached HEAD mode.
 
 ## First review
 
