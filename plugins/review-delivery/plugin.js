@@ -7,7 +7,6 @@ window.CritReviewDelivery = (() => {
     'Review pending': 'Save your edits first.',
     check_gh: 'Check the GitHub CLI account and access to this pull request.',
     check_forgejo: 'Check the Forgejo origin, token and access to this pull request.',
-    forgejo_timeout: 'Forgejo took too long to respond. Preview the review again.',
     check_glab: 'Check the GitLab CLI account and access to this merge request.',
     revision_changed: 'Reopen this review from Inbox. The target or revision has changed.',
     wrong_target: 'Open a single pull or merge request from Inbox.',

@@ -61,7 +61,7 @@ func (c Config) preparedGuideKey(dir string, meta Snapshot, input story.PrepInpu
 	if dir == "" || !c.canPrepareGuide() || !preparableRange(meta, req) {
 		return ""
 	}
-	profile := c.preparationProfile(true)
+	profile := c.preparationProfile(true, meta.RepositoryID)
 	if profile == "" {
 		return ""
 	}
@@ -76,14 +76,26 @@ func (c Config) preparedGuideKey(dir string, meta Snapshot, input story.PrepInpu
 
 // Cache only a digest. Neither provider arguments nor environment values
 // belong in the persisted guide or in the queue plugin input.
-func (c Config) preparationProfile(content bool) string {
+func (c Config) preparationProfile(content bool, repository string) string {
 	hash := sha256.New()
 	encoder := json.NewEncoder(hash)
 	policy, err := c.Privacy()
 	if err != nil {
 		return ""
 	}
-	_ = encoder.Encode([]any{policy, policy.Disabled()})
+	if content {
+		// Only settings affecting this snapshot invalidate its saved chapters.
+		_ = encoder.Encode([]any{policy.Access(repository), policy.Disabled()})
+		for _, name := range []string{"guided-review", "ai-review", "auto-review", "visual-diff"} {
+			if c.Enabled(name) {
+				_ = encoder.Encode([]any{name, policy.Isolate[name]})
+			}
+		}
+	} else {
+		// Refresh the queue on any grant change. A listing need not contain
+		// the clone identity until the source resolves the selected card.
+		_ = encoder.Encode([]any{policy, policy.Disabled()})
+	}
 	// UI preferences, reminders and priorities do not affect the guide.
 	_ = encoder.Encode([]any{c.Story, c.Enabled("incremental-review"), c.Enabled("review-history")})
 	for _, name := range c.Sources {

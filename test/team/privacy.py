@@ -127,6 +127,11 @@ exec "{git}" "$@"
         self.cli("story", "--no-open", "--range", "main..HEAD", fail=True)
         self.assertTrue(marker.exists())
         marker.unlink()
+        self.env["GIT_DIR"] = str(self.home / ".git")
+        self.env["GIT_WORK_TREE"] = str(self.home)
+        self.cli("story", "--no-open", "--range", "main..HEAD", fail=True)
+        self.assertFalse(marker.exists())
+        del self.env["GIT_DIR"], self.env["GIT_WORK_TREE"]
         self.assertTrue((self.home / "git-ran").exists())
         self.assertFalse((self.home / "leak").exists())
         url = self.cli("open", "main", "HEAD")
@@ -134,6 +139,10 @@ exec "{git}" "$@"
         for expected in [404, 403]:
             if expected == 403:
                 self.cli("privacy", "deny", ".")
+            config = json.loads(self.call(url, "/api/config"))
+            self.assertEqual(config["agent_cmd_enabled"], expected == 404)
+            if expected == 403:
+                self.assertFalse(config["agent_cmd"])
             with self.assertRaises(HTTPError) as problem:
                 self.call(url, "/api/agent/request", {"comment_id": "missing"})
             with problem.exception as response:
@@ -145,6 +154,10 @@ exec "{git}" "$@"
         self.cli("plugins", "new", "my-guide", "--kind", "story_generator")
         self.cli("plugins", "enable", "--local", "my-guide")
         self.assertIn(" · local", self.cli("privacy"))
+        # A local copy cannot claim the built-in generator's exemption.
+        self.cli("plugins", "disable", "my-guide")
+        (self.home / "plugins/my-guide").rename(self.home / "plugins/file-guide")
+        self.cli("plugins", "enable", "--local", "file-guide")
         for action in ("deny", "allow", "deny"):
             self.cli("privacy", action, ".")
             self.commit(action + self.git("rev-parse", "--short", "HEAD"))

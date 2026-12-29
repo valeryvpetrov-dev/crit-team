@@ -104,6 +104,12 @@ func TestPreparedGuideRequiresCurrentProviderAndDiscussion(t *testing.T) {
 	if first == "" {
 		t.Fatal("missing initial profile")
 	}
+	if err := os.WriteFile(filepath.Join(dir, "privacy.json"), []byte(`{"version":1,"ai":"selected","repositories":{"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa":"background"},"isolate":{}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if key() != first {
+		t.Fatal("unrelated clone invalidated the prepared guide")
+	}
 	cfg.Sound = "off"
 	cfg.Priorities = map[string]int{"demo": 3}
 	if key() != first {

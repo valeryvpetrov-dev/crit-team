@@ -115,6 +115,15 @@ func configuredPermissions(root, name, revision string, files map[string]string)
 		}
 	}
 	if _, err := os.Lstat(filepath.Join(dir, "local.json")); !os.IsNotExist(err) {
+		if name == "review-delivery" && files["forgejo_api.py"] != "" {
+			// Older local delivery plugins have only a runner and a handler.
+			// Never relax the byte checks for a bundled package.
+			if _, e := os.Lstat(filepath.Join(dir, "forgejo_api.py")); os.IsNotExist(e) {
+				if code, e := permissionFile(dir, "plugin.py", 2<<20); e == nil && !bytes.Contains(code, []byte("forgejo_api.py")) {
+					delete(files, "forgejo_api.py")
+				}
+			}
+		}
 		return localPermissions(dir, files)
 	}
 	for installed, bundled := range files {

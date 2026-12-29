@@ -45,6 +45,7 @@ type StoryScopeFile struct {
 // can be persisted on the Story and interpolated into the on_story_generate
 // prompt. HeadSHA stays empty for working-tree scopes (the tree is the head).
 type StoryScope struct {
+	ExternalReview bool `json:"-"` // The current checkout cannot establish the origin of this diff.
 	BaseSHA        string
 	HeadSHA        string
 	MergeBaseSHA   string
@@ -56,6 +57,19 @@ type StoryScope struct {
 	MRNumber       int              // >0 only for --mr scopes
 	MRURL          string           // populated only for --mr scopes
 	Files          []StoryScopeFile // Ignored=false: indexed; Ignored=true: pre-placed
+}
+
+// ExternalReview distinguishes a direct forge request from a local Git
+// range (including an Inbox snapshot tied to a source clone).
+func (f Focus) ExternalReview() bool {
+	return f.ChangeNumber != 0 || f.PRURL != "" || f.MRURL != "" || f.RemoteProject != "" || f.RemoteBaseProject != ""
+}
+
+// IsExternalReview reads the current focus without materializing the diff.
+func (s *Session) IsExternalReview() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Focus.ExternalReview() || s.Mode == "files"
 }
 
 // StoryScope builds a StoryScope for the session's current focus. It forces
@@ -71,12 +85,13 @@ func (s *Session) StoryScope(ignorePatterns []string) StoryScope {
 	s.mu.RLock()
 	focus := s.Focus
 	baseRef := s.BaseRef
+	filesOnly := s.Mode == "files"
 	repoRoot := s.RepoRoot
 	vc := s.VCS
 	files := append([]*FileEntry(nil), s.Files...)
 	s.mu.RUnlock()
 
-	scope := StoryScope{BaseSHA: baseRef}
+	scope := StoryScope{BaseSHA: baseRef, ExternalReview: filesOnly || focus.ExternalReview()}
 
 	// HeadSHA is meaningful only for fixed-range scopes (--pr/--mr/--range). For a
 	// working-tree scope it stays empty (the tree is the head).

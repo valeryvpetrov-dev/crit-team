@@ -596,6 +596,9 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 		return err
 	}
 
+	if userdirs.IsTeam() && (scope.ExternalReview || scope.PRNumber != 0 || scope.MRNumber != 0) {
+		return clicmd.ExitError{Code: 1, Err: errors.New("agent_cmd requires an authorized local Git range. Open the request from Inbox or use --skip-llm")}
+	}
 	// Write the full, untrimmed prep to a temp file the agent reads (§4.3).
 	prepIn, _, _ := story.FromScope(scope)
 	prep := story.BuildPrep(prepIn)

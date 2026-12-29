@@ -3467,7 +3467,7 @@ func (s *Server) permittedAgent() string {
 		return s.agentCmd
 	}
 	cfg, err := adapter.Load(s.homeDir)
-	if err != nil || !cfg.AIAllowed(s.projectDir, adapter.ReadSnapshot(s.homeDir, s.projectDir), false) {
+	if current := s.session.Load(); err != nil || current == nil || current.IsExternalReview() || !cfg.AIAllowed(s.projectDir, adapter.ReadSnapshot(s.homeDir, s.projectDir), false) {
 		return ""
 	}
 	return s.agentCmd

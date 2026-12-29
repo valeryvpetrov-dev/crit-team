@@ -78,7 +78,7 @@ func QueueExtensions(home string, queue team.Queue) func(context.Context, *team.
 		if cfg.Enabled("review-preloader") {
 			// Polling only needs cheap file metadata. Before reusing a
 			// guide, the worker verifies actual provider contents.
-			profile = cfg.preparationProfile(false)
+			profile = cfg.preparationProfile(false, "")
 			pool.read(data, profile)
 		}
 		for _, name := range []string{"review-followup", "review-estimator", "review-priority", "review-analytics", "review-preloader"} {

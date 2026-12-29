@@ -137,7 +137,21 @@ func objectID(objects string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(path+"\x00"+instance)))
 }
 
+// Do not authorize a diff selected by a Git environment override using
+// the identity of the shell's working directory.
+func overriddenRepository() bool {
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+		if os.Getenv(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func RepositoryID(dir string) (string, error) {
+	if overriddenRepository() {
+		return "", errors.New("unset Git repository overrides before checking repository access")
+	}
 	if dir == "" {
 		return "", errors.New("specify a local Git repository")
 	}
@@ -219,6 +233,9 @@ func (c Config) ChangePrivacy(action, value string, background bool) error {
 // AIAllowed applies to Crit Team providers and the optional in-app agent command.
 func (c Config) AIAllowed(dir string, meta Snapshot, background bool) bool {
 	p, err := c.Privacy()
+	if overriddenRepository() {
+		return false
+	}
 	key := meta.RepositoryID
 	if key == "" && meta.Track == "" && !p.Disabled() && len(p.Repositories) > 0 {
 		key, _ = RepositoryID(dir)

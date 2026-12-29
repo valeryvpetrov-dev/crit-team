@@ -196,6 +196,15 @@ class ForgejoDelivery(extensions.ProfileFixture):
                 watched, = [c for c in self.rows(inbox)["reviews"] if c.get("kind") == "Watched PR"]
                 self.assertEqual(watched["head"], head)
             self.assertTrue(all(header == "token " + self.token for _, header in requests))
+            # Keep the original command and environment list. A changed
+            # handler must lose its credentials even after installation.
+            runner = Path(json.loads(config.read_text())["plugins"]["forgejo"]["args"][3])
+            handler = runner.with_name("plugin.py")
+            handler.write_text(handler.read_text() + "\n# local edit\n")
+            previous = len(requests)
+            with self.inbox() as inbox:
+                self.assertTrue(self.rows(inbox)["errors"])
+            self.assertEqual(len(requests), previous)
 
     def test_token_stays_on_configured_origin(self):
         with forgejo({}, self.token) as (other, other_requests, other_writes):

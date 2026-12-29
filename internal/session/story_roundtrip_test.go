@@ -295,3 +295,24 @@ func TestScreenshotRevisionOnRestoredStory(t *testing.T) {
 		t.Fatal("revision survived screenshot replacement")
 	}
 }
+
+func TestStoryScopeExternalReview(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode string
+		focus      Focus
+		external   bool
+	}{
+		{"local range", "git", Focus{Kind: FocusRange}, false},
+		{"explicit files", "files", Focus{}, true},
+		{"pull request", "git", Focus{Kind: FocusRange, PRURL: "https://example.org/a/b/pull/7"}, true},
+		{"merge request", "git", Focus{Kind: FocusRange, Forge: "gitlab", ChangeNumber: 3}, true},
+		{"remote project", "git", Focus{RemoteProject: "a/b"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Session{Mode: tc.mode, Focus: tc.focus}
+			if s.IsExternalReview() != tc.external || s.StoryScope(nil).ExternalReview != tc.external {
+				t.Fatalf("expected external review = %v for both session and story", tc.external)
+			}
+		})
+	}
+}

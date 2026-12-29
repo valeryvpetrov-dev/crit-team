@@ -45,6 +45,8 @@ crit-team privacy --repo .
 - **Revoke** with `crit-team privacy deny .`. To restore saved grants after a global stop, run `crit-team privacy ai on`. Check the report before restarting work. Setting `CRIT_TEAM_AI=off` when starting a process also blocks access. Any nonempty value blocks it.
 - **Scope** covers all current and future AI providers for this clone. Worktrees sharing the same Git object directory share a grant. A replacement clone needs a new grant. On Linux the filesystem must expose the directory birth time. Unidentified repositories and invalid policies cannot use these providers.
 
+Direct `--pr` and `--mr` reviews cannot prove that the local clone owns the remote diff. For AI, open the request through a configured Inbox source or use a local Git range. File-only sessions and Git environment overrides such as `GIT_DIR` also disable these providers.
+
 Grants live in `privacy.json` beside `team.json`. Repository keys are digests of the canonical Git object directory and its filesystem identity. They contain no raw project paths. Inspect a replacement provider before enabling it in a profile with saved grants.
 
 ## Limits and retention
