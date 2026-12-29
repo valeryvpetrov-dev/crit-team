@@ -639,7 +639,7 @@ window.crit.team = (() => {
       showLineRef:inline,
     });
     const meta = card.querySelector('.comment-header-left');
-    const provider = {gitlab:'GitLab', github:'GitHub'}[source.provider];
+    const provider = {gitlab:'GitLab', github:'GitHub', forgejo:'Forgejo'}[source.provider];
     if (!inline) meta.append(element('span', location, 'comment-line-ref'));
     const badge = element('a', provider || 'Source', 'forge-badge ' + (provider ? source.provider + '-badge' : ''));
     try {

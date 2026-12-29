@@ -1,5 +1,5 @@
 {
   "kind": "extension",
   "arguments": [],
-  "description": "Preview and confirm a GitHub or GitLab review before publishing it."
+  "description": "Preview and confirm a GitHub, GitLab or Forgejo review before publishing it."
 }

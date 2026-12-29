@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 import manage
-from transaction import digest, directory, read, write
+from transaction import directory, read, write
 
 SCHEMA = 1
 HISTORY = json.loads((manage.ROOT / "revisions.json").read_text())
@@ -72,15 +72,17 @@ def command(folder, name, config):
     runner, code = read(path / "runner.py"), read(path / "plugin.py")
     if not runner or not code:
         raise ValueError(f"Incomplete catalog installation for {name}")
-    if digest(runner + b"\0" + code) != path.name:
+    files = {"runner.py": runner, "plugin.py": code}
+    api = read(path / "forgejo_api.py")
+    if api is not None:
+        files["forgejo_api.py"] = api
+    if manage.command_revision(files) != path.name:
         return "edited"
-    runner = (manage.ROOT / "runner.py").read_bytes()
-    code = (manage.ROOT / name / "plugin.py").read_bytes()
-    key = digest(runner + b"\0" + code)
+    key, files = manage.command_package(manage.ROOT, name)
     if key == path.name:
         return "current"
     dest = revision(folder, name, key)
-    publish(dest, {"runner.py": runner, "plugin.py": code})
+    publish(dest, files)
     # Keep executable, data, watch selectors, environment, operation policy and timeouts.
     args[3] = str(dest / "runner.py")
     return "updated"

@@ -21,8 +21,10 @@ for tag in sys.argv[1:]:
         files = set(names.splitlines())
         package = history.setdefault(name, {})
         if f"plugins/{name}/plugin.py" in files:
-            data = contents("runner.py") + b"\0" + contents(f"{name}/plugin.py")
-            package.setdefault("command", set()).add(hashlib.sha256(data).hexdigest())
+            data = [contents("runner.py"), contents(f"{name}/plugin.py")]
+            if name in ("forgejo", "review-delivery") and "plugins/forgejo/api.py" in files:
+                data.append(contents("forgejo/api.py"))
+            package.setdefault("command", set()).add(hashlib.sha256(b"\0".join(data)).hexdigest())
         ui = {"inbox": ["inbox.css", "inbox.js", "index.html", "theme.js"],
               "reactions": ["defaults.json", "reactions.js"]}.get(name, ["plugin.js"])
         if all(f"plugins/{name}/{file}" in files for file in ui):

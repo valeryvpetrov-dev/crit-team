@@ -133,6 +133,7 @@ test-team: team
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I test/team/extensions.py
 	python3 -I test/team/delivery.py
 	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I -B test/team/delivery_host.py
+	CRIT_TEAM_BINARY="$(CURDIR)/dist/crit-team" python3 -I -B test/team/forgejo_host.py
 	python3 -I test/team/auto_review.py
 	python3 -I test/team/guides.py
 	python3 -I test/team/queue_extensions.py

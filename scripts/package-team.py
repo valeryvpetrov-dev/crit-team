@@ -120,7 +120,8 @@ def package(binary, tree, output, source):
                 if name.startswith("plugins/"):
                     path = Path(name)
                     if name not in ("plugins/README.md", "plugins/AUTHORING.md", "plugins/manage.py",
-                                    "plugins/runner.py", "plugins/permission-labels.json") and not (
+                                    "plugins/runner.py", "plugins/permission-labels.json",
+                                    "plugins/forgejo/api.py", "plugins/forgejo/README.md") and not (
                             len(path.parts) == 3 and path.name in ("plugin.json", "plugin.py", "permissions.json")):
                         continue
                 if kind != "blob" or mode not in ("100644", "100755"):

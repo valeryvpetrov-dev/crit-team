@@ -6,6 +6,8 @@ window.CritReviewDelivery = (() => {
   const errors = {
     'Review pending': 'Save your edits first.',
     check_gh: 'Check the GitHub CLI account and access to this pull request.',
+    check_forgejo: 'Check the Forgejo origin, token and access to this pull request.',
+    forgejo_timeout: 'Forgejo took too long to respond. Preview the review again.',
     check_glab: 'Check the GitLab CLI account and access to this merge request.',
     revision_changed: 'Reopen this review from Inbox. The target or revision has changed.',
     wrong_target: 'Open a single pull or merge request from Inbox.',
@@ -15,7 +17,7 @@ window.CritReviewDelivery = (() => {
     drafts_present: 'Publish or discard existing drafts in GitLab before requesting changes.',
     quick_action: 'Remove GitLab slash commands before sending.',
     local_attachment: 'Remove local attachment links from public comments and the message before sending.',
-    discussion_changed: 'This discussion changed. Reopen the MR from Inbox to review the latest replies.',
+    discussion_changed: 'This discussion changed. Reopen the request from Inbox to review the latest replies.',
     partial_delivery: 'GitLab published part of the review. Check the MR before preparing the remaining changes.',
     stale_edit: 'A saved comment changed. Check the changes and preview again.',
     empty_edit: 'A comment is empty. Add text or remove it from the review.',
@@ -68,7 +70,7 @@ window.CritReviewDelivery = (() => {
       context.append(element('summary', threadLabel(action.context)));
       for (const message of action.context.messages) context.append(note('@' + message.author, message.body));
       view.append(context);
-      if (action.reply) view.append(note('Your reply', action.reply));
+      if (action.reply) view.append(note(plan.provider === 'forgejo' ? 'Linked reply in review body' : 'Your reply', action.reply));
       if (action.resolve) view.append(element('p', 'Resolve this discussion'));
     }
     if (plan.message_sent) view.append(element('p', 'Your message was already sent and will be omitted.'));
@@ -79,7 +81,7 @@ window.CritReviewDelivery = (() => {
   }
 
   function mount({container, call, panel, provider, own, beforeOpen}) {
-    const forge = provider === 'gitlab' ? 'GitLab' : 'GitHub';
+    const forge = {gitlab:'GitLab', github:'GitHub', forgejo:'Forgejo'}[provider];
     const sidebar = document.getElementById('commentsPanel');
     const narrow = window.matchMedia('(max-width: 1199px)');
     const section = element('section', null, 'crit-delivery');
@@ -258,7 +260,7 @@ window.CritReviewDelivery = (() => {
         const field = form.querySelector('textarea');
         const resolve = form.closest('.comment-card')?.querySelector('.resolve-btn');
         if (published.has(id)) {
-          form.replaceChildren(element('span', 'Sent · Reopen the MR to refresh this thread.'));
+          form.replaceChildren(element('span', 'Sent · Reopen the request to refresh this thread.'));
           resolve?.remove();
           continue;
         }
@@ -273,12 +275,12 @@ window.CritReviewDelivery = (() => {
     }
     function attachThread(thread, card, controls) {
       const id = thread.thread_id;
-      if (provider !== 'gitlab' || !id || !thread.messages?.length) return;
+      if (!['gitlab', 'forgejo'].includes(provider) || !id || !thread.messages?.length) return;
       const form = element('div', null, 'reply-form delivery-reply');
       form.dataset.thread = id;
       card.append(form);
       if (published.has(id)) {
-        form.append('Sent · Reopen the MR to refresh this thread.');
+        form.append('Sent · Reopen the request to refresh this thread.');
         return;
       }
       if (!forms.has(id)) forms.set(id, new Set());
@@ -287,7 +289,7 @@ window.CritReviewDelivery = (() => {
       refs.add(new WeakRef(form));
       const field = editor('Reply to ' + threadLabel(thread), threads.get(id)?.reply || '');
       field.className = 'reply-input';
-      field.placeholder = 'Reply in GitLab review…';
+      field.placeholder = provider === 'forgejo' ? 'Link a reply in the Forgejo review…' : 'Reply in GitLab review…';
       field.rows = field.value ? 3 : 1;
       field.onfocus = () => { field.rows = 3; };
       field.onkeydown = event => event.stopPropagation();
@@ -305,7 +307,7 @@ window.CritReviewDelivery = (() => {
         update();
       }
       field.oninput = () => change(Boolean(threads.get(id)?.resolve));
-      if (thread.resolvable && !thread.resolved) {
+      if (provider === 'gitlab' && thread.resolvable && !thread.resolved) {
         const active = Boolean(threads.get(id)?.resolve);
         const resolve = button(active ? 'Undo resolve' : 'Resolve', 'resolve-btn');
         resolve.title = 'Include resolution in your next GitLab review';
@@ -336,7 +338,7 @@ window.CritReviewDelivery = (() => {
       cancel.onclick = () => reset();
       confirm.onclick = () => { clear(false); hide(true); };
       actions.replaceChildren(cancel, confirm);
-      status.textContent = 'Discard the message, publication edits and all GitLab reply and resolve drafts?';
+      status.textContent = 'Discard the message, publication edits and all discussion drafts?';
       cancel.focus();
     };
     function editDrafts(drafts) {

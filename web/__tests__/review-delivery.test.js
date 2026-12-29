@@ -273,3 +273,19 @@ test('Preview releases both controls even when Pierre detaches the card before t
   assert.equal(reply.parent.inert, false);
   assert.equal(resolve.inert, false);
 });
+
+test('Forgejo previews a linked reply and requires a separate send action', async () => {
+  const {plugin, find, fill, reply, calls, thread} = fixture({provider:'forgejo'});
+  plugin.ready();
+  assert.ok(reply.placeholder.includes('Forgejo'));
+  assert.equal(find('Resolve'), undefined);
+  fill(reply, 'Add a boundary example.');
+  await find('Review').onclick();
+  await find('Preview').onclick();
+  assert.ok(find('Linked reply in review body'));
+  assert.ok(find('Add a boundary example.'));
+  assert.deepEqual(calls.map(call => call.operation), ['delivery.preview']);
+  await find('Send review').onclick();
+  assert.deepEqual(calls[1].data.threads[thread.thread_id], {reply:'Add a boundary example.', resolve:false});
+  assert.equal(calls[1].data.confirmation, 'token1');
+});

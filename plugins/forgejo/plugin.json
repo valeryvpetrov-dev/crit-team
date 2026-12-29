@@ -1,0 +1,5 @@
+{
+  "description": "Open assigned or watched Forgejo pull requests from a configured clone.",
+  "kind": "source",
+  "arguments": ["url", "repository", "directory"]
+}

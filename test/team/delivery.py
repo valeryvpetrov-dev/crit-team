@@ -60,6 +60,7 @@ class Delivery(unittest.TestCase):
         for file in ("runner.py", "manage.py", "extensions.json", "permission-labels.json"):
             shutil.copyfile(PLUGINS / file, home / file)
         shutil.copytree(PLUGINS / "review-delivery", home / "review-delivery")
+        shutil.copytree(PLUGINS / "forgejo", home / "forgejo")
         subprocess.run([sys.executable, "-I", home / "manage.py", "enable", "review-delivery"],
                        check=True, capture_output=True, env=self.env, cwd=home)
         settings = json.loads((home / "config/crit-team/team.json").read_text())

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import sys
 import tempfile
 
@@ -33,6 +34,9 @@ def operations(name, spec):
 
 def browser_extension(name):
     return EXTENSIONS.get(name, {}).get("browser", False)
+
+
+WATCH_SOURCES = ("github", "gitlab", "forgejo")
 
 
 NAME = re.compile(r"[a-z][a-z0-9-]{0,62}")
@@ -120,7 +124,7 @@ def catalog(root=ROOT):
                 or (name == "sound" and spec["kind"] != "sound")
                 or not isinstance(spec["description"], str) or not spec["description"].strip()
                 or not isinstance(spec["arguments"], list)
-                or any(arg not in ("directory", "host", "project_id", "repository", "executable") for arg in spec["arguments"])):
+                or any(arg not in ("directory", "host", "project_id", "repository", "executable", "url") for arg in spec["arguments"])):
             raise ValueError(f"Invalid plugin manifest: {name}")
         yield name, spec
 
@@ -147,6 +151,11 @@ def arguments(spec, values):
             value = str(folder)
         elif kind == "host" and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]*", value):
             raise ValueError("Use a hostname without a scheme, port or path")
+        elif kind == "url":
+            try:
+                value = runpy.run_path(str(ROOT / "forgejo" / "api.py"))["origin"](value)
+            except ValueError:
+                raise ValueError("Use an HTTPS origin or a loopback HTTP origin for Forgejo") from None
         elif kind == "repository" and (not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", value)
                                        or value.split("/")[1] in (".", "..")):
             raise ValueError("Use owner/repository")
@@ -181,7 +190,7 @@ def validate_entry(name, spec, code):
 def supports_watch(name, code):
     # Keep the v1 JSON manifest readable by older managers. Read the capability
     # from the exact code being installed, without importing the plugin.
-    if name not in ("github", "gitlab"):
+    if name not in WATCH_SOURCES:
         return False
     tree = ast.parse(code, filename=f"{name}/plugin.py")
     return any(isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant)
@@ -251,34 +260,48 @@ def install_ui(folder, source, name, access, local):
     return revision
 
 
+def command_package(source, name):
+    files = {"runner.py": (ROOT / "runner.py").read_bytes(),
+             "plugin.py": (source / name / "plugin.py").read_bytes()}
+    if name in ("forgejo", "review-delivery"):
+        api = source / "forgejo" / "api.py"
+        if api.is_symlink() or api.parent.is_symlink() or not api.is_file():
+            raise ValueError("Check forgejo/api.py")
+        files["forgejo_api.py"] = api.read_bytes()
+    return command_revision(files), files
+
+
+def command_revision(files):
+    return hashlib.sha256(b"\0".join(files.values())).hexdigest()
+
+
 def install(folder, name, spec, args, old, source, watch, access, local):
-    runner = (ROOT / "runner.py").read_bytes()
-    code = (source / name / "plugin.py").read_bytes()
+    revision, files = command_package(source, name)
+    code = files["plugin.py"]
     validate_entry(name, spec, code)
     if watch is not None:
         if not supports_watch(name, code):
             raise ValueError(f"{name} does not support --watch. Update the plugin or omit the option.")
         args.append(watch)
-    revision = hashlib.sha256(runner + b"\0" + code).hexdigest()
     dest = folder / revision
     if dest.is_symlink():
         raise ValueError("Unexpected symbolic link for plugin revision")
     dest.mkdir(mode=0o700, parents=True, exist_ok=True)
     data = folder / "data"
     data.mkdir(mode=0o700, exist_ok=True)
-    write(dest / "runner.py", runner)
-    write(dest / "plugin.py", code)
+    for filename, content in files.items():
+        write(dest / filename, content)
     mark_origin(dest, local, spec)
-    files = {"runner.py": runner, "plugin.py": code}
-    helper = dest / "forgejo_api.py"
-    if helper.is_file():
-        files[helper.name] = helper.read_bytes()
     save_permissions(dest, local, access, files)
     command = dict(old or {})
     command.update(program=sys.executable, operations=operations(name, spec),
                    args=["-I", "-X", "utf8", str(dest / "runner.py"), str(data), *args])
     if spec["kind"] == "sound":
         command["environment"] = ["XDG_RUNTIME_DIR", "PULSE_SERVER", "PIPEWIRE_REMOTE"]
+    if name == "forgejo":
+        command["environment"] = ["FORGEJO_URL", "FORGEJO_TOKEN"]
+        command.setdefault("timeout_seconds", 45)
+        command["include_scope"] = True
     if name in ("gitlab", "github"):
         environment = command.get("environment") or []
         if "XDG_CONFIG_HOME" not in environment:
@@ -308,8 +331,8 @@ def viewer_settings(root):
 
 
 def update(action, name, values, source=ROOT, watch=None, settings=None, local=False):
-    if watch is not None and (name not in ("github", "gitlab") or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
-        raise ValueError("Use --watch with a positive PR or MR number for github or gitlab")
+    if watch is not None and (name not in WATCH_SOURCES or not re.fullmatch(r"[1-9][0-9]{0,9}", watch)):
+        raise ValueError("Use --watch with a positive PR or MR number for github, gitlab or forgejo")
     if action == "enable":
         local = local or source != ROOT
         spec = dict(catalog(source)).get(name)
@@ -534,7 +557,7 @@ def main():
             sub.add_argument("--refresh", type=int, help="Inbox refresh interval in seconds (2–600)")
             sub.add_argument("--labels", help='reaction JSON, e.g. {"👍":"Helpful"}, or default')
             sub.add_argument("--watch", metavar="NUMBER",
-                             help="show only this open GitHub PR or GitLab MR instead of assignments")
+                             help="show only this open PR or MR instead of assignments")
             sub.add_argument("name")
             sub.add_argument("values", nargs="*")
     args = parser.parse_args()
@@ -565,7 +588,7 @@ def main():
                     suffix = ["[--port PORT] [--refresh SECONDS] [--embed | --standalone]"]
                 if name == "reactions":
                     suffix = ["[--labels JSON|default]"]
-                if name in ("github", "gitlab"):
+                if name in WATCH_SOURCES:
                     try:
                         if supports_watch(name, (source / name / "plugin.py").read_bytes()):
                             suffix = ["[--watch NUMBER]"]

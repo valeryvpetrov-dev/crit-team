@@ -44,6 +44,7 @@ var Help embed.FS
 //go:embed reactions/plugin.json reactions/reactions.js reactions/defaults.json reactions/permissions.json
 //go:embed sound/plugin.json sound/plugin.py sound/browser.js sound/permissions.json
 //go:embed permission-labels.json forgejo/permissions.json
+//go:embed forgejo/plugin.json forgejo/plugin.py forgejo/api.py
 var catalog embed.FS
 
 // Run uses an isolated Python interpreter. Never discover an executable

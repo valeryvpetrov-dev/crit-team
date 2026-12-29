@@ -143,6 +143,18 @@ func deliveryTarget(cfg adapter.Config, meta adapter.Snapshot, card team.Card) m
 			return nil
 		}
 		projectID, err = strconv.Atoi(args[1])
+	case "forgejo":
+		if (len(args) != 3 && len(args) != 4) || !strings.EqualFold(args[1], meta.Project) ||
+			(len(args) == 4 && args[3] != rawNumber) {
+			return nil
+		}
+		host = args[0]
+		key, id, ok := strings.Cut(prefix, ".")
+		expected := sha256.Sum256([]byte(host + "/" + strings.ToLower(args[1])))
+		if !ok || key != fmt.Sprintf("%x", expected[:12]) {
+			return nil
+		}
+		projectID, err = strconv.Atoi(id)
 	default:
 		return nil
 	}
@@ -192,8 +204,13 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := map[string]any{"target": target, "review": snapshot, "event": request.Event, "message": request.Message, "confirmation": request.Confirmation}
+	if meta.Plugin == "forgejo" {
+		cmd.Environment = append(slices.Clone(cmd.Environment), "FORGEJO_URL", "FORGEJO_TOKEN")
+	}
 	if meta.Plugin == "gitlab" {
 		input["edits"] = request.Edits
+	}
+	if meta.Plugin == "gitlab" || meta.Plugin == "forgejo" {
 		input["threads"] = request.Threads
 		selectedThreads := make(map[string]team.Discussion)
 		target["discussions"] = selectedThreads
