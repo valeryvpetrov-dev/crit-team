@@ -589,6 +589,15 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 		return clicmd.ExitError{Code: 1, Err: fmt.Errorf("no agent_cmd configured; set agent_cmd in %s, or use --story-file/--skip-llm/--guide", config.GlobalConfigPath())}
 	}
 
+	var reviewID string
+	if userdirs.IsTeam() {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		dir := mustCWD()
+		reviewID = adapter.CaptureReviewID(dir, adapter.ReadSnapshot(home, dir))
+	}
 	fmt.Fprintln(os.Stderr, "Generating story. This can take a minute, please wait...")
 
 	scope, err := buildStoryScope(f.scopeArgs)
@@ -620,7 +629,7 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 	}
 
 	fmt.Fprintln(os.Stderr, "asking agent_cmd to write the story...")
-	st, err := generateStory(agentCmd, guide)
+	st, err := generateStory(agentCmd, guide, reviewID)
 	if err != nil {
 		return err
 	}
@@ -646,10 +655,10 @@ func runStoryLLM(f storyFlags, critPath string, cj review.CritJSON) error {
 // per §4.3, and retries EXACTLY ONCE on a parse failure with the parse error
 // appended. On a second parse failure it saves the raw stdout to a temp file
 // and returns an error naming that file (exit 1).
-func generateStory(agentCmd, guide string) (*session.Story, error) {
+func generateStory(agentCmd, guide, reviewID string) (*session.Story, error) {
 	firstPrompt := story.BuildStoryPrompt(guide, storySchemaJSON, "")
 
-	out, err := execAgentCmd(agentCmd, firstPrompt)
+	out, err := execAgentCmd(agentCmd, firstPrompt, reviewID)
 	if err != nil {
 		return nil, clicmd.ExitError{Code: 1, Err: fmt.Errorf("agent_cmd failed: %w", err)}
 	}
@@ -661,7 +670,7 @@ func generateStory(agentCmd, guide string) (*session.Story, error) {
 	// One retry with the parse error fed back (§4.3).
 	fmt.Fprintf(os.Stderr, "agent output was not valid story JSON (%v); retrying once...\n", parseErr)
 	retryPrompt := story.BuildStoryPrompt(guide, storySchemaJSON, story.RetryFeedback(parseErr))
-	retryOut, err := execAgentCmd(agentCmd, retryPrompt)
+	retryOut, err := execAgentCmd(agentCmd, retryPrompt, reviewID)
 	if err != nil {
 		return nil, clicmd.ExitError{Code: 1, Err: fmt.Errorf("agent_cmd failed on retry: %w", err)}
 	}
@@ -697,14 +706,14 @@ func parseStoryJSON(out string) (*session.Story, error) {
 // (internal/server/server.go): split on whitespace, replace a {prompt}
 // placeholder with the prompt as a single arg, else pipe the prompt on stdin;
 // cmd.Dir = repo root. A 5-minute deadline bounds each attempt (§10).
-func execAgentCmd(agentCmd, promptText string) (string, error) {
+func execAgentCmd(agentCmd, promptText, reviewID string) (string, error) {
 	if userdirs.IsTeam() {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
 		cfg, err := adapter.Load(home)
-		if err != nil || !cfg.AIAllowed(mustCWD(), adapter.ReadSnapshot(home, mustCWD()), false) {
+		if err != nil || !cfg.ForReview(reviewID).AIAllowed(mustCWD(), adapter.ReadSnapshot(home, mustCWD()), false) {
 			return "", fmt.Errorf("agent_cmd blocked by privacy settings. Check crit-team privacy or use --skip-llm")
 		}
 	}

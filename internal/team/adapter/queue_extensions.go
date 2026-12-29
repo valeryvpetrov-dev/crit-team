@@ -308,5 +308,5 @@ func (snapshot *warmSnapshot) Open(ctx context.Context, target team.Target) (str
 	if !cfg.canPrepareGuide() {
 		return "", nil
 	}
-	return "", cfg.prepareGuide(ctx, dir, scope, meta, &snapshot.guide)
+	return "", cfg.ForReview(meta.RepositoryID).prepareGuide(ctx, dir, scope, meta, &snapshot.guide)
 }

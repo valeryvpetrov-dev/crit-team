@@ -263,7 +263,7 @@ def install_ui(folder, source, name, access, local):
 def command_package(source, name):
     files = {"runner.py": (ROOT / "runner.py").read_bytes(),
              "plugin.py": (source / name / "plugin.py").read_bytes()}
-    if name == "forgejo" or (name == "review-delivery" and b"forgejo_api.py" in files["plugin.py"]):
+    if name in ("forgejo", "review-delivery") and b"forgejo_api.py" in files["plugin.py"]:
         api = source / "forgejo" / "api.py"
         if api.is_symlink() or api.parent.is_symlink() or not api.is_file():
             raise ValueError("Check forgejo/api.py")

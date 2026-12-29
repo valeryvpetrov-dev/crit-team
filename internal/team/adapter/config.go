@@ -24,6 +24,7 @@ type Config struct {
 	Extensions    map[string]bool `json:"extensions,omitempty"`
 	Minimal       bool            `json:"minimal,omitempty"`
 	root          string
+	reviewID      *string
 	Port          int                `json:"inbox_port,omitempty"`
 	Refresh       int                `json:"refresh_seconds,omitempty"`
 	Notifications bool               `json:"browser_notifications,omitempty"`

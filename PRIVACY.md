@@ -43,7 +43,7 @@ crit-team privacy --repo .
 - **Foreground** includes building a guide on open, rebuilding it and exporting a fresh guide. An agent can request these actions too.
 - **Background** requires `crit-team privacy allow . --background` plus an enabled preloader and provider. Assigned or watched changes can then reach the provider before you open them. Run `crit-team privacy allow .` again to return to foreground only.
 - **Revoke** with `crit-team privacy deny .`. To restore saved grants after a global stop, run `crit-team privacy ai on`. Check the report before restarting work. Setting `CRIT_TEAM_AI=off` when starting a process also blocks access. Any nonempty value blocks it.
-- **Scope** covers all current and future AI providers for this clone. Worktrees sharing the same Git object directory share a grant. A replacement clone needs a new grant. On Linux the filesystem must expose the directory birth time. Unidentified repositories and invalid policies cannot use these providers.
+- **Scope** covers all current and future AI providers for this clone. Worktrees sharing the same Git object directory share a grant. A replacement clone needs a new grant. Reopen the review if you move or replace a clone. An open session cannot inherit permission from its replacement. On Linux the filesystem must expose the directory birth time. Unidentified repositories and invalid policies cannot use these providers.
 
 Direct `--pr` and `--mr` reviews cannot prove that the local clone owns the remote diff. For AI, open the request through a configured Inbox source or use a local Git range. Non-Git sessions (including Jujutsu and Sapling), file-only sessions and Git environment overrides such as `GIT_DIR` also disable these providers.
 

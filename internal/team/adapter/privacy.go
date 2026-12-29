@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -140,9 +141,23 @@ func objectID(objects string) string {
 // Do not authorize a diff selected by a Git environment override using
 // the identity of the shell's working directory.
 func overriddenRepository() bool {
-	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"} {
+	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_CONFIG_PARAMETERS", "GIT_CEILING_DIRECTORIES", "GIT_DISCOVERY_ACROSS_FILESYSTEM"} {
 		if os.Getenv(name) != "" {
 			return true
+		}
+	}
+	// IDEs and CI often inject credentials and maintenance settings. They
+	// cannot select the source tree. Refuse all other injected config.
+	if raw := os.Getenv("GIT_CONFIG_COUNT"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 || n > 1024 {
+			return true
+		}
+		for i := 0; i < n; i++ {
+			key := strings.ToLower(os.Getenv("GIT_CONFIG_KEY_" + strconv.Itoa(i)))
+			if !strings.HasPrefix(key, "credential.") && !strings.HasPrefix(key, "http.") && key != "maintenance.auto" && key != "gc.auto" {
+				return true
+			}
 		}
 	}
 	return false
@@ -230,18 +245,50 @@ func (c Config) ChangePrivacy(action, value string, background bool) error {
 	return session.AtomicWriteFile(filepath.Join(c.root, "privacy.json"), append(data, '\n'), 0600)
 }
 
+// CaptureReviewID pins the origin before loading a diff. Inbox snapshots
+// borrow their source clone's objects through a single Git alternate.
+func CaptureReviewID(dir string, meta Snapshot) string {
+	if meta.Track == "" && meta.RepositoryID == "" {
+		id, _ := RepositoryID(dir)
+		return id
+	}
+	if dir == "" || meta.RepositoryID == "" || overriddenRepository() {
+		return ""
+	}
+	data, err := os.ReadFile(filepath.Join(dir, ".git", "objects", "info", "alternates"))
+	if err != nil || objectID(strings.TrimSuffix(string(data), "\n")) != meta.RepositoryID {
+		return ""
+	}
+	return meta.RepositoryID
+}
+
+// ForReview binds every provider check, including retries, to this review.
+// An empty captured identity denies access even if a clone later appears.
+func (c Config) ForReview(id string) Config {
+	c.reviewID = &id
+	return c
+}
+
 // AIAllowed applies to Crit Team providers and the optional in-app agent command.
 func (c Config) AIAllowed(dir string, meta Snapshot, background bool) bool {
 	p, err := c.Privacy()
 	if overriddenRepository() {
 		return false
 	}
+	if err != nil || p.Disabled() || len(p.Repositories) == 0 {
+		return false
+	}
 	key := meta.RepositoryID
-	if key == "" && meta.Track == "" && !p.Disabled() && len(p.Repositories) > 0 {
+	if c.reviewID != nil {
+		key = *c.reviewID
+		if key == "" || key != CaptureReviewID(dir, meta) {
+			return false
+		}
+	} else if key == "" && meta.Track == "" {
 		key, _ = RepositoryID(dir)
 	}
 	mode := p.Access(key)
-	return err == nil && (mode == "background" || mode == "manual" && !background)
+	return mode == "background" || mode == "manual" && !background
 }
 
 // WithGuidePolicy restricts a per-request copy, without changing installed extensions.

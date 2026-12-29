@@ -147,3 +147,53 @@ func TestPrivacyRejectAmbiguousKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivacyOpenReviewDoesNotInheritReplacementGrant(t *testing.T) {
+	requireRepositoryIdentity(t)
+	cfg := Config{root: t.TempDir(), Extensions: map[string]bool{"ai-review": true}}
+	repo := t.TempDir()
+	meta := Snapshot{}
+	first := grantFixture(t, cfg, repo, false)
+	open := cfg.ForReview(CaptureReviewID(repo, meta))
+	if !open.WithGuidePolicy(repo, meta, false).Enabled("ai-review") {
+		t.Fatal("initial access denied")
+	}
+	if err := os.Rename(filepath.Join(repo, ".git"), filepath.Join(repo, "old")); err != nil {
+		t.Fatal(err)
+	}
+	second := grantFixture(t, cfg, repo, false)
+	if first == second || !cfg.ForReview(second).AIAllowed(repo, meta, false) {
+		t.Fatal("expected a new, authorized clone")
+	}
+	if open.WithGuidePolicy(repo, meta, false).Enabled("ai-review") || cfg.ForReview("").AIAllowed(repo, meta, false) {
+		t.Fatal("an existing review inherited a replacement clone's grant")
+	}
+	snapshot := t.TempDir()
+	info := filepath.Join(snapshot, ".git", "objects", "info")
+	if err := os.MkdirAll(info, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(info, "alternates"), []byte(filepath.Join(repo, ".git", "objects")+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	meta = Snapshot{Track: "example", RepositoryID: first}
+	if open.AIAllowed(snapshot, meta, false) {
+		t.Fatal("redirected Git alternate")
+	}
+	meta.RepositoryID = second
+	if open.AIAllowed(snapshot, meta, false) || !cfg.ForReview(CaptureReviewID(snapshot, meta)).AIAllowed(snapshot, meta, false) {
+		t.Fatal("expected only the reopened review to use the new source")
+	}
+}
+
+func TestPrivacyGitConfigOverrides(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "credential.helper")
+	if overriddenRepository() {
+		t.Fatal("credential settings should not change repository identity")
+	}
+	t.Setenv("GIT_CONFIG_KEY_0", "core.worktree")
+	if !overriddenRepository() {
+		t.Fatal("injected worktree override")
+	}
+}

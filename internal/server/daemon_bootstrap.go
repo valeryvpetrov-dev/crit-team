@@ -6,6 +6,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/internal/teamaccess"
 	"github.com/tomasz-tomczyk/crit/internal/userdirs"
 )
@@ -25,6 +26,7 @@ func (s *Server) ConfigureDaemon(cfg Config, projectDir, homeDir, reviewPath str
 	s.cliArgs = cliArgs
 	s.sessionStartedAt = startedAt
 	if userdirs.IsTeam() {
+		s.teamReviewID = adapter.CaptureReviewID(projectDir, adapter.ReadSnapshot(homeDir, projectDir))
 		checkpoint, err := readTeamFinishCheckpoint(reviewPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Crit Team could not read the previous review:", err)

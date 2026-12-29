@@ -127,6 +127,7 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	card := s.teamCard()
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
+	cfg = cfg.ForReview(s.teamReviewID)
 	if s.session.Load().IsExternalReview() {
 		cfg = cfg.WithGuidePolicy("", adapter.Snapshot{}, false)
 	} else {
@@ -442,6 +443,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Check team.json", http.StatusInternalServerError)
 		return
 	}
+	cfg = cfg.ForReview(s.teamReviewID)
 	if scope.ExternalReview || scope.PRNumber != 0 || scope.MRNumber != 0 {
 		cfg = cfg.WithGuidePolicy("", adapter.Snapshot{}, false)
 	} else {
