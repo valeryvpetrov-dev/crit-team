@@ -2,17 +2,18 @@
 
 window.CritReviewDelivery = (() => {
   const {button, element} = window.crit.teamUI;
-  const events = {approve: 'Approve', comment: 'Comment', 'request-changes': 'Request Changes'};
+  const uiText = window.crit.i18n?.t || (en => en);
+  const events = {approve: uiText('Approve', 'Одобрить'), comment: uiText('Comment', 'Комментировать'), 'request-changes': uiText('Request Changes', 'Запросить правки')};
   const errors = {
-    'Review pending': 'Save your edits first.',
+    'Review pending': uiText('Save your edits first.', 'Сначала сохрани правки.'),
     check_gh: 'Check the GitHub CLI account and access to this pull request.',
     check_forgejo: 'Check the Forgejo origin, token and access to this pull request.',
     check_glab: 'Check the GitLab CLI account and access to this merge request.',
     revision_changed: 'Reopen this review from Inbox. The target or revision has changed.',
     wrong_target: 'Open a single pull or merge request from Inbox.',
     own_review: 'Use Comment on your own request.',
-    no_new_comments: 'Add a message or a new public comment first.',
-    message_required: 'Add an overall message explaining the requested changes.',
+    no_new_comments: uiText('Add a message or a new public comment first.', 'Добавь сообщение или публичный комментарий.'),
+    message_required: uiText('Add an overall message explaining the requested changes.', 'Опиши нужные правки в общем комментарии.'),
     forgejo_timeout: 'Forgejo checks timed out before sending. Preview again.',
     forgejo_drafts: 'Submit or discard your pending review in Forgejo, then preview again.',
     drafts_present: 'Publish or discard existing drafts in GitLab before requesting changes.',
@@ -36,7 +37,7 @@ window.CritReviewDelivery = (() => {
   function threadLabel(thread) {
     const location = thread.path ? thread.path + (thread.line ? ':' + thread.line : '') : 'Discussion';
     const author = thread.messages?.[0]?.author;
-    return location + (thread.side === 'old' ? ' (old)' : '') + (author ? ' · @' + author : '') +
+    return location + (thread.side === 'old' ? uiText(' (old)', ' (было)') : '') + (author ? ' · @' + author : '') +
       (thread.resolved ? ' · Resolved' : '');
   }
 
@@ -64,42 +65,42 @@ window.CritReviewDelivery = (() => {
     if (plan.body) view.append(note(events[plan.event], plan.body));
     for (const item of plan.inline) {
       const range = (item.start_line ? item.start_line + '–' : '') + item.line;
-      view.append(note(item.path + ':' + range + (item.side === 'LEFT' ? ' (old)' : ' (new)'), item.body));
+      view.append(note(item.path + ':' + range + (item.side === 'LEFT' ? uiText(' (old)', ' (было)') : uiText(' (new)', ' (стало)')), item.body));
     }
     for (const action of plan.threads || []) {
       const context = element('details');
       context.append(element('summary', threadLabel(action.context)));
       for (const message of action.context.messages) context.append(note('@' + message.author, message.body));
       view.append(context);
-      if (action.reply) view.append(note(plan.provider === 'forgejo' ? 'Linked reply in review body' : 'Your reply', action.reply));
-      if (action.resolve) view.append(element('p', 'Resolve this discussion'));
+      if (action.reply) view.append(note(plan.provider === 'forgejo' ? uiText('Linked reply in review body', 'Ответ со ссылкой в тексте ревью') : uiText('Your reply', 'Твой ответ'), action.reply));
+      if (action.resolve) view.append(element('p', uiText('Resolve this discussion', 'Закрыть обсуждение')));
     }
-    if (plan.message_sent) view.append(element('p', 'Your message was already sent and will be omitted.'));
-    if (plan.skipped) view.append(element('p', 'Excluded comments and replies · ' + plan.skipped));
+    if (plan.message_sent) view.append(element('p', uiText('Your message was already sent and will be omitted.', 'Сообщение уже отправлено и не войдёт в ревью.')));
+    if (plan.skipped) view.append(element('p', uiText('Excluded comments and replies · ', 'Исключённые комментарии и ответы · ') + plan.skipped));
     if (plan.provider === 'gitlab' && plan.event === 'request-changes') {
-      view.append(element('p', 'GitLab publishes all your drafts with this request. Keep drafts empty until it finishes.'));
+      view.append(element('p', uiText('GitLab publishes all your drafts with this request. Keep drafts empty until it finishes.', 'GitLab опубликует все черновики вместе с этим запросом. До окончания отправки не создавай черновиков.')));
     }
   }
 
-  function mount({container, call, panel, provider, own, beforeOpen}) {
+  function mount({container, call, panel, provider, own, beforeOpen, decisionBar = false}) {
     const forge = {gitlab:'GitLab', github:'GitHub', forgejo:'Forgejo'}[provider];
     const sidebar = document.getElementById('commentsPanel');
     const narrow = window.matchMedia('(max-width: 1199px)');
     const section = element('section', null, 'crit-delivery');
     section.hidden = true;
     section.id = 'reviewDelivery';
-    section.setAttribute('aria-label', 'Publish review');
+    section.setAttribute('aria-label', uiText('Publish review', 'Отправить ревью'));
     const heading = element('div', null, 'comments-panel-header-row1');
     const title = element('span', null, 'comments-panel-title');
     const close = button('✕', 'comments-panel-close');
-    close.setAttribute('aria-label', 'Close review editor');
+    close.setAttribute('aria-label', uiText('Close review editor', 'Закрыть редактор ревью'));
     const back = button('', 'comments-panel-close delivery-back');
     back.innerHTML = window.crit.icons.ICON_CHEVRON;
-    back.title = 'Back to editing';
+    back.title = uiText('Back to editing', 'Вернуться к редактированию');
     back.setAttribute('aria-label', back.title);
     const discard = button('', 'delete-btn');
     discard.innerHTML = window.crit.icons.ICON_DELETE;
-    discard.title = 'Discard draft';
+    discard.title = uiText('Discard draft', 'Удалить черновик');
     discard.setAttribute('aria-label', discard.title);
     const tools = element('div', null, 'comment-actions');
     tools.append(discard, close);
@@ -110,20 +111,21 @@ window.CritReviewDelivery = (() => {
     const compose = element('div', null, 'comment-form');
     const choice = element('div', null, 'comments-filter-toggle delivery-choice');
     choice.setAttribute('role', 'group');
-    choice.setAttribute('aria-label', 'Review decision');
-    const message = editor('Overall message');
+    choice.setAttribute('aria-label', uiText('Review decision', 'Решение по ревью'));
+    const message = editor(uiText('Overall message', 'Общий комментарий'));
     const edits = element('div');
     const view = element('div', null, 'delivery-preview');
     view.tabIndex = -1;
-    const hint = element('p', 'Preview includes saved public comments. Agent notes and local replies stay private.');
+    const hint = element('p', uiText('Preview includes saved public comments. Agent notes and local replies stay private.', 'В предпросмотр войдут сохранённые публичные комментарии. Заметки агента и локальные ответы останутся у тебя.'));
     const status = element('div', null, 'delivery-status');
     status.setAttribute('role', 'status');
     const actions = element('div', null, 'comment-form-actions');
-    const preview = button('Preview', 'btn btn-sm btn-primary');
-    const send = button('Send review', 'btn btn-sm btn-primary');
-    const warning = element('span', 'If GitLab fails midway, sent items stay public.', 'delivery-warning');
+    const preview = button(uiText('Preview', 'Предпросмотр'), 'btn btn-sm btn-primary');
+    const send = button(uiText('Send review', 'Отправить ревью'), 'btn btn-sm btn-primary');
+    const warning = element('span', uiText('If GitLab fails midway, sent items stay public.', 'При сбое GitLab уже отправленные комментарии останутся видны.'), 'delivery-warning');
     compose.append(message, edits);
-    if (!own) body.append(choice);
+    const expanded = decisionBar && !own;
+    if (!own && !expanded) body.append(choice);
     body.append(compose, hint, view, status, actions);
     section.append(heading, body);
 
@@ -137,29 +139,42 @@ window.CritReviewDelivery = (() => {
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', protectDraft);
-    const trigger = button('Review', 'btn btn-primary');
-    trigger.title = 'Review on ' + forge;
-    trigger.setAttribute('aria-label', 'Review');
-    trigger.setAttribute('aria-controls', section.id);
-    trigger.disabled = true;
-    trigger.onclick = async () => {
-      if (busy || trigger.disabled) return;
-      if (!section.hidden) return hide(true);
+    const trigger = expanded ? null : button(uiText('Review', 'Ревью'), 'btn btn-primary');
+    const controls = [];
+    function addControl(control, value) {
+      control.disabled = true;
+      control.setAttribute('aria-label', control.textContent);
+      control.setAttribute('aria-controls', section.id);
+      control.onclick = () => start(value || decision);
+      controls.push(control);
+      container.append(control);
+    }
+    if (trigger) addControl(trigger);
+    async function start(value) {
+      if (busy || controls.some(control => control.disabled)) return;
+      if (!section.hidden && (!expanded || decision === value)) return hide(true);
       busy = true;
       try {
-        if (await beforeOpen()) open();
+        if (!await beforeOpen()) return;
+        if (expanded) decision = value;
+        open();
       } finally { busy = false; }
-    };
-    container.append(trigger);
+    }
+    const styles = {approve:'btn-success', comment:'btn-primary', 'request-changes':'btn-danger'};
     for (const [value, label] of Object.entries(own ? {} : events)) {
-      const control = button(label, 'toggle-btn');
-      control.onclick = () => {
-        if (busy || checked || value === decision) return;
-        decision = value;
-        reset();
-      };
+      const control = button(label, expanded ? 'btn ' + styles[value] : 'toggle-btn');
       decisions.set(value, control);
-      choice.append(control);
+      if (expanded) {
+        control.title = label + uiText(' on ', ' в ') + forge;
+        addControl(control, value);
+      } else {
+        control.onclick = () => {
+          if (busy || checked || value === decision) return;
+          decision = value;
+          reset();
+        };
+        choice.append(control);
+      }
     }
 
     function place() {
@@ -176,17 +191,26 @@ window.CritReviewDelivery = (() => {
     });
     function update() {
       for (const [value, control] of decisions) {
-        control.classList.toggle('active', decision === value);
-        control.setAttribute('aria-pressed', String(decision === value));
+        if (expanded) {
+          control.setAttribute('aria-expanded', String(!section.hidden && decision === value));
+          control.classList.toggle('has-draft', Boolean(pending()) && decision === value);
+        } else {
+          control.classList.toggle('active', decision === value);
+          control.setAttribute('aria-pressed', String(decision === value));
+        }
       }
       const count = threads.size;
-      trigger.setAttribute('aria-expanded', String(!section.hidden));
-      title.textContent = (checked || own ? events[decision] : 'Review') + ' on ' + forge + (count ? ' · ' + count + (count === 1 ? ' discussion' : ' discussions') : '');
+      const discussions = count ? uiText(count + (count === 1 ? ' discussion' : ' discussions'), 'Обсуждения · ' + count) : '';
+      title.textContent = (checked || own || expanded ? events[decision] : uiText('Review', 'Ревью')) +
+        uiText(' on ', ' в ') + forge + (discussions ? ' · ' + discussions : '');
       back.hidden = !checked;
       tools.hidden = Boolean(checked);
       discard.hidden = !pending();
-      trigger.classList.toggle('has-draft', Boolean(pending()));
-      trigger.title = (pending() ? 'Continue draft on ' : 'Review on ') + forge;
+      if (trigger) {
+        trigger.setAttribute('aria-expanded', String(!section.hidden));
+        trigger.classList.toggle('has-draft', Boolean(pending()));
+        trigger.title = (pending() ? uiText('Continue draft on ', 'Продолжить черновик в ') : uiText('Review on ', 'Ревью в ')) + forge;
+      }
     }
     function reset(text = '') {
       checked = null;
@@ -213,7 +237,7 @@ window.CritReviewDelivery = (() => {
       section.hidden = true;
       update();
       if (restore) panel(previousPanel);
-      if (restore) trigger.focus();
+      if (restore) (expanded ? decisions.get(decision) : trigger).focus();
     }
     back.onclick = () => {
       if (!checked || busy) return;
@@ -261,7 +285,7 @@ window.CritReviewDelivery = (() => {
         const field = form.querySelector('textarea');
         const resolve = form.closest('.comment-card')?.querySelector('.resolve-btn');
         if (published.has(id)) {
-          form.replaceChildren(element('span', 'Sent · Reopen the request to refresh this thread.'));
+          form.replaceChildren(element('span', uiText('Sent · Reopen the request to refresh this thread.', 'Отправлено. Открой ревью заново, чтобы обновить обсуждение.')));
           resolve?.remove();
           continue;
         }
@@ -270,7 +294,7 @@ window.CritReviewDelivery = (() => {
         if (resolve) {
           resolve.classList.toggle('resolve-btn--active', Boolean(draft?.resolve));
           resolve.setAttribute('aria-pressed', String(Boolean(draft?.resolve)));
-          resolve.textContent = draft?.resolve ? 'Undo resolve' : 'Resolve';
+          resolve.textContent = draft?.resolve ? uiText('Undo resolve', 'Отменить закрытие') : uiText('Resolve', 'Закрыть обсуждение');
         }
       }
     }
@@ -281,16 +305,16 @@ window.CritReviewDelivery = (() => {
       form.dataset.thread = id;
       card.append(form);
       if (published.has(id)) {
-        form.append('Sent · Reopen the request to refresh this thread.');
+        form.append(uiText('Sent · Reopen the request to refresh this thread.', 'Отправлено. Открой ревью заново, чтобы обновить обсуждение.'));
         return;
       }
       if (!forms.has(id)) forms.set(id, new Set());
       const refs = forms.get(id);
       for (const ref of refs) if (!ref.deref()) refs.delete(ref);
       refs.add(new WeakRef(form));
-      const field = editor('Reply to ' + threadLabel(thread), threads.get(id)?.reply || '');
+      const field = editor(uiText('Reply to ', 'Ответ на ') + threadLabel(thread), threads.get(id)?.reply || '');
       field.className = 'reply-input';
-      field.placeholder = provider === 'forgejo' ? 'Link a reply in the Forgejo review…' : 'Reply in GitLab review…';
+      field.placeholder = provider === 'forgejo' ? uiText('Link a reply in the Forgejo review…', 'Ответ со ссылкой в ревью Forgejo…') : uiText('Reply in GitLab review…', 'Ответ в ревью GitLab…');
       field.rows = field.value ? 3 : 1;
       field.onfocus = () => { field.rows = 3; };
       field.onkeydown = event => event.stopPropagation();
@@ -310,8 +334,8 @@ window.CritReviewDelivery = (() => {
       field.oninput = () => change(Boolean(threads.get(id)?.resolve));
       if (provider === 'gitlab' && thread.resolvable && !thread.resolved) {
         const active = Boolean(threads.get(id)?.resolve);
-        const resolve = button(active ? 'Undo resolve' : 'Resolve', 'resolve-btn');
-        resolve.title = 'Include resolution in your next GitLab review';
+        const resolve = button(active ? uiText('Undo resolve', 'Отменить закрытие') : uiText('Resolve', 'Закрыть обсуждение'), 'resolve-btn');
+        resolve.title = uiText('Include resolution in your next GitLab review', 'Закрыть обсуждение при отправке ревью в GitLab');
         resolve.classList.toggle('resolve-btn--active', active);
         resolve.setAttribute('aria-pressed', String(active));
         resolve.onclick = () => change(!threads.get(id)?.resolve);
@@ -334,12 +358,12 @@ window.CritReviewDelivery = (() => {
     }
     discard.onclick = () => {
       discard.hidden = true;
-      const cancel = button('Keep editing');
-      const confirm = button('Discard all', 'btn btn-sm btn-danger');
+      const cancel = button(uiText('Keep editing', 'Вернуться к правкам'));
+      const confirm = button(uiText('Discard all', 'Удалить всё'), 'btn btn-sm btn-danger');
       cancel.onclick = () => reset();
       confirm.onclick = () => { clear(false); hide(true); };
       actions.replaceChildren(cancel, confirm);
-      status.textContent = 'Discard the message, publication edits and all discussion drafts?';
+      status.textContent = uiText('Discard the message, publication edits and all discussion drafts?', 'Удалить сообщение, правки и все черновики ответов?');
       cancel.focus();
     };
     function editDrafts(drafts) {
@@ -361,7 +385,7 @@ window.CritReviewDelivery = (() => {
       section.setAttribute('aria-busy', 'true');
       container.inert = choice.inert = compose.inert = actions.inert = heading.inert = true;
       lockReplies(true);
-      status.textContent = sending ? 'Sending…' : 'Checking the latest revision…';
+      status.textContent = sending ? uiText('Sending…', 'Отправляю…') : uiText('Checking the latest revision…', 'Проверяю последнюю версию…');
       const data = sending ? {...checked.data, confirmation:checked.plan.confirmation} :
         {event:decision, message:message.value, edits:Object.fromEntries(changes), threads:Object.fromEntries(threads)};
       try {
@@ -370,7 +394,7 @@ window.CritReviewDelivery = (() => {
           if (result?.sent !== true) throw new Error('delivery_uncertain');
           clear(true);
           choice.hidden = compose.hidden = hint.hidden = true;
-          status.textContent = 'Review sent. Finish the local round separately.';
+          status.textContent = uiText('Review sent. Finish the local round separately.', 'Ревью отправлено. Заверши локальный раунд отдельно.');
           actions.replaceChildren();
         } else {
           if (!result?.confirmation || result.event !== data.event) throw new Error('new_preview');
@@ -389,7 +413,7 @@ window.CritReviewDelivery = (() => {
         const code = error?.code || error?.message;
         reset(errors[code] || (sending ? errors.delivery_uncertain : 'Could not prepare the review.'));
         if (code === 'stale_edit') {
-          const restore = button('Reset comment edits');
+          const restore = button(uiText('Reset comment edits', 'Сбросить правки комментариев'));
           restore.onclick = () => {
             changes.clear();
             edits.replaceChildren();
@@ -416,7 +440,9 @@ window.CritReviewDelivery = (() => {
     reset();
     return {
       attachThread,
-      ready() { trigger.disabled = false; },
+      ready() {
+        for (const control of controls) control.disabled = false;
+      },
       panelClosed() { if (!narrow.matches) hide(false); },
       showComments() {
         if (section.hidden || narrow.matches) return false;
@@ -427,7 +453,7 @@ window.CritReviewDelivery = (() => {
         if (busy) return false;
         if (!pending()) return true;
         open();
-        status.textContent = 'Preview and send or discard the publication draft before leaving.';
+        status.textContent = uiText('Preview and send or discard the publication draft before leaving.', 'Перед выходом проверь и отправь черновик или удали его.');
         return false;
       },
     };

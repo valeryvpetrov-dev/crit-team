@@ -106,10 +106,11 @@
     if (comment.review_round >= 1) {
       var roundBadge = document.createElement('span');
       var currentRound = getReviewRound();
-      var rc = comment.review_round === currentRound ? ' round-current'
-        : comment.review_round === currentRound - 1 ? ' round-latest' : '';
+      var number = comment.review_round + (comment.agent_turns || 0);
+      var rc = number === currentRound ? ' round-current'
+        : number === currentRound - 1 ? ' round-latest' : '';
       roundBadge.className = 'comment-round-badge' + rc;
-      roundBadge.textContent = 'R' + comment.review_round;
+      roundBadge.textContent = 'R' + number;
       headerLeft.appendChild(roundBadge);
     }
     if (opts.showLineRef && comment.scope !== 'file') {

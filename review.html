@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-5V/DioJVyYBcRskZG0Dlr5VXiL5Cl4XF4QSHj2xIVw8=' 'sha256-ikDJrMcED5hQdMDgnBcdStWoQEoxYdlLOF8iEOz+2K8=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-5V/DioJVyYBcRskZG0Dlr5VXiL5Cl4XF4QSHj2xIVw8=' 'sha256-zR5h1z1EBx53HyvKhYsGv4jas8Jb4ZdmmYe46CoytSI=' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="stylesheet" href="demo.css">
 <script src="cases.js"></script><script src="demo.js"></script>
@@ -354,6 +354,7 @@
 
 <script>
   (function () {
+    window.crit.i18n.chrome(document);
     // Path-based fork. The server serves this same index.html raw at /live,
     // so pathname is the most reliable trigger — survives reload, doesn't
     // depend on a query string being present.

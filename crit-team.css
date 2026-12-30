@@ -190,3 +190,13 @@ button.crit-team-hover, .crit-team-menu {
   button.crit-team-picker { min-width: 44px; min-height: 44px; }
   .crit-team-menu-item { min-height: 44px; }
 }
+
+.settings-select.crit-language { width: auto; flex: none; }
+.crit-language-error { color: var(--crit-red); font-size: 12px; }
+
+.crit-team-receipt {
+  margin: auto;
+  padding: 0 0 16px;
+  color: var(--crit-editor-fg);
+}
+.crit-team-receipt::backdrop { background: var(--crit-overlay-bg); }

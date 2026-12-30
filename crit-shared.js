@@ -442,10 +442,11 @@
   // Starts (or no-ops) the auto-close countdown for this approval. `ms` is
   // the resolved `close_on_approve_after_ms` value — undefined/negative
   // means disabled (matches CloseOnApproveAfterMsEnabled on the Go side).
-  function scheduleAutoClose(ms, messageEl) {
+  function scheduleAutoClose(ms, messageEl, receipt) {
     clearAutoCloseTimers();
     if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return;
 
+    var text = window.crit.i18n?.t || (en => en);
     var remaining = ms;
     var cancelBtn = ensureCloseCancelBtn(messageEl);
     var run = { cancelled: false, timers: [], messageEl: messageEl, cancelBtn: cancelBtn };
@@ -454,21 +455,24 @@
     function showCountdown() {
       if (!messageEl) return;
       messageEl.style.display = '';
-      messageEl.textContent = 'Closing in ' + Math.ceil(remaining / 1000) + 's…';
+      var seconds = Math.ceil(remaining / 1000);
+      messageEl.textContent = text('Closing in ' + seconds + 's…', 'Вкладка закроется через ' + seconds + ' с…');
     }
 
     function onCancel() {
       if (run.cancelled) return;
       clearAutoCloseTimers();
       if (messageEl) { messageEl.style.display = 'none'; messageEl.textContent = ''; }
+      if (receipt) return receipt.dismiss();
       // The Cancel button was focused and is now hidden — hand focus to the
       // Copy-prompt button so keyboard/AT users don't get dropped on <body>.
       var clip = document.getElementById('waitingClipboard');
       if (clip && typeof clip.focus === 'function') clip.focus();
-      announceStatus('Auto-close cancelled. This tab will stay open.');
+      announceStatus(text('Auto-close cancelled. This tab will stay open.', 'Вкладка останется открытой.'));
     }
 
     if (cancelBtn) {
+      cancelBtn.textContent = text('Cancel', 'Отменить');
       cancelBtn.style.display = '';
       cancelBtn.onclick = onCancel;
     }
@@ -482,8 +486,10 @@
     if (cancelBtn && typeof cancelBtn.focus === 'function') cancelBtn.focus();
     var totalSecs = Math.ceil(ms / 1000);
     announceStatus(
-      'Approved. This tab closes in ' + totalSecs +
-      (totalSecs === 1 ? ' second' : ' seconds') + '. Press Cancel to stay.',
+      (receipt ? receipt.title : text('Approved', 'Одобрено')) + text(
+        '. This tab closes in ' + totalSecs + (totalSecs === 1 ? ' second' : ' seconds') + '. Press Cancel to stay.',
+        '. Вкладка закроется через ' + totalSecs + ' с. Чтобы остаться, нажми «Отменить».',
+      ),
     );
 
     function tick() {
@@ -494,17 +500,18 @@
         // browser didn't open via script), tell the user how to proceed.
         var closedCheckId = setTimeout(function () {
           if (run.cancelled || window.closed) return;
+          if (receipt) { clearAutoCloseTimers(); receipt.dismiss(); return; }
           // The countdown is spent, so tear it down: drop role="timer" (an
           // idle timer AT can still read) and hide Cancel, which no longer
           // cancels anything.
           clearAutoCloseTimers();
           if (messageEl) {
             messageEl.style.display = '';
-            messageEl.textContent = 'Approved — you can close this tab';
+            messageEl.textContent = text('Approved — you can close this tab', 'Одобрено. Вкладку можно закрыть');
           }
           // role="timer" is aria-live "off", so the new text is silent on its
           // own; announce the terminal state on the polite region instead.
-          announceStatus('Approved — you can close this tab.');
+          announceStatus(text('Approved — you can close this tab.', 'Одобрено. Вкладку можно закрыть.'));
         }, 50);
         run.timers.push(closedCheckId);
         return;

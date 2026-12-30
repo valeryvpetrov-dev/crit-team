@@ -211,3 +211,8 @@ code { font: 12px var(--crit-font-mono); }
   .project-picker { width: 100%; max-width: 100%; }
   .project-option, .project-picker button.project-trigger { min-height: 42px; }
 }
+
+.review-close {
+  display:flex; align-items:center; justify-content:center; flex-wrap:wrap;
+  gap:10px; margin-top:20px; font-size:13px; color:var(--crit-fg-secondary);
+}

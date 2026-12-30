@@ -39,7 +39,14 @@
   // The installed UI stores preferences in cookies. Keep them out of Pages requests.
   Object.defineProperty(document, 'cookie', {
     get:() => scoped.getItem('preferences') || '',
-    set:value => scoped.setItem('preferences', value.split(';')[0]),
+    set:value => {
+      // Template edits and UI preferences use separate cookie names.
+      const pair = value.split(';')[0];
+      const name = pair.split('=')[0];
+      const others = (scoped.getItem('preferences') || '').split('; ')
+        .filter(item => item && item.split('=')[0] !== name);
+      scoped.setItem('preferences', [...others, pair].join('; '));
+    },
   });
   const read = key => JSON.parse(localStorage.getItem(key) || '{}');
   window.addEventListener('pageshow', event => {
@@ -54,9 +61,16 @@
   const inbox = new URL('./', location.href).href;
   const link = c => new URL('review.html?case=' + c.id + (options.guide === false ? '' : '#story'), inbox).href;
   window.demoReviewLink = value => cases.some(c => link(c) === value) ? value : '';
-  const pluginNames = {guide:'Guided Review', visuals:'Visual comparisons', reactions:'Reactions',
-    delivery:'Review delivery', shortcuts:'Review shortcuts'};
+  const pluginNames = {
+    guide:['Guided Review', 'Обзор по главам'],
+    visuals:['Visual comparisons', 'Сравнение изображений'],
+    reactions:['Reactions', 'Реакции'],
+    questions:['Ask agent (simulated)', 'Спросить агента (демо)'],
+    delivery:['Review delivery', 'Отправка ревью'],
+    shortcuts:['Review shortcuts', 'Горячие клавиши'],
+  };
   const state = read(current.id);
+  const fresh = !state.comments;
   const comments = state.comments ??= [];
   const files = state.files ??= {};
   const persist = () => save(current.id, state);
@@ -64,10 +78,43 @@
   const head = c => (['e759de18','ce8754ca','d006dc19','af42a88d'][cases.indexOf(c)]).repeat(5);
   const base = '31415926'.repeat(5);
   const hint = document.createElement('span');
-  const notice = () => {
-    hint.textContent = review && state.sent ? 'Simulated · ' + state.sent + ' · Nothing sent' :
-      'Sample data · Nothing is sent';
+  const text = (en, ru) => window.crit.i18n.t(en, ru);
+  window.demoReceipt = decision => {
+    const ru = {Approve:'Одобрено', Comment:'Комментарий', 'Request Changes':'Запрошены правки'};
+    return text('Simulated · ' + decision + ' · Nothing sent',
+      'Демо · ' + (ru[decision] || decision) + ' · Ничего не отправлено');
   };
+  const notice = () => {
+    hint.textContent = review && state.sent ? window.demoReceipt(state.sent) :
+      text('Sample data · Nothing is sent', 'Примеры · Ничего не отправляется');
+  };
+  // The result is a one-use handoff to the same tab, never a URL parameter.
+  if (!review) {
+    const id = scoped.getItem('completed');
+    scoped.removeItem('completed');
+    const item = cases.find(c => c.id === id);
+    const saved = item && read(id);
+    const asked = scoped.getItem('asked');
+    scoped.removeItem('asked');
+    if (item && asked === id) window.demoResult = {...card(item), asked:true};
+    else if (saved?.finished) window.demoResult = {...card(item), sent:saved.sent};
+  }
+  function complete(verdict) {
+    state.finished = verdict;
+    persist();
+    scoped.setItem('completed', current.id);
+  }
+  if (review) window.addEventListener('crit-team-asked', () => {
+    scoped.setItem('completed',current.id);
+    scoped.setItem('asked',current.id);
+    location.replace(inbox);
+  });
+  if (review) window.addEventListener('crit-team-finished', () => location.replace(inbox));
+  function scenarioLabel(c, turns) {
+    const round = (c.round || 1) + turns;
+    return c.platform + (round > 1 ? text(' · Round ', ' · Раунд ') + round : '');
+  }
+
   function toolbar() {
     const bar = document.createElement('nav');
     bar.className = 'demo-bar';
@@ -77,8 +124,16 @@
       '<button class="btn btn-sm" type="button">Reset</button>' +
       '<a class="btn btn-sm" href="https://github.com/valeryvpetrov-dev/crit-team#install-from-source" target="_blank" rel="noopener noreferrer">Install Crit Team ↗</a>';
     const select = bar.querySelector('select');
+    if (window.crit.i18n.language === 'ru') {
+      bar.querySelector('strong').textContent = 'Демо';
+      bar.setAttribute('aria-label', 'Демо');
+      select.setAttribute('aria-label', 'Сценарий');
+      bar.querySelector('summary').textContent = 'Плагины';
+      bar.querySelector('button').textContent = 'Сбросить';
+      bar.querySelector('a').textContent = 'Установить Crit Team ↗';
+    }
     select.add(new Option('Inbox',''));
-    for (const c of cases) select.add(new Option(c.platform + (c.round ? ' · Round 2' : ''),c.id));
+    for (const c of cases) select.add(new Option(scenarioLabel(c, read(c.id).agent_turns || 0),c.id));
     select.value = review ? current.id : '';
     select.onchange = async () => {
       const chosen = cases.find(c => c.id === select.value);
@@ -87,13 +142,16 @@
       location.assign(chosen ? link(chosen) : inbox);
     };
     bar.querySelector('button').onclick = () => {
-      if (!confirm('Reset all four examples, including your comments and plugin choices?')) return;
+      if (!confirm(text('Reset all four examples, including your comments and plugin choices?', 'Сбросить все четыре примера, включая комментарии и выбор плагинов?'))) return;
       // A confirmed reset discards drafts. Skip both the native autosave and
       // the separate delivery confirmation for this navigation only.
+      const language = window.crit.i18n.language;
       resetting = true;
       for (const key of Object.keys(store)) {
         if (key.startsWith(prefix)) store.removeItem(key);
       }
+      // A language preference belongs to the tab, not a fictional review.
+      store.setItem(prefix + 'preferences', 'crit-settings=' + encodeURIComponent(JSON.stringify({language})));
       location.replace(inbox);
     };
     const menu = bar.querySelector('details');
@@ -104,12 +162,12 @@
       box.type = 'checkbox';
       box.checked = options[key] !== false;
       box.name = key;
-      item.append(box, label);
+      item.append(box, text(...label));
       form.append(item);
     }
     const apply = document.createElement('button');
     apply.className = 'btn btn-sm btn-primary';
-    apply.textContent = 'Apply';
+    apply.textContent = text('Apply', 'Применить');
     form.append(apply);
     form.onsubmit = async e => {
       e.preventDefault();
@@ -145,7 +203,7 @@
   function card(c) {
     const item = read(c.id);
     return {id:c.id, pin_key:c.id, generation:1, title:c.title, project:c.project, kind:c.platform,
-      head:head(c), round:c.round || 1, url:link(c), plugin:c.provider, own:c.own,
+      head:head(c), round:c.round || 1, agent_turns:item.agent_turns || 0, url:link(c), plugin:c.provider, own:c.own,
       state:item.finished ? 'finished' : c.own ? 'open' : 'assigned', verdict:item.finished,
       followup:c.round ? 'revision' : '', priority:c.round ? 3 : 2, estimate_minutes:c.minutes};
   }
@@ -204,21 +262,21 @@
         {before:illustration(false), after:illustration(true)} : undefined,
     }))};
   const session = {mode:'git', vcs_name:'git', branch:'example/' + c.id, base_ref:base, base_branch_name:'main',
-    review_round:c.round || 1, available_scopes:['all'], files:changes.map(x => x.meta),
+    review_round:c.round || 1, agent_turns:state.agent_turns || 0, available_scopes:['all'], files:changes.map(x => x.meta),
     review_comments:comments, cwd:c.project, repo_name:c.project, session_key:'demo-' + c.id,
     focus:{kind:'range', base_sha:base, head_sha:head(c), diff_scope:'layer', label:c.round ? 'Since round 1' : 'main'},
     story:options.guide === false ? undefined : story};
   const packages = ['review-editor'];
   if (options.delivery !== false && c.provider) packages.push('review-delivery');
   if (options.shortcuts !== false) packages.push('review-shortcuts');
-  const team = {can_guide:false, inbox, provider:c.provider || '', workflow:false, own:!!c.own,
+  const team = {simulated:true, ask_agent:!state.finished && options.questions !== false, can_guide:false, inbox, provider:c.provider || '', workflow:false, own:!!c.own,
     packages, custom_reactions:true, source_base:base, source_head:head(c), reactions:options.reactions === false ? null :
       {'👍':'Helpful feedback','🔍':'Check the code','🧪':'Cover with tests','❓':'Explain further'}};
   const ok = data => Response.json(data);
   const missing = () => new Response('Unavailable in this demo', {status:404});
   const all = () => [...comments,...Object.values(files).flat()];
   function created(body) {
-    return {...body,id:crypto.randomUUID(),author:'You',created_at:stamp(),replies:[]};
+    return {...body,review_round:session.review_round,agent_turns:session.agent_turns,id:crypto.randomUUID(),author:'You',created_at:stamp(),replies:[]};
   }
   function mutation(data) {
     persist();
@@ -226,6 +284,19 @@
   }
   const discussions = [{thread_id:'example',resolvable:true,path:c.path,line:2,side:'new',messages:[
         {author:'Reviewer',body:c.question},...(c.round ? [{author:'Author',body:'Fixed the boundary and added a test.'}] : [])]}];
+  if (fresh && c.id === 'api') {
+    const earlier = (body, answer) => ({
+      ...created({body}), review_round:1, carried_forward:true, agent_only:true, resolved:true, scope:'review',
+      replies:[{...created({body:answer}), review_round:1, agent_answer:true, author:'Demo agent'}],
+    });
+    const opening = earlier('When do bookings open?', 'Bookings start at 10:00.');
+    const closing = earlier('Can I book at closing time?', 'Yes, 16:00 is included.');
+    closing.resolved = false;
+    closing.replies.push({...created({body:'No. The last whole hour is 15:00.'}),
+      author:'Demo agent',agent_answer:true,change_reason:'booking/hours.py now checks hour < 16 instead of hour <= 16.'});
+    comments.push(opening, closing);
+  }
+
   function delivery(data) {
     const body = data.message?.trim() || '';
     const notes = comments.filter(n => !n.agent_only && !n.resolved).map(n => n.body);
@@ -266,7 +337,7 @@
       case 'reviews': return ok({reviews:cases.map(card),refresh:30,errors:[]});
       case 'session': return ok(session);
       case 'story': return ok(session.story || null);
-      case 'config': return ok({team_enabled:true,author:'You', integrations:[], version:'0.25.1-team.23',agent_name:'Demo'});
+      case 'config': return ok({team_enabled:true,author:'You', integrations:[], version:'0.25.1-team.24',agent_name:'Demo'});
       case 'team/config': return ok(team);
       case 'team/discussions': return ok(discussions);
       case 'file': return file ? ok({...file.meta,content:file.content}) : missing();
@@ -277,8 +348,20 @@
         if (route !== 'comments' && !file) return missing();
         const list = file ? files[path] ??= [] : comments;
         if (method === 'GET') return ok(list);
-        const note = created(body);
+        const note = created(file ? body : {...body,scope:'review'});
         list.push(note);
+        return mutation(note);
+      }
+      case 'team/ask': {
+        const note = (body.path ? files[body.path] : comments)?.find(item => item.id === body.id);
+        const last = note?.replies.at(-1);
+        if (state.finished || !team.ask_agent || method !== 'POST' || !note || (!note.agent_only && (body.path || !note.story_ref)) || note.resolved || note.carried_forward ||
+            note.body !== body.body || body.round !== session.review_round || body.agent_turns !== session.agent_turns || last?.agent_answer ||
+            (last?.id || '') !== body.last) return missing();
+        state.agent_turns = ++session.agent_turns;
+        document.querySelector('.demo-bar select').selectedOptions[0].text = scenarioLabel(c, state.agent_turns);
+        note.agent_only = true;
+        note.replies.push({...created({body:c.explanation + ' ' + c.risk}),agent_answer:true,author:'Demo agent'});
         return mutation(note);
       }
       case 'team/reaction': {
@@ -289,16 +372,21 @@
         return mutation({reaction:target.reaction});
       }
       case 'team/delivery/delivery.preview': return delivery(body);
-      case 'team/delivery/delivery.send':
-        if (body.confirmation !== 'simulation') return missing();
-        state.sent = {approve:'Approve',comment:'Comment','request-changes':'Request Changes'}[body.event];
-        notice();
-        return mutation({sent:true});
+      case 'team/delivery/delivery.send': {
+        const outcomes = {approve:['Approve','approved'], comment:['Comment','commented'],
+          'request-changes':['Request Changes','changes_requested']};
+        if (body.confirmation !== 'simulation' || !Object.hasOwn(outcomes,body.event)) return missing();
+        const [label,verdict] = outcomes[body.event];
+        state.sent = label;
+        complete(verdict);
+        // Let the plugin clear its draft before the browser checks beforeunload.
+        setTimeout(() => location.replace(inbox), 0);
+        return ok({sent:true});
+      }
       case 'finish': {
         const approved = !all().some(x => !x.resolved);
-        state.finished = approved ? 'approved' : 'changes_requested';
-        persist();
-        setTimeout(() => location.assign(inbox), 650);
+        delete state.sent;
+        complete(approved ? 'approved' : 'changes_requested');
         return ok({approved, prompt:'Demo complete. No feedback was sent.'});
       }
       case 'code-fonts': case 'commits': return ok([]);
@@ -314,6 +402,7 @@
         note.resolved = body.resolved ?? !note.resolved;
         return mutation(note);
       }
+      if ((!file || note.agent_only) && note.resolved && note.replies.length) return missing();
       if (action === 'replies' && !reply) {
         note.replies.push(created(body));
         return mutation(note);
