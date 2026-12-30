@@ -5,11 +5,31 @@
   const review = ref.pathname.endsWith('/review.html');
   const current = cases.find(c => c.id === ref.searchParams.get('case')) || cases[0];
   const prefix = 'crit-playground-v1:';
-  const store = window.sessionStorage;
+  let store;
+  try {
+    store = window.sessionStorage;
+    store.setItem(prefix + 'probe','1');
+    store.removeItem(prefix + 'probe');
+  } catch {
+    // Don't let the normal UI try its local API when site storage is blocked.
+    window.fetch = async () => new Response(null, {status:503});
+    document.addEventListener('DOMContentLoaded', event => {
+      event.stopImmediatePropagation();
+      const message = document.createElement('p');
+      message.setAttribute('role','alert');
+      message.textContent = 'This demo needs tab storage. Allow site data for this page and reload, or try another browser.';
+      document.body.replaceChildren(message);
+    }, {capture:true});
+    return;
+  }
+  let resetting = false;
+  window.addEventListener('beforeunload', e => {
+    if (resetting) e.stopImmediatePropagation();
+  }, true);
   // Scope native pins and drafts to this tab, without touching unrelated data.
   const scoped = {
     getItem:key => store.getItem(prefix + key),
-    setItem:(key, value) => store.setItem(prefix + key, value),
+    setItem:(key, value) => { if (!resetting) store.setItem(prefix + key, value); },
     removeItem:key => store.removeItem(prefix + key),
     key:i => Object.keys(store).filter(k => k.startsWith(prefix))[i]?.slice(prefix.length) ?? null,
     get length() { return Object.keys(store).filter(k => k.startsWith(prefix)).length; },
@@ -62,6 +82,9 @@
     };
     bar.querySelector('button').onclick = () => {
       if (!confirm('Reset all four examples, including your comments and plugin choices?')) return;
+      // A confirmed reset discards drafts. Skip both the native autosave and
+      // the separate delivery confirmation for this navigation only.
+      resetting = true;
       for (const key of Object.keys(store)) {
         if (key.startsWith(prefix)) store.removeItem(key);
       }
@@ -90,6 +113,14 @@
       location.reload();
     };
     menu.querySelector('.demo-options').append(form);
+    const fitMenu = () => {
+      if (!menu.open) return;
+      const panel = form.parentElement;
+      const room = innerHeight - panel.getBoundingClientRect().top - 8;
+      panel.style.maxHeight = Math.max(70,room) + 'px';
+    };
+    menu.addEventListener('toggle',fitMenu);
+    window.addEventListener('resize',fitMenu);
     document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.open = false; });
     menu.onkeydown = e => {
       if (e.key === 'Escape') { menu.open = false; menu.querySelector('summary').focus(); }
@@ -102,7 +133,7 @@
 
   function card(c) {
     const item = read(c.id);
-    return {id:c.id, generation:1, title:c.title, project:c.project, kind:c.platform,
+    return {id:c.id, pin_key:c.id, generation:1, title:c.title, project:c.project, kind:c.platform,
       head:head(c), round:c.round || 1, url:link(c), plugin:c.provider, own:c.own,
       state:item.finished ? 'finished' : c.own ? 'open' : 'assigned', verdict:item.finished,
       followup:c.round ? 'revision' : '', priority:c.round ? 3 : 2, estimate_minutes:c.minutes};
@@ -248,7 +279,7 @@
       case 'team/delivery/delivery.preview': return delivery(body);
       case 'team/delivery/delivery.send':
         if (body.confirmation !== 'simulation') return missing();
-        state.sent = body.event;
+        state.sent = {approve:'Approve',comment:'Comment','request-changes':'Request Changes'}[body.event];
         notice();
         return mutation({sent:true});
       case 'finish': {

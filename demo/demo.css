@@ -5,7 +5,7 @@
 .demo-bar a{margin-left:auto;text-decoration:none}
 .demo-bar details{position:relative}
 .demo-bar summary{cursor:pointer;list-style:none}
-.demo-bar .demo-options{position:absolute;background:var(--crit-bg-card);box-shadow:0 6px 22px #0002;border:1px solid var(--crit-border);border-radius:var(--crit-r-md);padding:12px;min-width:184px;left:0;top:calc(100% + 6px);z-index:110}
+.demo-bar .demo-options{position:absolute;box-sizing:border-box;overflow-y:auto;background:var(--crit-bg-card);box-shadow:0 6px 22px #0002;border:1px solid var(--crit-border);border-radius:var(--crit-r-md);padding:12px;min-width:184px;left:0;top:calc(100% + 6px);z-index:110}
 .demo-options label{display:flex;gap:8px;padding:6px;align-items:center;cursor:pointer}
 .demo-options button{margin-top:8px}
 @media(max-width:720px){.demo-bar{gap:5px}.demo-bar span{order:5;flex:1 0 46%;font-size:11px}.demo-bar a{order:6}.demo-bar .demo-options{left:auto;right:-12px}.demo-bar select{max-width:114px}}

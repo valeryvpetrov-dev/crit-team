@@ -63,6 +63,10 @@ for path in (WEB / 'pierre').glob('*.js.gz'):
 copy(WEB / 'pierre/languages.json', 'pierre/languages.json')
 
 # Only rewrite module locations in the generated copy, never in the app.
+shared = replace((WEB / 'crit-shared.js').read_text(),
+                 "Agent notified. Copy the prompt below if it wasn't listening.",
+                 "Saved in this tab. No agent was contacted.")
+(out / 'crit-shared.js').write_text(shared)
 team = replace((WEB / 'crit-team.js').read_text(), "'/api/team/reactions.js'", "'./reactions.js'")
 team = replace(team, "'/api/team/extensions/' + encodeURIComponent(name)",
                "'./' + encodeURIComponent(name) + '.js'")
