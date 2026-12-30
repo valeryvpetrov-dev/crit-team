@@ -1,0 +1,1 @@
+var e=()=>{throw new Error("@pierre/highlights is not bundled in Crit; use preferredHighlighter 'shiki-js'")},r=class{constructor(){e()}},o=e,s=()=>!1,n=e,i={};export{r as a,o as b,s as c,n as d,i as e};
