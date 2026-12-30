@@ -43,7 +43,11 @@
   });
   const read = key => JSON.parse(localStorage.getItem(key) || '{}');
   window.addEventListener('pageshow', event => {
-    if (event.persisted) location.reload();
+    if (event.persisted) {
+      // A stale page in the back/forward cache must never replay old drafts.
+      resetting = true;
+      location.reload();
+    }
   });
   const save = (key, value) => localStorage.setItem(key, JSON.stringify(value));
   const options = read('plugins');
@@ -76,8 +80,10 @@
     select.add(new Option('Inbox',''));
     for (const c of cases) select.add(new Option(c.platform + (c.round ? ' · Round 2' : ''),c.id));
     select.value = review ? current.id : '';
-    select.onchange = () => {
+    select.onchange = async () => {
       const chosen = cases.find(c => c.id === select.value);
+      select.value = review ? current.id : '';
+      if (review && !await window.crit.team.drain()) return;
       location.assign(chosen ? link(chosen) : inbox);
     };
     bar.querySelector('button').onclick = () => {
@@ -105,8 +111,13 @@
     apply.className = 'btn btn-sm btn-primary';
     apply.textContent = 'Apply';
     form.append(apply);
-    form.onsubmit = e => {
+    form.onsubmit = async e => {
       e.preventDefault();
+      menu.open = false;
+      if (review && !await window.crit.team.drain()) {
+        for (const key of Object.keys(pluginNames)) form.elements[key].checked = options[key] !== false;
+        return;
+      }
       for (const key of Object.keys(pluginNames)) options[key] = form.elements[key].checked;
       save('plugins', options);
       if (review) history.replaceState(null, '', link(current));
@@ -218,6 +229,7 @@
   function delivery(data) {
     const body = data.message?.trim() || '';
     const notes = comments.filter(n => !n.agent_only && !n.resolved).map(n => n.body);
+    if (data.event === 'request-changes' && !body) return new Response('message_required',{status:409});
     const drafts = [];
     const inline = [];
     for (const [path, list] of Object.entries(files)) {

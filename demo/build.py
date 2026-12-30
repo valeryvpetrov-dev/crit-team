@@ -2,6 +2,7 @@
 import base64
 import gzip
 import hashlib
+import json
 from pathlib import Path
 import re
 import sys
@@ -44,6 +45,43 @@ def page(path):
     return replace(html, '<head>', '<head>\n' + head.replace('SCRIPT_HASHES', trusted))
 
 
+def notices():
+    """Collect license texts for the vendored runtime and its locked packages."""
+    packages = json.loads((ROOT / 'package-lock.json').read_text())['packages']
+    pending = ['dompurify', 'markdown-it', '@sanity/diff-match-patch', '@pierre/diffs', 'shiki']
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        key = 'node_modules/' + name
+        package = packages[key]
+        for dependency in package.get('dependencies', {}):
+            nested = name + '/node_modules/' + dependency
+            pending.append(nested if 'node_modules/' + nested in packages else dependency)
+        folder = ROOT / key
+        metadata = folder / 'package.json'
+        if not metadata.is_file() or json.loads(metadata.read_text())['version'] != package['version']:
+            raise ValueError(f'Run npm ci --ignore-scripts to install the locked version of {name}')
+        yield f"{metadata.parent.name if '/node_modules/' in name else name} {package['version']} ({package['license']})"
+        if name == 'lru_map':
+            text = (folder / 'README.md').read_text().split('# MIT license', 1)[1]
+            if 'Permission is hereby granted' not in text:
+                raise ValueError(f'Missing license for {name}')
+            yield text
+            continue
+        files = sorted(f for f in folder.iterdir()
+                       if f.name.lower().startswith(('license', 'licence', 'notice', 'copyright')))
+        if not any(f.name.lower().startswith(('license', 'licence')) for f in files):
+            raise ValueError(f'Missing license for {name}')
+        for file in files:
+            if file.is_symlink() or not file.is_file() or not file.stat().st_size:
+                raise ValueError(file.name)
+            yield file.read_text()
+
+
+(out / 'THIRD-PARTY-NOTICES.txt').write_text('\n\n'.join(notices()))
 for name in ['demo.css', 'demo.js', 'cases.js']:
     copy(HERE / name)
 copy(ROOT / 'LICENSE')

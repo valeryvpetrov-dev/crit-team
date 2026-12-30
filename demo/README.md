@@ -17,12 +17,15 @@ The builder copies the production review shell, Inbox, Pierre renderer, theme an
 
 ## Build and test
 
-From the repository root with Python 3.9 or later, choose a new output directory.
+From the repository root with Python 3.9 or later and npm, choose a new output directory.
 
 ```sh
+npm ci --ignore-scripts
 python3 -B demo/build.py dist/playground
 python3 -m http.server 8000 --bind 127.0.0.1 --directory dist/playground
 ```
+
+The builder reads license and notice files from the locked npm packages. Only static files go into the output directory.
 
 Open [the local demo](http://127.0.0.1:8000/). The server must serve JavaScript modules with their normal MIME type. The build expands the vendored Pierre assets, so no compression configuration is needed.
 

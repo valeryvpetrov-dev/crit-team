@@ -1,7 +1,7 @@
 // Exercise the generated public files at a project subpath with no API server.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync} from 'node:fs';
+import {mkdtempSync, readFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from '../e2e/node_modules/playwright/index.mjs';
@@ -12,6 +12,8 @@ const base = 'https://example.invalid/crit-team/';
 let browser;
 try {
   execFileSync('python3', ['-B','demo/build.py',root]);
+  const licenses = readFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),'utf8');
+  assert.ok(licenses.includes(readFileSync('node_modules/markdown-it/LICENSE','utf8')));
   browser = await chromium.launch({executablePath:process.env.CRIT_TEAM_BROWSER || undefined});
   const page = await browser.newPage({locale:'en-US',viewport:{width:1380,height:840},colorScheme:'light'});
   page.setDefaultTimeout(5000);
@@ -49,6 +51,10 @@ try {
   const publish = async decision => {
     await button('Review').click();
     await button(decision).click();
+    if (decision === 'Request Changes') {
+      await button('Preview').click();
+      await page.getByText('Add an overall message explaining the requested changes.').waitFor();
+    }
     await page.getByRole('textbox',{name:'Overall message'}).fill('Check the boundary.');
     await button('Preview').click();
     await page.getByText(/Simulation only/).waitFor();
@@ -64,6 +70,7 @@ try {
       assert.match(preview,/Resolve this discussion/);
     }
     await button('Send review').click();
+    await page.getByText(/Review sent. Finish the local round/).waitFor();
     await page.getByText('Simulated · ' + decision + ' · Nothing sent',{exact:true}).waitFor();
   };
   await page.goto(base);
@@ -174,6 +181,15 @@ try {
   await button('Review').click();
   await page.getByRole('textbox',{name:'Overall message'}).fill('Unsaved delivery draft');
   await page.keyboard.press('Escape');
+  await scenario.selectOption('android');
+  assert.equal(await scenario.inputValue(),'web');
+  await page.getByText(/Preview and send or discard/).waitFor();
+  await page.locator('.demo-bar summary').click();
+  await page.getByLabel('Guided Review',{exact:true}).uncheck();
+  await button('Apply').click();
+  await page.locator('.demo-bar summary').click();
+  assert.ok(await page.getByLabel('Guided Review',{exact:true}).isChecked());
+  await page.locator('.demo-bar summary').click();
   const dialogs = [];
   const accept = async d => { dialogs.push(d.type()); await d.accept(); };
   page.on('dialog',accept);
