@@ -105,6 +105,11 @@ try {
   await page.setViewportSize({width:1380,height:840});
   await button('Начать ревью').click();
   await button('Обсудить главу').waitFor();
+  // Creating a comment seeds templates. Their cookies must not erase the language.
+  await button('Обсудить главу').click();
+  await page.getByRole('textbox',{name:'Комментарий к главе'}).waitFor();
+  await page.reload();
+  await page.locator('html[lang=ru] #teamPublish').waitFor();
   await page.locator('#settingsToggle').click();
   assert.equal(await language.inputValue(), 'ru');
   await language.selectOption('en');

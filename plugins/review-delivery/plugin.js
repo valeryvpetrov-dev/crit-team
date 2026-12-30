@@ -200,7 +200,9 @@ window.CritReviewDelivery = (() => {
         }
       }
       const count = threads.size;
-      title.textContent = (checked || own || expanded ? events[decision] : uiText('Review', 'Ревью')) + uiText(' on ', ' в ') + forge + (count ? ' · ' + count + (count === 1 ? uiText(' discussion', ' обсуждение') : uiText(' discussions', ' обсуждений')) : '');
+      const discussions = count ? uiText(count + (count === 1 ? ' discussion' : ' discussions'), 'Обсуждения · ' + count) : '';
+      title.textContent = (checked || own || expanded ? events[decision] : uiText('Review', 'Ревью')) +
+        uiText(' on ', ' в ') + forge + (discussions ? ' · ' + discussions : '');
       back.hidden = !checked;
       tools.hidden = Boolean(checked);
       discard.hidden = !pending();

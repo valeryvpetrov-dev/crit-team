@@ -229,11 +229,26 @@ window.crit.team = (() => {
     document.addEventListener('focusin', dismiss);
   }
 
+  function closeQuestions(round) {
+    if (!source || round !== api.round()) return;
+    source.ask_closed_round = round;
+    document.querySelectorAll('[data-team-ask]').forEach(button => button.remove());
+  }
+
+  // Another tab can finish this round. Do not navigate this tab or clear its drafts.
+  async function syncQuestions() {
+    if (!source?.ask_agent && !source?.ask_closed_round) return;
+    try {
+      const response = await fetch('/api/team/config');
+      if (response.ok) {
+        const {ask_closed_round:round} = await response.json();
+        if (round) closeQuestions(round);
+      }
+    } catch { /* The daemon also checks the receipt on every request. */ }
+  }
+
   function finished() {
-    if (source?.ask_agent) {
-      source.ask_closed_round = api.round();
-      document.querySelectorAll('[data-team-ask]').forEach(button => button.remove());
-    }
+    if (source?.ask_agent || source?.ask_closed_round) closeQuestions(api.round());
     window.dispatchEvent(new Event('crit-team-finished'));
     if (viewer) viewer.postMessage({type:'finished'});
     else if (inboxReturn) location.replace(inboxReturn);
@@ -801,7 +816,7 @@ window.crit.team = (() => {
     parent.appendChild(bar);
   }
 
-  return {init, drain, finished, ready:() => delivery?.ready(), hasDelivery:() => Boolean(delivery),
+  return {init, drain, finished, syncQuestions, ready:() => delivery?.ready(), hasDelivery:() => Boolean(delivery),
     panelClosed:() => delivery?.panelClosed(), showComments:() => delivery?.showComments(),
     sourceThread, sourceAnnotations, workflow:() => workflow, feedback, question, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
     hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, refreshSourceDiscussions, guideProgress};

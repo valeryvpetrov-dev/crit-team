@@ -226,9 +226,15 @@ try {
   await page.getByText(other.title, {exact:true}).first().waitFor();
   // Hold the answer indefinitely. Only the acknowledgement crosses the
   // wire in this viewer test. The daemon test covers the actual command.
-  await page.route('**/api/team/config*', async route => {
-    const response = await route.fetch();
-    await route.fulfill({response, json:{...await response.json(), ask_agent:true}});
+  // The protected *.localhost origin is resolved by Chromium, not Node.
+  await page.addInitScript(() => {
+    if (window.parent === window) return;
+    const original = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (!response.ok || new URL(response.url || location.href).pathname !== '/api/team/config') return response;
+      return Response.json({...await response.json(), ask_agent:true});
+    };
   });
   await page.route('**/api/team/ask', route => route.fulfill({status:202}));
   await page.getByText(other.title, {exact:true}).first().click();
@@ -239,7 +245,7 @@ try {
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({body:'Why these hours?',story_ref:'overview'})})).json();
     const actions = document.createElement('span');
-    body.prepend(actions);
+    body.querySelector('#finishBtn').before(actions);
     window.crit.team.question(actions,question,'');
     return card.id;
   });

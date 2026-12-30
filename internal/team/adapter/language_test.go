@@ -30,7 +30,8 @@ func TestLanguagePreference(t *testing.T) {
 		{`"de"`, "application/json", "ru", 400},
 		{`"en"`, "text/plain", "ru", 400},
 		{`"en" "ru"`, "application/json", "ru", 400},
-		{strings.Repeat("x", 100), "application/json", "ru", 400},
+		{`"en"` + strings.Repeat(" ", 61), "application/json", "ru", 400},
+		{`"en"` + strings.Repeat(" ", 60), "application/json", "en", 204},
 		{`"en"`, "application/json", "en", 204},
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/api/team/language", strings.NewReader(tc.body))

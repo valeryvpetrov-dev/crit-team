@@ -424,3 +424,65 @@ test('a general comment or edit blocks navigation in the minimal profile', async
   assert.equal(await ctx.window.crit.team.drain(),false);
   assert.equal(focused,2);
 });
+
+test('a background reply preserves another review edit without the editor plugin', () => {
+  const {ctx,Element} = setup();
+  delete ctx.window.CritReviewEditor;
+  const section = new Element();
+  section.classList = {toggle() {}};
+  section.querySelector = () => null;
+  ctx.document.getElementById = () => section;
+  const edit = {value:'Still typing'};
+  let restored;
+  Object.assign(ctx,{
+    reviewCommentEditingId:'mine', reviewCommentFormActive:true,
+    reviewComments:[{id:'mine',body:'Original'}, {id:'other',replies:[{body:'Answer'}]}],
+    formTextarea:key => key === 'review:mine' ? edit : null,
+    focusedCommitCtl:()=>null, isReviewConversationCollapsed:()=>false, buildCommitContextCard:()=>null,
+    ICON_CHEVRON_DOWN:'', ICON_REVIEW_CONVERSATION:'',
+    createReviewConversationCard:()=>new Element(),
+    createReviewCommentEditor:(comment,text)=>{ restored = text ?? comment.body; return new Element(); },
+  });
+  ctx.window.crit.team = {refreshThreads() {}, renderDiscussions() {}};
+  vm.runInContext(hostFunction('renderReviewConversation'),ctx);
+  for (const text of ['Still typing','']) {
+    edit.value = text;
+    ctx.renderReviewConversation();
+    assert.equal(restored,text);
+  }
+});
+
+test('Finish hides Ask in both tabs and a late receipt cannot disable a new round', async () => {
+  const {ctx,Element} = setup();
+  const buttons = [];
+  let round = 1;
+  let closed;
+  ctx.window.parent = ctx.window;
+  ctx.window.crit.teamUI = {button:()=>new Element()};
+  ctx.window.dispatchEvent = () => {};
+  ctx.Event = Event;
+  ctx.document.getElementById = () => new Element();
+  ctx.document.querySelectorAll = () => buttons;
+  ctx.fetch = async url => ({ok:true,json:async()=>url === '/api/team/config'
+    ? {ask_agent:!closed,ask_closed_round:closed,can_guide:false} : []});
+  vm.runInContext(source('crit-team.js'),ctx);
+  const team = ctx.window.crit.team;
+  await team.init({round:()=>round});
+  const render = () => team.question({before:b=>buttons.push(b)},{story_ref:'overview',replies:[]},'');
+  render();
+  assert.equal(buttons.length,1);
+  closed = 1;
+  await team.syncQuestions();
+  assert.ok(buttons[0].removed);
+  render();
+  assert.equal(buttons.length,1);
+  round++;
+  render();
+  await team.syncQuestions();
+  assert.equal(buttons.length,2);
+  assert.ok(!buttons[1].removed);
+  team.finished();
+  assert.ok(buttons[1].removed);
+  render();
+  assert.equal(buttons.length,2);
+});

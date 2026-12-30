@@ -39,7 +39,14 @@
   // The installed UI stores preferences in cookies. Keep them out of Pages requests.
   Object.defineProperty(document, 'cookie', {
     get:() => scoped.getItem('preferences') || '',
-    set:value => scoped.setItem('preferences', value.split(';')[0]),
+    set:value => {
+      // Template edits and UI preferences use separate cookie names.
+      const pair = value.split(';')[0];
+      const name = pair.split('=')[0];
+      const others = (scoped.getItem('preferences') || '').split('; ')
+        .filter(item => item && item.split('=')[0] !== name);
+      scoped.setItem('preferences', [...others, pair].join('; '));
+    },
   });
   const read = key => JSON.parse(localStorage.getItem(key) || '{}');
   window.addEventListener('pageshow', event => {

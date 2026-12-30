@@ -5711,7 +5711,7 @@
     textarea.dir = 'auto';
     textarea.dataset.formKey = formObj.formKey;
     if (opts.initialBody) textarea.value = opts.initialBody;
-    if (window.CritReviewEditor && typeof formObj.draftBody === 'string') textarea.value = formObj.draftBody;
+    if (typeof formObj.draftBody === 'string') textarea.value = formObj.draftBody;
     if (formObj.filePath && !formObj.editingId && !opts.onSubmit) {
       window.crit.team?.request(header, formObj, textarea);
     }
@@ -5736,7 +5736,7 @@
 
     if (!opts.onSubmit) {
       textarea.addEventListener('input', function() {
-        if (window.CritReviewEditor) formObj.draftBody = textarea.value;
+        formObj.draftBody = textarea.value;
         debouncedSaveDraft(textarea.value, formObj);
       });
     }
@@ -6906,7 +6906,7 @@
     // behavior — only protect non-empty text so refreshAfterReplyChange and
     // sibling state changes don't blow away the user's typing.
     let pendingNewDraft = '';
-    const edit = window.CritReviewEditor && reviewCommentEditingId
+    const edit = reviewCommentEditingId
       ? formTextarea('review:' + reviewCommentEditingId)?.value : undefined;
     const existingNewTa = section.querySelector('.comment-form[data-form-key="review:new"] textarea');
     if (existingNewTa && existingNewTa.value && existingNewTa.value.trim()) {
@@ -8152,6 +8152,7 @@
     let sseErrorCount = 0;
 
     const conn = window.crit.sse.createSSE('/api/events', {
+      'finish': () => window.crit.team?.syncQuestions?.(),
       'file-changed': async function() {
       try {
         // Clear commit filter on round-complete
