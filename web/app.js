@@ -6213,9 +6213,7 @@
 
     const resolveBtn = document.createElement('button');
     resolveBtn.className = 'resolve-btn';
-    resolveBtn.title = uiText('Resolve', 'Закрыть обсуждение');
-    resolveBtn.setAttribute('aria-label', 'Resolve thread');
-    resolveBtn.innerHTML = ICON_RESOLVE + '<span>Resolve</span>';
+    labelResolution(resolveBtn, false);
     resolveBtn.addEventListener('click', function() {
       if (resolveBtn.disabled) return;
       resolveBtn.disabled = true;
@@ -6764,6 +6762,13 @@
     return el;
   }
 
+  function labelResolution(button, resolved) {
+    const label = resolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение');
+    button.title = label;
+    button.setAttribute('aria-label', resolved ? uiText('Unresolve thread', label) : uiText('Resolve thread', label));
+    button.innerHTML = (resolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + label + '</span>';
+  }
+
   async function refreshReviewComments() {
     try {
       const res = await fetch('/api/comments');
@@ -6773,11 +6778,8 @@
           const comment = reviewComments.find(item => item.id === card.dataset.teamThread);
           const control = card.querySelector('.resolve-btn');
           if (!comment || !control) return;
-          const label = comment.resolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение');
           control.classList.toggle('resolve-btn--active', comment.resolved);
-          control.title = label;
-          control.setAttribute('aria-label', label + ' thread');
-          control.innerHTML = (comment.resolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + label + '</span>';
+          labelResolution(control, comment.resolved);
         });
       }
     } catch (err) {
@@ -6812,9 +6814,7 @@
     if (isResolved) {
       const unresolveBtn = document.createElement('button');
       unresolveBtn.className = 'resolve-btn resolve-btn--active';
-      unresolveBtn.title = uiText('Unresolve', 'Возобновить обсуждение');
-      unresolveBtn.setAttribute('aria-label', 'Unresolve thread');
-      unresolveBtn.innerHTML = ICON_UNRESOLVE + '<span>Unresolve</span>';
+      labelResolution(unresolveBtn, true);
       unresolveBtn.addEventListener('click', function(e) {
         e.stopPropagation();
         if (unresolveBtn.disabled) return;
@@ -6826,9 +6826,7 @@
     } else {
       const resolveBtn = document.createElement('button');
       resolveBtn.className = 'resolve-btn';
-      resolveBtn.title = uiText('Resolve', 'Закрыть обсуждение');
-      resolveBtn.setAttribute('aria-label', 'Resolve thread');
-      resolveBtn.innerHTML = ICON_RESOLVE + '<span>Resolve</span>';
+      labelResolution(resolveBtn, false);
       resolveBtn.addEventListener('click', function(e) {
         e.stopPropagation();
         if (resolveBtn.disabled) return;
@@ -7116,13 +7114,11 @@
     replyEl.appendChild(btnRow);
 
     const inStory = !!replyEl.closest('.crit-team-notes');
-    if (inStory || window.CritReviewEditor) storyReplyEdits.set(replyId, {page:inStory ? storyView : null, field:textarea, actions:btnRow, discard:closeEdit});
+    storyReplyEdits.set(replyId, {page:inStory ? storyView : null, field:textarea, actions:btnRow, discard:closeEdit});
     function closeEdit() {
-      if (inStory || window.CritReviewEditor) {
-        storyReplyEdits.delete(replyId);
-        textarea.replaceWith(bodyEl);
-        btnRow.remove();
-      }
+      storyReplyEdits.delete(replyId);
+      textarea.replaceWith(bodyEl);
+      btnRow.remove();
       refreshAfterReplyChange(filePath);
     }
     cancelBtn.addEventListener('click', closeEdit);
@@ -7388,9 +7384,7 @@
 
     const unresolveBtn = document.createElement('button');
     unresolveBtn.className = 'resolve-btn resolve-btn--active';
-    unresolveBtn.title = uiText('Unresolve', 'Возобновить обсуждение');
-    unresolveBtn.setAttribute('aria-label', 'Unresolve thread');
-    unresolveBtn.innerHTML = ICON_UNRESOLVE + '<span>Unresolve</span>';
+    labelResolution(unresolveBtn, true);
     unresolveBtn.addEventListener('click', function() {
       if (unresolveBtn.disabled) return;
       unresolveBtn.disabled = true;
@@ -7490,9 +7484,7 @@
     const resolveAction = isResolved ? 'unresolve' : 'resolve';
     const resolveBtn = document.createElement('button');
     resolveBtn.className = 'resolve-btn' + (isResolved ? ' resolve-btn--active' : '');
-    resolveBtn.title = isResolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение');
-    resolveBtn.setAttribute('aria-label', isResolved ? 'Unresolve thread' : 'Resolve thread');
-    resolveBtn.innerHTML = (isResolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + (isResolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение')) + '</span>';
+    labelResolution(resolveBtn, isResolved);
     resolveBtn.addEventListener('click', function(e) {
       e.stopPropagation();
       if (resolveBtn.disabled) return;
@@ -9861,7 +9853,7 @@
     reloadInFlight = (async function() {
       try {
         for (const [id, draft] of activeReplyForms) {
-          if ((!window.CritReviewEditor && !draft.page) || !draft.text.trim()) activeReplyForms.delete(id);
+          if (!draft.text.trim()) activeReplyForms.delete(id);
         }
         // Scope/base/commit changes can replace diff hunks without changing
         // the final file content hash. Cached Story clones are keyed by that

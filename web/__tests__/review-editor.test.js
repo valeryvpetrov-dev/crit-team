@@ -304,6 +304,7 @@ test('discard clears the virtualized reply and Edit remounts detached controls',
 
 test('discarding a detached reply edit restores the original body and removes Save', async () => {
   const {ctx,Element} = setup();
+  delete ctx.window.CritReviewEditor;
   const reply = new Element();
   const body = new Element();
   body.textContent = 'Original';

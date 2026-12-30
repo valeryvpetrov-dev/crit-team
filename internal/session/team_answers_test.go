@@ -1,7 +1,8 @@
 package session
 
 import (
-	"path/filepath"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -63,25 +64,33 @@ func TestTeamQuestionRejectsLateOrDuplicateAnswers(t *testing.T) {
 
 func TestTeamFailedQuestionDoesNotAdvanceRound(t *testing.T) {
 	s := newTestSession(t)
-	s.OutputDir = filepath.Join(s.RepoRoot, "main.go")
+	s.OutputDir = s.RepoRoot
+	// Acquire the file lock normally, then fail the atomic replacement.
+	if err := os.MkdirAll(ReviewPathsFor(s.critJSONPath()).Review, 0700); err != nil {
+		t.Fatal(err)
+	}
 	c := s.AddReviewCommentForAudience("Why?", "Reviewer", "", "overview", false)
 	matched, err := s.SaveTeamAnswers("", 1, []Comment{c}, []Reply{{Body: "Answer"}}, nil)
 	saved, pending := s.TeamQuestion("", c.ID)
-	if !matched || err == nil || !pending || len(saved.Replies) != 0 || s.AgentTurns != 0 {
+	if !matched || err == nil || !strings.Contains(err.Error(), "writing review file") || !pending || len(saved.Replies) != 0 || s.AgentTurns != 0 {
 		t.Fatalf("unexpected rollback: matched=%v, err=%v, saved=%+v", matched, err, saved)
 	}
 }
 
 func TestTeamFailedWriteRestoresAcceptedAnswerAndGuide(t *testing.T) {
 	s := newTestSession(t)
-	s.OutputDir = filepath.Join(s.RepoRoot, "main.go") // a regular file cannot hold the review
+	s.OutputDir = s.RepoRoot
+	// Acquire the file lock normally, then fail the atomic replacement.
+	if err := os.MkdirAll(ReviewPathsFor(s.critJSONPath()).Review, 0700); err != nil {
+		t.Fatal(err)
+	}
 	original := &Story{HeadSHA: "before"}
 	s.SetStory(original)
 	s.CarryTeamThreads([]Comment{{ID: "old", Resolved: true, Replies: []Reply{{ID: "accepted", Body: "Original", AgentAnswer: true}}}})
 	_, snapshot := s.TeamFinishSnapshot()
 	_, err := s.SaveTeamAnswers("", 1, snapshot.ReviewComments, []Reply{{Body: "Correction"}}, &Story{HeadSHA: "after"})
-	if err == nil {
-		t.Fatal("expected write error")
+	if err == nil || !strings.Contains(err.Error(), "writing review file") {
+		t.Fatalf("expected write error, got %v", err)
 	}
 	c, _ := s.FindReviewCommentByID("old")
 	if !c.Resolved || len(c.Replies) != 1 || c.Replies[0].Body != "Original" || s.GetStory().HeadSHA != "before" {

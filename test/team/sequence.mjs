@@ -69,11 +69,17 @@ try {
     return /^(127\.0\.0\.1|review-[a-f0-9]{24}\.localhost)$/.test(host) ? route.continue() : route.abort();
   });
   // Hold a real card in the preparation state until the test releases it.
-  let preparing = true, fork = false, missing = false;
+  let preparing = true, fork = false, missing = false, questionState;
   await page.route('**/api/reviews', async route => {
     const response = await route.fetch();
     const json = await response.json();
     if (missing) json.reviews = json.reviews.filter(card => card.project === other.project);
+    const pending = json.reviews.find(c => c.id === first.id);
+    if (pending && questionState) {
+      pending.round = 1;
+      if (questionState === 'pending') pending.agent_job = 'pending';
+      else pending.agent_turns = 1;
+    }
     const item = json.reviews.find(c => c.id === second.id);
     if (item && preparing) item.preparation = 'preparing';
     if (item && fork) json.reviews.push({...item, id:'sibling', title:'!4 Alternate hours', preparation:''});
@@ -143,6 +149,17 @@ try {
   missing = false;
   await page.locator('#refresh').click();
   await page.waitForSelector('#others .primary');
+  const firstCard = page.locator('#others li').filter({hasText:first.title});
+  await firstCard.waitFor();
+  questionState = 'pending';
+  await page.locator('#refresh').click();
+  await firstCard.waitFor({state:'detached'});
+  assert.equal(await page.locator('#count').textContent(), '1');
+  questionState = 'ready';
+  await page.locator('#refresh').click();
+  await firstCard.getByText('Round 2', {exact:true}).waitFor();
+  assert.equal(await page.locator('#count').textContent(), '2');
+  questionState = undefined;
   const frame = page.frameLocator('#viewer iframe');
   const ready = async expected => {
     await frame.locator('#finishBtn').waitFor();

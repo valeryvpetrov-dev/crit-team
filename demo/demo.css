@@ -13,12 +13,12 @@
 .header .demo-bar summary{margin:0}
 /* The initial local Approve button moves to More when the provider loads. */
 .header:has(#teamInboxLink[hidden]) #finishBtn { visibility:hidden }
-#teamPublish { display:inline-flex; gap:6px; align-items:center }
+.crit-team-actions:has(#teamPublish) { max-width:100%; min-width:0 }
+#teamPublish { display:inline-flex; flex-wrap:wrap; justify-content:flex-end; min-width:0; gap:6px; align-items:center }
 #teamPublish .btn { white-space:nowrap; padding:6px 10px }
 .header-right:has(#teamPublish) { flex-wrap:wrap; justify-content:flex-end; max-width:100% }
 @media(max-width:720px) {
   #teamPublish { gap:4px }
   #teamPublish .btn { font-size:12px; padding:5px 7px }
 }
-.demo-receipt { font-size:13px; color:var(--crit-fg-secondary) }
-.demo-receipt { margin-top:8px }
+.demo-receipt { font-size:13px; color:var(--crit-fg-secondary); margin-top:8px }

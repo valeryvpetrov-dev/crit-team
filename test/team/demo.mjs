@@ -92,6 +92,17 @@ try {
   await page.goto(base + 'review.html?case=api#story');
   await button('Начать ревью').waitFor();
   await button('Одобрить').waitFor();
+  await page.setViewportSize({width:360,height:800});
+  const decisions = page.locator('#teamPublish button:visible');
+  await decisions.evaluateAll(nodes => nodes.forEach(node => { node.style.fontSize = '18px'; }));
+  assert.equal(await decisions.count(), 3);
+  assert.ok(await decisions.evaluateAll(nodes => nodes.every(node => {
+    const rect = node.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight;
+  })));
+  await capture('mobile-ru-large');
+  await decisions.evaluateAll(nodes => nodes.forEach(node => { node.style.fontSize = ''; }));
+  await page.setViewportSize({width:1380,height:840});
   await button('Начать ревью').click();
   await button('Обсудить главу').waitFor();
   await page.locator('#settingsToggle').click();
@@ -216,6 +227,9 @@ try {
   await page.locator('#history summary').click();
   await page.locator('#history .commented').waitFor();
   await page.locator('#history').getByText('Round 3',{exact:true}).waitFor();
+  await loadCase('web');
+  assert.equal(await page.evaluate(async () => (await (await fetch('/api/team/config')).json()).ask_agent), false);
+  await page.goto(base);
   await loadCase('ios');
   await button('Start review').click();
   await page.locator('.delivery-reply textarea:visible').first().fill('Good catch.');

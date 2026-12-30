@@ -262,7 +262,7 @@
   const packages = ['review-editor'];
   if (options.delivery !== false && c.provider) packages.push('review-delivery');
   if (options.shortcuts !== false) packages.push('review-shortcuts');
-  const team = {simulated:true, ask_agent:options.questions !== false, can_guide:false, inbox, provider:c.provider || '', workflow:false, own:!!c.own,
+  const team = {simulated:true, ask_agent:!state.finished && options.questions !== false, can_guide:false, inbox, provider:c.provider || '', workflow:false, own:!!c.own,
     packages, custom_reactions:true, source_base:base, source_head:head(c), reactions:options.reactions === false ? null :
       {'👍':'Helpful feedback','🔍':'Check the code','🧪':'Cover with tests','❓':'Explain further'}};
   const ok = data => Response.json(data);
@@ -348,7 +348,7 @@
       case 'team/ask': {
         const note = (body.path ? files[body.path] : comments)?.find(item => item.id === body.id);
         const last = note?.replies.at(-1);
-        if (!team.ask_agent || method !== 'POST' || !note || (!note.agent_only && (body.path || !note.story_ref)) || note.resolved || note.carried_forward ||
+        if (state.finished || !team.ask_agent || method !== 'POST' || !note || (!note.agent_only && (body.path || !note.story_ref)) || note.resolved || note.carried_forward ||
             note.body !== body.body || body.round !== session.review_round || body.agent_turns !== session.agent_turns || last?.agent_answer ||
             (last?.id || '') !== body.last) return missing();
         state.agent_turns = ++session.agent_turns;
