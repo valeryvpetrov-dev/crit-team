@@ -131,6 +131,14 @@ func TestTeamCLIResolutionWinsBeforeWatcherRuns(t *testing.T) {
 	if err := SaveCritJSON(path, disk); err != nil {
 		t.Fatal(err)
 	}
+	// Simulate a filesystem where the CLI write and our write share a timestamp.
+	info, err := os.Stat(ReviewPathsFor(path).Review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.lastCritJSONMtime = info.ModTime()
+	s.mu.Unlock()
 	matched, err := s.SaveTeamAnswers("", 1, []Comment{before}, []Reply{{Body: "Late answer."}}, nil)
 	if err != nil || matched || s.AgentTurns != 0 {
 		t.Fatalf("stale answer: %v %v", matched, err)

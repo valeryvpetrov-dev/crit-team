@@ -230,6 +230,10 @@ window.crit.team = (() => {
   }
 
   function finished() {
+    if (source?.ask_agent) {
+      source.ask_closed_round = api.round();
+      document.querySelectorAll('[data-team-ask]').forEach(button => button.remove());
+    }
     window.dispatchEvent(new Event('crit-team-finished'));
     if (viewer) viewer.postMessage({type:'finished'});
     else if (inboxReturn) location.replace(inboxReturn);
@@ -574,10 +578,12 @@ window.crit.team = (() => {
 
   function question(actions, comment, path) {
     const last = comment.replies?.at(-1);
-    if (!source?.ask_agent || (!comment.agent_only && (path || !comment.story_ref)) || comment.resolved || comment.carried_forward ||
+    if (!source?.ask_agent && !source?.ask_closed_round) return;
+    if (source.ask_closed_round === api.round() || (!comment.agent_only && (path || !comment.story_ref)) || comment.resolved || comment.carried_forward ||
         comment.drifted || comment.live || comment.github_id || comment.gitlab_note_id || last?.agent_answer) return;
     const label = uiText('Ask agent', 'Спросить агента');
     const ask = ui.button(label);
+    ask.dataset.teamAsk = "";
     ask.title = uiText('Send this thread to your agent. Keep it out of the published review.',
       'Передать эту ветку агенту и исключить её из публикации.');
     ask.onclick = async event => {

@@ -397,3 +397,30 @@ test('a regular reply blocks navigation without the editor plugin, even in minim
     assert.equal(await ctx.window.crit.team.drain(),true);
   }
 });
+
+test('a general comment or edit blocks navigation in the minimal profile', async () => {
+  const {ctx,Element} = setup();
+  delete ctx.window.CritReviewEditor;
+  ctx.window.parent = ctx.window;
+  ctx.fetch = async () => ({ok:true,json:async()=>({minimal:true})});
+  const field = new Element();
+  let focused = 0;
+  field.focus = () => { focused++; };
+  field.closest = () => null;
+  ctx.window.dispatchEvent = () => {};
+  ctx.CustomEvent = class {};
+  ctx.document.querySelector = selector => selector.startsWith('#reviewConversation') ? field : null;
+  const init = app.slice(app.indexOf('await window.crit.team.init({'));
+  const bridge = init.slice(init.indexOf('editorReady:'),init.indexOf('editing:'));
+  await ctx.window.crit.team.init(vm.runInContext('({' + bridge + '})',ctx));
+  field.value = 'Draft';
+  assert.equal(await ctx.window.crit.team.drain(),false);
+  assert.equal(field.value,'Draft');
+  field.value = '';
+  assert.equal(await ctx.window.crit.team.drain(),true);
+  ctx.activeForms = [{formKey:'line'}];
+  ctx.formTextarea = () => field;
+  field.value = 'Unsaved line';
+  assert.equal(await ctx.window.crit.team.drain(),false);
+  assert.equal(focused,2);
+});

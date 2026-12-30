@@ -142,6 +142,13 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 		"ask_agent": s.questionCommand() != "", "workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
 		"packages": browserPackages(cfg, deliveryTarget(cfg, meta, card) != nil),
 		"provider": meta.Plugin, "own": meta.Own, "source_head": meta.Head, "source_base": meta.SourceBase}
+	if response["ask_agent"] == true {
+		_, err := (adapter.LocalStore{Home: s.homeDir}).Read(card.ID, card.Generation, card.Round)
+		if card.State != "open" || !errors.Is(err, os.ErrNotExist) {
+			response["ask_agent"] = false
+			response["ask_closed_round"] = card.Round
+		}
+	}
 	if _, err := cfg.UI("inbox"); err == nil {
 		store := adapter.LocalStore{Home: s.homeDir}
 		port := store.FramePort(r.URL.Query().Get("frame"))

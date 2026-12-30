@@ -1328,11 +1328,30 @@
       window.addEventListener('crit-team-error', event => showMiniToast(event.detail));
       await window.crit.team.init({
         busy: () => finishInFlight,
-        editorReady: (focus, recover) => window.CritReviewEditor?.ready({
-          forms:activeForms, field:formTextarea, replies:activeReplyForms,
-          cachedReply:id => pierreView?.annotationElement(pierreThreadKey(id))?.querySelector('.reply-textarea'),
-          cancel:cancelComment, cancelReview:cancelReviewCommentForm, notify:showMiniToast, focus, recover,
-        }) ?? true,
+        editorReady: (focus, recover) => {
+          if (window.CritReviewEditor) return window.CritReviewEditor.ready({
+            forms:activeForms, field:formTextarea, replies:activeReplyForms,
+            cachedReply:id => pierreView?.annotationElement(pierreThreadKey(id))?.querySelector('.reply-textarea'),
+            cancel:cancelComment, cancelReview:cancelReviewCommentForm, notify:showMiniToast, focus, recover,
+          });
+          // The general editor is not in activeForms. Neither type of draft
+          // can rely on the optional editor extension before a page change.
+          const general = document.querySelector('#reviewConversation .comment-form textarea');
+          if (general?.value.trim()) {
+            if (general.getClientRects().length) focus(general);
+            else recover(general.value, cancelReviewCommentForm);
+            return false;
+          }
+          for (const form of activeForms) {
+            const field = formTextarea(form.formKey);
+            const text = field?.value ?? form.draftBody ?? '';
+            if (!text.trim()) continue;
+            if (field?.getClientRects().length) focus(field);
+            else recover(text, () => cancelComment(form));
+            return false;
+          }
+          return true;
+        },
         editing: () => activeForms.length > 0 || activeReplyForms.size > 0,
         canAct: () => !finishInFlight && uiState === 'reviewing',
         changed: () => { userActedThisRound = true; },

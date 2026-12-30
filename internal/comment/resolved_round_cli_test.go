@@ -102,3 +102,30 @@ func TestAppendReply_NonResolvingClearsResolved(t *testing.T) {
 		}
 	})
 }
+
+func TestAppendReplyPreservesAcceptedTeamAnswer(t *testing.T) {
+	for _, scope := range []string{"file", "review"} {
+		t.Run(scope, func(t *testing.T) {
+			notes := []session.Comment{{ID: "note", Scope: scope, Resolved: true, ResolvedRound: 2,
+				Replies: []session.Reply{{ID: "answer", AgentAnswer: true, Body: "Accepted"}}}}
+			review := session.CritJSON{ReviewRound: 3}
+			if scope == "review" {
+				review.ReviewComments = notes
+			} else {
+				review.Files = map[string]session.CritJSONFile{"file.md": {Comments: notes}}
+			}
+			reply := func() error { return AppendReply(&review, "note", "New reply", "agent", "", false, "") }
+			if err := reply(); err == nil {
+				t.Fatal("accepted answer reopened")
+			}
+			note := &notes[0]
+			if !note.Resolved || note.ResolvedRound != 2 || len(note.Replies) != 1 || note.Replies[0].Body != "Accepted" {
+				t.Fatal("accepted thread changed")
+			}
+			note.Resolved, note.ResolvedRound = false, 0
+			if err := reply(); err != nil || len(note.Replies) != 2 {
+				t.Fatalf("reply after unresolve: %v", err)
+			}
+		})
+	}
+}

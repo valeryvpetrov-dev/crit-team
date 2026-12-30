@@ -1406,3 +1406,17 @@ test('copyText rejects when nothing could be copied', async () => {
   await assert.rejects(sb.shared.copyText('nope'), /copy failed/);
   assert.equal(sb.appended[0].removed, true);
 });
+
+test('Russian question receipts localize the timer and let the reviewer stay', () => {
+  const {shared, win, els, doc, flush} = makeAutoCloseSandbox();
+  win.crit.i18n = {t:(_en,ru)=>ru};
+  let dismissed = false;
+  shared.scheduleAutoClose(3000, els.messageEl, {title:'Вопрос отправлен', dismiss:()=>{ dismissed = true; }});
+  assert.equal(els.messageEl.textContent, 'Вкладка закроется через 3 с…');
+  const cancel = doc.getElementById('waitingCloseCancel');
+  assert.equal(cancel.textContent, 'Отменить');
+  cancel.onclick();
+  flush(4000);
+  assert.equal(dismissed,true);
+  assert.equal(win.closeCalls,0);
+});
