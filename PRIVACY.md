@@ -1,6 +1,10 @@
 # What leaves your computer?
 
-You can review a local branch, build chapters, comment and finish without an AI account. A fresh Crit Team .22 installation has no repository grants, external review sources or AI providers. Enabling a review provider alone does not grant access to code.
+You can review a local branch, build chapters, comment and finish without an AI account. A fresh Crit Team installation has no repository grants, external review sources or AI providers. Enabling a review provider alone does not grant access to code.
+
+## Browser demo
+
+GitHub Pages serves the [demo](https://valeryvpetrov-dev.github.io/crit-team/) and its static assets. Your browser requests pages and scripts from GitHub, including the selected example in the URL. The demo keeps comments, decisions and preferences in session storage. **Reset** clears the demo data in that tab. Use sample text only. The demo does not connect to your local Crit instance, code hosts or AI providers.
 
 ## Check this repository
 

@@ -6,6 +6,43 @@ Crit Team extends [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.
 
 [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub, GitLab and Forgejo](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update) · [Rollback](#undo-an-update) · [Changelog](CHANGELOG.md)
 
+## [Try Crit Team in your browser](https://valeryvpetrov-dev.github.io/crit-team/)
+
+Open **Field Notes** in Inbox, choose **Start review**, and comment on a line. Try a reaction or preview a decision with **Review**. Switch examples in the demo bar, change **Plugins**, or use **Reset** to start over. No install or account is required.
+
+[![Open the interactive demo. Inbox, Guided Review, inline feedback and a simulated review preview.](docs/images/team-demo.gif)](https://valeryvpetrov-dev.github.io/crit-team/)
+
+[Web · retry a failed save](https://valeryvpetrov-dev.github.io/crit-team/review.html?case=web#story) · [Android · check distance units](https://valeryvpetrov-dev.github.io/crit-team/review.html?case=android#story) · [iOS · review accessibility](https://valeryvpetrov-dev.github.io/crit-team/review.html?case=ios#story) · [Backend · revisit a fix](https://valeryvpetrov-dev.github.io/crit-team/review.html?case=api#story)
+
+The demo uses the Crit Team interface with fictional changes and illustrated previews. Reviews stay in the tab. GitHub, GitLab and agent actions are simulated. [How the demo works](demo/README.md)
+
+<details>
+<summary>Try a one-line review here on GitHub</summary>
+
+The reading room takes Sunday bookings from 10:00 until it closes at 16:00. Which booking slips through?
+
+```python
+return 10 <= hour <= 16
+```
+
+<details>
+<summary>Show the fix and regression test</summary>
+
+A booking at exactly 16:00 gets through. Exclude the closing hour and keep the last valid hour covered.
+
+```diff
+-    return 10 <= hour <= 16
++    return 10 <= hour < 16
+```
+
+```python
+assert open_sunday(15)
+assert not open_sunday(16)
+```
+
+</details>
+</details>
+
 ## Install from source
 
 **Already using Crit Team?** [Upgrade from .20 or earlier](#first-upgrade) or [update .21 and later](#update). You can keep reviewing during the update.
@@ -193,7 +230,7 @@ Restart Inbox and add a Markdown file to `~/Review`. Find more examples under **
 
 Run `crit-team --version` to check your version. Updates require Git 2.31+, Go 1.26+ and Python 3.9+ on macOS or Linux.
 
-**Upgrading to .22?** Stop your old Inbox first if it runs background AI. Existing settings and providers are preserved. Start Inbox again after updating and run `crit-team privacy` in each connected clone. AI will wait for your permission. Open reviews and rollbacks keep the rules of the version running them.
+**Upgrading from .21 or earlier?** Stop your old Inbox first if it runs background AI. Existing settings and providers are preserved. Start Inbox again after updating and run `crit-team privacy` in each connected clone. AI will wait for your permission. Open reviews and rollbacks keep the rules of the version running them.
 
 **On 0.25.1-team.21 or later**, run this from any directory.
 

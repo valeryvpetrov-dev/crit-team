@@ -1,5 +1,9 @@
 # Crit Team changes
 
+## 0.25.1-team.23
+
+Try four fictional reviews in your browser without installing Crit Team. The demo includes Inbox, guided chapters, inline comments, reactions, plugin controls and simulated review delivery. Installed reviews and plugin settings keep working as before.
+
 ## 0.25.1-team.22
 
 Restart Inbox after upgrading. Existing reviews keep running under their previous rules. Provider settings survive the update, but AI access now requires a grant for each clone.
