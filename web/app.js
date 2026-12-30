@@ -1,5 +1,6 @@
 (function() {
   'use strict';
+  const uiText = window.crit.i18n?.t || (en => en);
 
   // ===== Comment Markdown Renderer =====
   // Fenced code renders plain here: comment HTML is sanitised (token styles
@@ -1339,6 +1340,8 @@
         submit: submitComment,
         review: addReviewComment,
         comments: () => reviewComments,
+        round: () => session.review_round,
+        agentTurns: () => session.agent_turns || 0,
         replies: activeReplyForms,
         replyEdits: storyReplyEdits,
         fullDiff: () => !diffCommit && currentFileDataScope() === 'all' &&
@@ -1393,8 +1396,8 @@
       chat.hidden = !window.crit.team.workflow?.();
       chat.addEventListener('click', async () => {
         if (uiState !== 'reviewing' || finishInFlight) return;
-        const confirmed = await window.crit.teamUI.confirmAction('Finish review?',
-          'Save this review as discussed in chat. This does not approve the changes.', 'Finish review');
+        const confirmed = await window.crit.teamUI.confirmAction(uiText('Finish review?', 'Завершить ревью?'),
+          uiText('Save this review as discussed in chat. This does not approve the changes.', 'Сохранить результат «Обсудили в чате»? Изменения останутся без одобрения.'), uiText('Finish review', 'Завершить ревью'));
         if (!confirmed || uiState !== 'reviewing' || finishInFlight) return;
         await doFinishReview('/api/finish?feedback=chat');
       });
@@ -1653,6 +1656,7 @@
     // chapter that holds the comment.
     scrollToHashHeading();
     updateDiffModeToggle();
+    if (session.agent_turns && !location.hash.includes("comment-")) openAgentAnswer();
   }
 
   // Show/hide the Toggle Diff button and Split/Unified toggle in file mode
@@ -4150,7 +4154,7 @@
     const viewedLabel = document.createElement('label');
     viewedLabel.className = 'file-header-viewed';
     viewedLabel.title = shortcutTitle('Viewed', 'toggle_viewed');
-    viewedLabel.innerHTML = '<input type="checkbox"' + (file.viewed ? ' checked' : '') + '><span>Viewed</span>';
+    viewedLabel.innerHTML = '<input type="checkbox"' + (file.viewed ? ' checked' : '') + '><span>' + uiText('Viewed', 'Просмотрено') + '</span>';
     viewedLabel.addEventListener('click', function(e) {
       e.stopPropagation(); // Don't collapse the file (header click)
     });
@@ -5684,7 +5688,7 @@
     header.textContent = opts.headerText;
 
     const textarea = document.createElement('textarea');
-    textarea.placeholder = 'Leave a review comment... (Ctrl+Enter to submit, Escape to cancel)';
+    textarea.placeholder = uiText('Leave a review comment... (Ctrl+Enter to submit, Escape to cancel)', 'Комментарий к ревью… Ctrl+Enter — отправить, Esc — отменить');
     textarea.dir = 'auto';
     textarea.dataset.formKey = formObj.formKey;
     if (opts.initialBody) textarea.value = opts.initialBody;
@@ -5723,7 +5727,7 @@
 
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn btn-sm';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = uiText('Cancel', 'Отмена');
     cancelBtn.addEventListener('click', doCancel);
 
     const submitBtn = document.createElement('button');
@@ -6141,6 +6145,11 @@
   // injects the module-scoped deps and the default override callbacks. The
   // real implementation lives in frontend/crit-comment-card.js so live-mode
   // can mount the same renderer with its own deps.
+  function lockedAnswer(comment) {
+    return comment.resolved && comment.replies?.length &&
+      (document.body.classList.contains('crit-team-enabled') && (comment.scope === 'review' || comment.agent_only) || comment.replies.at(-1).agent_answer);
+  }
+
   function buildCommentCard(comment, filePath, opts) {
     opts = opts || {};
     const merged = Object.assign({}, opts);
@@ -6160,7 +6169,7 @@
       commentMd: commentMd,
       formatTime: formatTime,
       authorColorIndex: authorColorIndex,
-      getReviewRound: function () { return session && session.review_round; },
+      getReviewRound: function () { return session && discussionRound(session); },
       getAgentName: function () { return agentName; },
       buildCommentEnv: buildCommentEnv,
       renderReplyList: renderReplyList,
@@ -6168,8 +6177,10 @@
       iconChevron: ICON_CHEVRON,
       linkifyDom: linkifyCommentRefsInDom,
     }, opts.deps || {});
+    if (lockedAnswer(comment)) merged.showReplyInput = false;
     const parts = window.crit.commentCard.buildCommentCard(comment, filePath, merged);
-    if (comment.agent_only && window.crit.teamUI) parts.actions.before(window.crit.teamUI.element('span', 'Agent only', 'crit-visual__label'));
+    window.crit.team?.question?.(parts.actions, comment, filePath || '');
+    if (comment.agent_only && window.crit.teamUI) parts.actions.before(window.crit.teamUI.element('span', uiText('Agent only', 'Только агенту'), 'crit-visual__label'));
     parts.actions.appendChild(createCommentLinkButton(comment.id));
     window.crit.team?.reaction(parts.actions, comment, filePath);
     return parts;
@@ -6190,19 +6201,19 @@
     linkLineRefToQuote(parts.card, comment, filePath);
 
     const editBtn = document.createElement('button');
-    editBtn.title = 'Edit';
+    editBtn.title = uiText('Edit', 'Изменить');
     editBtn.innerHTML = ICON_EDIT;
     editBtn.addEventListener('click', () => editComment(comment, filePath));
 
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'delete-btn';
-    deleteBtn.title = 'Delete';
+    deleteBtn.title = uiText('Delete', 'Удалить');
     deleteBtn.innerHTML = ICON_DELETE;
     deleteBtn.addEventListener('click', () => editorAction('delete:' + comment.id, deleteBtn, () => deleteComment(comment.id, filePath)));
 
     const resolveBtn = document.createElement('button');
     resolveBtn.className = 'resolve-btn';
-    resolveBtn.title = 'Resolve';
+    resolveBtn.title = uiText('Resolve', 'Закрыть обсуждение');
     resolveBtn.setAttribute('aria-label', 'Resolve thread');
     resolveBtn.innerHTML = ICON_RESOLVE + '<span>Resolve</span>';
     resolveBtn.addEventListener('click', function() {
@@ -6239,6 +6250,13 @@
         replyAuthorBadge.textContent = '@' + reply.author;
         replyMeta.appendChild(replyAuthorBadge);
       }
+      if (session?.agent_turns || reply.agent_turns) {
+        const round = discussionRound(reply.review_round ? reply : comment);
+        const badge = document.createElement('span');
+        badge.className = 'comment-round-badge' + (round === discussionRound(session) ? ' round-current' : '');
+        badge.textContent = 'R' + round;
+        replyMeta.appendChild(badge);
+      }
       const replyTime = document.createElement('span');
       replyTime.className = 'reply-time';
       replyTime.textContent = formatTime(reply.created_at);
@@ -6257,23 +6275,31 @@
       const replyActions = document.createElement('div');
       replyActions.className = 'reply-actions';
       const replyEditBtn = document.createElement('button');
-      replyEditBtn.title = 'Edit';
+      replyEditBtn.title = uiText('Edit', 'Изменить');
       replyEditBtn.innerHTML = ICON_EDIT;
       replyEditBtn.addEventListener('click', function(e) { e.stopPropagation(); editReply(comment.id, reply.id, filePath, replyEl); });
       const replyDeleteBtn = document.createElement('button');
       replyDeleteBtn.className = 'delete-btn';
-      replyDeleteBtn.title = 'Delete';
+      replyDeleteBtn.title = uiText('Delete', 'Удалить');
       replyDeleteBtn.innerHTML = ICON_DELETE;
       replyDeleteBtn.addEventListener('click', function(e) {
         e.stopPropagation();
         editorAction('delete-reply:' + reply.id, replyDeleteBtn, () => deleteReply(comment.id, reply.id, filePath));
       });
-      replyActions.appendChild(replyEditBtn);
-      replyActions.appendChild(replyDeleteBtn);
+      if (!lockedAnswer(comment)) {
+        replyActions.appendChild(replyEditBtn);
+        replyActions.appendChild(replyDeleteBtn);
+      }
       window.crit.team?.reaction(replyActions, comment, filePath, reply);
       replyHeader.appendChild(replyActions);
 
       replyEl.appendChild(replyHeader);
+      if (reply.change_reason) {
+        const reason = document.createElement('div');
+        reason.className = 'reply-meta';
+        reason.textContent = uiText('Code change · ', 'Изменение кода · ') + reply.change_reason;
+        replyEl.appendChild(reason);
+      }
 
       const replyBody = document.createElement('div');
       replyBody.className = 'reply-body';
@@ -6728,7 +6754,7 @@
     const el = createCommentFormUI({
       formObj: formObj,
       headerText: 'Editing comment',
-      submitText: 'Save',
+      submitText: uiText('Save', 'Сохранить'),
       initialBody: draftBody ?? comment.body,
       autoFocus: true,
       onSubmit: body => updateReviewComment(comment.id, body),
@@ -6747,7 +6773,7 @@
           const comment = reviewComments.find(item => item.id === card.dataset.teamThread);
           const control = card.querySelector('.resolve-btn');
           if (!comment || !control) return;
-          const label = comment.resolved ? 'Unresolve' : 'Resolve';
+          const label = comment.resolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение');
           control.classList.toggle('resolve-btn--active', comment.resolved);
           control.title = label;
           control.setAttribute('aria-label', label + ' thread');
@@ -6786,7 +6812,7 @@
     if (isResolved) {
       const unresolveBtn = document.createElement('button');
       unresolveBtn.className = 'resolve-btn resolve-btn--active';
-      unresolveBtn.title = 'Unresolve';
+      unresolveBtn.title = uiText('Unresolve', 'Возобновить обсуждение');
       unresolveBtn.setAttribute('aria-label', 'Unresolve thread');
       unresolveBtn.innerHTML = ICON_UNRESOLVE + '<span>Unresolve</span>';
       unresolveBtn.addEventListener('click', function(e) {
@@ -6800,7 +6826,7 @@
     } else {
       const resolveBtn = document.createElement('button');
       resolveBtn.className = 'resolve-btn';
-      resolveBtn.title = 'Resolve';
+      resolveBtn.title = uiText('Resolve', 'Закрыть обсуждение');
       resolveBtn.setAttribute('aria-label', 'Resolve thread');
       resolveBtn.innerHTML = ICON_RESOLVE + '<span>Resolve</span>';
       resolveBtn.addEventListener('click', function(e) {
@@ -6813,8 +6839,9 @@
       parts.actions.appendChild(resolveBtn);
     }
 
+    if (lockedAnswer(comment)) return parts.wrapper;
     const editBtn = document.createElement('button');
-    editBtn.title = 'Edit';
+    editBtn.title = uiText('Edit', 'Изменить');
     editBtn.innerHTML = ICON_EDIT;
     editBtn.addEventListener('click', function(e) {
       e.stopPropagation();
@@ -6822,7 +6849,7 @@
     });
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'delete-btn';
-    deleteBtn.title = 'Delete';
+    deleteBtn.title = uiText('Delete', 'Удалить');
     deleteBtn.innerHTML = ICON_DELETE;
     deleteBtn.addEventListener('click', function(e) {
       e.stopPropagation();
@@ -6977,7 +7004,7 @@
       const isEmpty = reviewComments.length === 0;
       addMore.className = 'review-conversation-add-more' + (isEmpty ? ' review-conversation-empty' : '');
       addMore.type = 'button';
-      addMore.textContent = 'Add comment';
+      addMore.textContent = uiText('Add comment', 'Добавить комментарий');
       addMore.addEventListener('click', function() { openReviewCommentForm(); });
       body.appendChild(addMore);
     }
@@ -7077,10 +7104,10 @@
 
     const saveBtn = document.createElement('button');
     saveBtn.className = 'btn btn-sm btn-primary';
-    saveBtn.textContent = 'Save';
+    saveBtn.textContent = uiText('Save', 'Сохранить');
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn btn-sm';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = uiText('Cancel', 'Отмена');
 
     const btnRow = document.createElement('div');
     btnRow.className = 'reply-edit-actions';
@@ -7160,7 +7187,7 @@
     input.type = 'text';
     input.className = 'reply-input';
     input.dir = 'auto';
-    input.placeholder = isPending ? 'Waiting for @' + agentName + '\u2026' : 'Write a reply\u2026';
+    input.placeholder = isPending ? uiText('Waiting for @', 'Ждём ответа от @') + agentName + '\u2026' : uiText('Write a reply\u2026', 'Напиши ответ…');
     if (isPending) input.disabled = true;
     form.appendChild(input);
 
@@ -7168,7 +7195,7 @@
     const textarea = document.createElement('textarea');
     textarea.className = 'reply-textarea';
     textarea.dir = 'auto';
-    textarea.placeholder = isPending ? 'Waiting for @' + agentName + '\u2026' : 'Write a reply\u2026';
+    textarea.placeholder = isPending ? uiText('Waiting for @', 'Ждём ответа от @') + agentName + '\u2026' : uiText('Write a reply\u2026', 'Напиши ответ…');
     textarea.rows = 3;
     if (isPending) textarea.disabled = true;
 
@@ -7177,12 +7204,12 @@
 
     const cancelBtn = document.createElement('button');
     cancelBtn.className = 'btn btn-sm';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = uiText('Cancel', 'Отмена');
     cancelBtn.disabled = !!isPending;
 
     const submitBtn = document.createElement('button');
     submitBtn.className = 'btn btn-sm btn-primary';
-    submitBtn.textContent = 'Reply';
+    submitBtn.textContent = uiText('Reply', 'Ответить');
     submitBtn.disabled = !!isPending;
 
     buttons.appendChild(cancelBtn);
@@ -7361,7 +7388,7 @@
 
     const unresolveBtn = document.createElement('button');
     unresolveBtn.className = 'resolve-btn resolve-btn--active';
-    unresolveBtn.title = 'Unresolve';
+    unresolveBtn.title = uiText('Unresolve', 'Возобновить обсуждение');
     unresolveBtn.setAttribute('aria-label', 'Unresolve thread');
     unresolveBtn.innerHTML = ICON_UNRESOLVE + '<span>Unresolve</span>';
     unresolveBtn.addEventListener('click', function() {
@@ -7373,20 +7400,20 @@
 
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'delete-btn';
-    deleteBtn.title = 'Delete';
+    deleteBtn.title = uiText('Delete', 'Удалить');
     deleteBtn.innerHTML = ICON_DELETE;
     deleteBtn.addEventListener('click', () => editorAction('delete:' + comment.id, deleteBtn, () => deleteComment(comment.id, filePath)));
 
     parts.actions.appendChild(unresolveBtn);
-    parts.actions.appendChild(deleteBtn);
+    if (!lockedAnswer(comment)) parts.actions.appendChild(deleteBtn);
 
     return parts.wrapper;
   }
 
   // ===== Comment Count =====
   function finishLabel(count) {
-    if (window.crit.team?.hasDelivery?.()) return count === 0 ? 'Approve locally' : 'Finish locally';
-    return count === 0 ? 'Approve' : 'Finish Review';
+    if (window.crit.team?.hasDelivery?.()) return count === 0 ? uiText('Approve locally', 'Одобрить локально') : uiText('Finish locally', 'Завершить локально');
+    return count === 0 ? uiText('Approve', 'Одобрить') : uiText('Finish Review', 'Завершить ревью');
   }
 
   function updateCommentCount() {
@@ -7463,9 +7490,9 @@
     const resolveAction = isResolved ? 'unresolve' : 'resolve';
     const resolveBtn = document.createElement('button');
     resolveBtn.className = 'resolve-btn' + (isResolved ? ' resolve-btn--active' : '');
-    resolveBtn.title = isResolved ? 'Unresolve' : 'Resolve';
+    resolveBtn.title = isResolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение');
     resolveBtn.setAttribute('aria-label', isResolved ? 'Unresolve thread' : 'Resolve thread');
-    resolveBtn.innerHTML = (isResolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + (isResolved ? 'Unresolve' : 'Resolve') + '</span>';
+    resolveBtn.innerHTML = (isResolved ? ICON_UNRESOLVE : ICON_RESOLVE) + '<span>' + (isResolved ? uiText('Unresolve', 'Возобновить обсуждение') : uiText('Resolve', 'Закрыть обсуждение')) + '</span>';
     resolveBtn.addEventListener('click', function(e) {
       e.stopPropagation();
       if (resolveBtn.disabled) return;
@@ -7857,7 +7884,7 @@
     }
     const el = document.getElementById('viewedCount');
     if (files.length <= 1) { el.textContent = ''; return; }
-    el.textContent = viewed + ' / ' + files.length + ' files viewed';
+    el.textContent = viewed + ' / ' + files.length + uiText(' files viewed', ' файлов просмотрено');
     el.classList.toggle('all-viewed', viewed === files.length);
   }
 
@@ -7881,11 +7908,45 @@
   }
 
   // ===== UI State =====
+  // Keep the code review round stable for Finish and workflow wait.
+  function discussionRound(item) {
+    return (item.review_round || 1) + (item.agent_turns || 0);
+  }
+
+  function setAgentRound(number) {
+    if (!Number.isInteger(number) || number <= discussionRound(session)) return;
+    session.agent_turns = number - session.review_round;
+    updateHeaderRound();
+  }
+
+  function openAgentAnswer() {
+    const target = comment => {
+      const reply = comment.replies?.at(-1);
+      return !comment.resolved && !comment.carried_forward && reply?.agent_answer &&
+        discussionRound(reply) === discussionRound(session);
+    };
+    const thread = reviewComments.find(target) || files.flatMap(file => file.comments || []).find(target);
+    if (!thread) return;
+    const id = thread.id;
+    commentCollapseOverrides[id] = false;
+    if (uiState !== 'reviewing' || finishInFlight) return;
+    commentsActiveFilter = 'open';
+    if (document.getElementById('commentsPanel').classList.contains('comments-panel-hidden')) toggleCommentsPanel();
+    else renderCommentsPanel();
+    const card = document.querySelector('#commentsPanelBody .comment-card[data-comment-id="' + CSS.escape(id) + '"]');
+    const answer = card?.querySelector('.comment-reply:last-child');
+    if (answer) {
+      answer.tabIndex = -1;
+      answer.focus({preventScroll:true});
+      answer.scrollIntoView({block:'nearest'});
+    }
+    if (document.visibilityState !== 'visible') notifyRoundReady();
+  }
+
   function updateHeaderRound() {
     const el = document.getElementById('headerNotify');
-    if (session.review_round > 1) {
-      el.textContent = 'Round #' + session.review_round;
-    }
+    const number = discussionRound(session);
+    el.textContent = number > 1 ? uiText('Round #', 'Раунд №') + number : '';
   }
 
   function setUIState(state) {
@@ -8160,8 +8221,12 @@
         }
       } catch {}
       },
-      'comments-changed': async function() {
+      'agent-question-failed': function() {
+        showMiniToast(uiText('No answer saved. Ask again.', 'Ответ не сохранён. Повтори вопрос.'));
+      },
+      'comments-changed': async function(data) {
       try {
+        setAgentRound(data?.round);
         // Only re-fetch comments data, not file content or diffs (those only
         // change on file-changed events), in one request for all files.
         const previousCommentSignatures = new Map();
@@ -9302,7 +9367,7 @@
       const who = document.createElement('span');
       who.className = 'commit-context-author';
       who.textContent = (c.author || '') + (c.date ? ' \u00b7 ' + relativeTime(c.date) : '');
-      if (c.date) who.title = new Date(c.date).toLocaleString();
+      if (c.date) who.title = new Date(c.date).toLocaleString(window.crit.i18n?.language || 'en');
       meta.appendChild(who);
       card.appendChild(meta);
 
@@ -11722,7 +11787,7 @@
     if (!markBtn) return;
     const prog = storyPageProgress(page);
     const allViewed = prog.total > 0 && prog.done >= prog.total;
-    const label = allViewed ? 'Chapter viewed' : 'Mark chapter viewed';
+    const label = allViewed ? uiText('Chapter viewed', 'Глава просмотрена') : uiText('Mark chapter viewed', 'Отметить главу просмотренной');
     if (markBtn.textContent !== label) markBtn.textContent = label;
   }
 
@@ -11881,14 +11946,14 @@
 
     const titleRow = document.createElement('div');
     titleRow.className = 'crit-story-rail__title';
-    titleRow.innerHTML = '<h2>Story</h2>';
+    titleRow.innerHTML = '<h2>' + uiText('Story', 'Обзор') + '</h2>';
     rail.appendChild(titleRow);
 
     const meta = document.createElement('div');
     meta.className = 'crit-story-rail__meta';
-    const hunkLbl = totalHunks + ' hunk' + (totalHunks === 1 ? '' : 's');
+    const hunkLbl = uiText(totalHunks + ' hunk' + (totalHunks === 1 ? '' : 's'), 'Фрагментов · ' + totalHunks);
     if (chapters.length) {
-      meta.textContent = hunkLbl + ' across ' + chapters.length + ' chapter' + (chapters.length === 1 ? '' : 's') + (support.length ? ' · support' : '');
+      meta.textContent = hunkLbl + uiText(' across ' + chapters.length + ' chapter' + (chapters.length === 1 ? '' : 's'), ' · Глав · ' + chapters.length) + (support.length ? uiText(' · support', ' · прочее') : '');
     } else {
       // Support-only story (e.g. the --skip-llm stub).
       meta.textContent = hunkLbl + ' · support only';
@@ -11906,20 +11971,20 @@
       let indexLabel, name, sub, statusHtml = '';
       if (isOverview) {
         indexLabel = '◇';
-        name = 'Prologue &amp; index';
-        sub = 'Why this change exists';
+        name = uiText('Prologue &amp; index', 'Введение и содержание');
+        sub = uiText('Why this change exists', 'Зачем нужны изменения');
       } else if (page.kind === 'support') {
         indexLabel = 'S';
         const nf = page.refsByFile.size;
         name = escapeHtml(supportPageLabel(page));
-        sub = nf + ' file' + (nf === 1 ? '' : 's');
+        sub = uiText(nf + ' file' + (nf === 1 ? '' : 's'), 'Файлов · ' + nf);
         statusHtml = railStatusHtml(page);
       } else {
         indexLabel = String(page.idx + 1);
         name = escapeHtml(page.title);
         const nf = page.refsByFile.size;
         const nh = countHunksForPage(page);
-        sub = nf + ' file' + (nf === 1 ? '' : 's') + ' · ' + nh + ' hunk' + (nh === 1 ? '' : 's');
+        sub = uiText(nf + ' file' + (nf === 1 ? '' : 's'), 'Файлов · ' + nf) + ' · ' + uiText(nh + ' hunk' + (nh === 1 ? '' : 's'), 'Фрагментов · ' + nh);
         statusHtml = railStatusHtml(page);
       }
       row.innerHTML =
@@ -11934,14 +11999,14 @@
 
     const ovLabel = document.createElement('div');
     ovLabel.className = 'crit-story-rail__label';
-    ovLabel.textContent = 'Overview';
+    ovLabel.textContent = uiText('Overview', 'Обзор');
     rail.appendChild(ovLabel);
     rail.appendChild(railRow(null, true));
 
     if (chapters.length) {
       const chLabel = document.createElement('div');
       chLabel.className = 'crit-story-rail__label';
-      chLabel.textContent = 'Chapters';
+      chLabel.textContent = uiText('Chapters', 'Главы');
       rail.appendChild(chLabel);
       chapters.forEach(function (p) { rail.appendChild(railRow(p, false)); });
     }
@@ -11991,7 +12056,7 @@
 
     const prologueEl = document.createElement('div');
     prologueEl.className = 'crit-story-prologue';
-    let ph = '<div class="crit-story-prologue__eyebrow"><span class="dot"></span> Prologue</div>';
+    let ph = '<div class="crit-story-prologue__eyebrow"><span class="dot"></span>' + uiText(' Prologue', ' Введение') + '</div>';
     if (prologue.title) {
       ph += '<h2>' + escapeHtml(prologue.title) + '</h2>';
     } else if (!hasPrologueContent) {
@@ -12006,7 +12071,7 @@
       overview.innerHTML = commentMd.render(prologue.overview);
       prologueEl.appendChild(overview);
     }
-    window.crit.team?.feedback(prologueEl, 'overview', prologue.title || 'Overview');
+    window.crit.team?.feedback(prologueEl, 'overview', prologue.title || uiText('Overview', 'Обзор'));
     window.crit.team?.draftIndex(prologueEl);
     window.crit.team?.renderVisuals(prologueEl, prologue.behavior);
     const bullets = renderStoryPrologueBullets(prologue);
@@ -12027,7 +12092,7 @@
 
     const divider = document.createElement('div');
     divider.className = 'crit-story-divider';
-    divider.textContent = chapterPages.length ? 'Read in order' : 'Changes';
+    divider.textContent = chapterPages.length ? uiText('Read in order', 'Порядок чтения') : 'Changes';
     view.appendChild(divider);
 
     const toc = document.createElement('div');
@@ -12105,7 +12170,7 @@
     // Heading
     const top = document.createElement('div');
     top.className = 'crit-story-chapter__top';
-    const eyebrow = isSupport ? 'Support · mechanical' : ('Chapter ' + (page.idx + 1) + ' of ' + chapters.length);
+    const eyebrow = isSupport ? uiText('Support · mechanical', 'Технические изменения') : (uiText('Chapter ', 'Глава ') + (page.idx + 1) + uiText(' of ', ' из ') + chapters.length);
     const indexLabel = isSupport ? 'S' : String(page.idx + 1);
     const title = isSupport ? supportPageLabel(page) : page.title;
     top.innerHTML =
@@ -12168,7 +12233,7 @@
     const markBtn = document.createElement('button');
     markBtn.type = 'button';
     markBtn.className = 'crit-story-chapter__mark';
-    markBtn.textContent = allViewed ? 'Chapter viewed' : 'Mark chapter viewed';
+    markBtn.textContent = allViewed ? uiText('Chapter viewed', 'Глава просмотрена') : uiText('Mark chapter viewed', 'Отметить главу просмотренной');
     markBtn.addEventListener('click', function () {
       const cur = storyPageProgress(page);
       const curAll = cur.total > 0 && cur.done >= cur.total;
@@ -12188,11 +12253,11 @@
       prevCard.className = 'crit-story-next prev';
       const pidPrev = prevPage ? storyPageId(prevPage) : 'overview';
       const pLabel = prevPage ? (prevPage.kind === 'support' ? 'S' : String(prevPage.idx + 1)) : 'P';
-      const pTitle = prevPage ? (prevPage.kind === 'support' ? supportPageLabel(prevPage) : prevPage.title) : 'Prologue';
+      const pTitle = prevPage ? (prevPage.kind === 'support' ? supportPageLabel(prevPage) : prevPage.title) : uiText('Prologue', 'Введение');
       prevCard.innerHTML =
         '<span class="go">←</span>' +
         '<span class="idx">' + pLabel + '</span>' +
-        '<span class="body"><span class="lbl">Previous</span><span class="nm">' + escapeHtml(pTitle) + '</span></span>';
+        '<span class="body"><span class="lbl">' + uiText('Previous', 'Назад') + '</span><span class="nm">' + escapeHtml(pTitle) + '</span></span>';
       prevCard.addEventListener('click', function () { showStory(pidPrev); });
       footer.appendChild(prevCard);
     }
@@ -12206,14 +12271,14 @@
       const nTitle = nextPage.kind === 'support' ? supportPageLabel(nextPage) : nextPage.title;
       nextCard.innerHTML =
         '<span class="idx">' + nLabel + '</span>' +
-        '<span class="body"><span class="lbl">Next</span><span class="nm">' + escapeHtml(nTitle) + '</span></span>' +
+        '<span class="body"><span class="lbl">' + uiText('Next', 'Далее') + '</span><span class="nm">' + escapeHtml(nTitle) + '</span></span>' +
         '<span class="go">→</span>';
       nextCard.addEventListener('click', function () { showStory(nid); });
     } else {
       nextCard.className += ' done';
       nextCard.innerHTML =
         '<span class="idx">✓</span>' +
-        '<span class="body"><span class="lbl">End of story</span><span class="nm">Back to overview</span></span>' +
+        '<span class="body"><span class="lbl">' + uiText('End of story', 'Конец разбора') + '</span><span class="nm">' + uiText('Back to overview', 'К обзору') + '</span></span>' +
         '<span class="go">→</span>';
       nextCard.addEventListener('click', function () { showStory('overview'); });
     }
@@ -12305,7 +12370,7 @@
         hint.className = 'crit-story-elsewhere';
         const lbl = first.kind === 'support' ? 'Support' : ('Ch ' + (first.idx + 1));
         hint.textContent = 'also in ' + lbl + (others.length > 1 ? ' +' + (others.length - 1) : '');
-        hint.title = 'This file has hunks in other chapters';
+        hint.title = uiText('This file has hunks in other chapters', 'В других главах есть изменения в этом файле');
         hint.addEventListener('click', function () { showStory(storyPageId(first)); });
         header.appendChild(hint);
       }
@@ -12329,7 +12394,7 @@
     const viewedLabel = document.createElement('label');
     viewedLabel.className = 'file-header-viewed';
     viewedLabel.title = shortcutTitle('Viewed', 'toggle_viewed');
-    viewedLabel.innerHTML = '<input type="checkbox"' + (isStoryFileViewed(filePath, oldStarts, pid) ? ' checked' : '') + '><span>Viewed</span>';
+    viewedLabel.innerHTML = '<input type="checkbox"' + (isStoryFileViewed(filePath, oldStarts, pid) ? ' checked' : '') + '><span>' + uiText('Viewed', 'Просмотрено') + '</span>';
     viewedLabel.addEventListener('click', function(e) { e.stopPropagation(); });
     viewedLabel.querySelector('input').disabled = !!(file && file.lazy) || !storyGroupMarkable(filePath, oldStarts, pid);
     viewedLabel.querySelector('input').addEventListener('change', function () {

@@ -214,6 +214,7 @@ func pushableViewedReview(reviewPath string) *CritJSON {
 	}
 	if keepCheckpoint {
 		kept.ReviewRound = cj.ReviewRound
+		kept.AgentTurns = cj.AgentTurns
 		kept.TeamFinishGeneration = cj.TeamFinishGeneration
 		kept.TeamManifest = true
 	}

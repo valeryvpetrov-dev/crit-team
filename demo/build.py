@@ -108,6 +108,7 @@ shared = replace((WEB / 'crit-shared.js').read_text(),
 team = replace((WEB / 'crit-team.js').read_text(), "'/api/team/reactions.js'", "'./reactions.js'")
 team = replace(team, "'/api/team/extensions/' + encodeURIComponent(name)",
                "'./' + encodeURIComponent(name) + '.js'")
+team = replace(team, 'CritReviewDelivery.mount({container,', 'CritReviewDelivery.mount({container, decisionBar:true,')
 (out / 'crit-team.js').write_text(team)
 copy(PLUGINS / 'reactions/reactions.js')
 for name in ['review-delivery', 'review-shortcuts', 'review-editor']:
@@ -127,4 +128,9 @@ script = script[:start] + "const authorization = () => '';\n" + script[end:]
 start = script.index('function safeLocal(value)')
 end = script.index('function button(', start)
 script = script[:start] + 'const safeLocal = window.demoReviewLink;\n' + script[end:]
+# Reuse Inbox's priority, project filtering and continuation dialog. Pages
+# navigates in one tab and cannot run the local viewer's frame handoff.
+script = replace(script, "showReview(fresh, fresh.scope || 'layer');",
+                 "const url = safeLocal(fresh.url); if (url) location.replace(url);")
+script = replace(script, '\nreload();\n', '\n' + (HERE / 'continuation.js').read_text() + '\nreload();\n')
 (out / 'inbox.js').write_text(script)

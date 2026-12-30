@@ -60,7 +60,7 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 	card := team.Card{
 		Plugin: meta.Plugin, SourceID: meta.SourceID, Own: meta.Own,
 		Files: len(info.Files), ID: info.SessionKey, Title: title, Kind: kind, Project: project,
-		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound,
+		Base: info.Focus.DiffBaseSHA(), Head: head, Round: info.ReviewRound, AgentTurns: info.AgentTurns,
 		Started: s.sessionStartedAt, Generation: s.sessionStartedAt.Format(time.RFC3339Nano), State: "open",
 	}
 	if meta.Stack {
@@ -91,6 +91,10 @@ func (s *Server) teamCardFor(info session.SessionInfo) team.Card {
 		prior.Base == card.Base && prior.Head == card.Head {
 		card.Generation = prior.Generation
 		card.State = "finished"
+	}
+	if job := s.teamAsk.Load(); job != nil && job.session == s.session.Load() &&
+		job.round == card.Round && card.State != "finished" {
+		card.AgentJob = job.status
 	}
 	return card
 }
@@ -135,7 +139,7 @@ func (s *Server) handleTeamConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	auto := cfg.AutoReviewFor(meta, team.GuideRequest{Base: card.Base, Head: card.Head})
 	response := map[string]any{"can_guide": card.Kind != "files" && (cfg.Enabled("guided-review") || cfg.Story != "" || cfg.Enabled("ai-review") || auto || cfg.Enabled("visual-diff")),
-		"workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
+		"ask_agent": s.questionCommand() != "", "workflow": cfg.Enabled("agent-workflow"), "minimal": cfg.Minimal,
 		"packages": browserPackages(cfg, deliveryTarget(cfg, meta, card) != nil),
 		"provider": meta.Plugin, "own": meta.Own, "source_head": meta.Head, "source_base": meta.SourceBase}
 	if _, err := cfg.UI("inbox"); err == nil {
@@ -213,7 +217,7 @@ func (s *Server) finishTeamReview(card team.Card, snapshot session.CritJSON, res
 	}
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
 	receipt := team.Completion{
-		Session: card.ID, Generation: card.Generation, Round: card.Round, Base: card.Base, Head: card.Head,
+		Session: card.ID, Generation: card.Generation, Round: card.Round, AgentTurns: card.AgentTurns, Base: card.Base, Head: card.Head,
 		Track: meta.Track, SourceBase: meta.SourceBase, Stack: meta.Stack,
 		Project: card.Project, Plugin: card.Plugin, SourceID: card.SourceID,
 		Title: card.Title, Kind: card.Kind, Result: payload, Review: review, CompletedAt: time.Now().UTC(),
@@ -389,9 +393,10 @@ func (s *Server) handleTeamReaction(w http.ResponseWriter, r *http.Request) {
 }
 
 type guideDraft struct {
-	Revision string             `json:"revision"`
-	Context  *team.GuideRequest `json:"context,omitempty"`
-	Story    *session.Story     `json:"story"`
+	ReplyUpdates []replyUpdate      `json:"reply_updates,omitempty"`
+	Revision     string             `json:"revision"`
+	Context      *team.GuideRequest `json:"context,omitempty"`
+	Story        *session.Story     `json:"story"`
 }
 
 // The ordinary Story fingerprint covers hunk positions. Agent edits also
@@ -425,7 +430,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := adapter.ReadSnapshot(s.homeDir, s.projectDir)
-	_, threads := s.teamPreviousThreads()
+	prior, threads := s.teamPreviousThreads()
 	if len(indexed) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -450,6 +455,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		cfg = cfg.WithGuidePolicy(s.projectDir, meta, false)
 	}
 	var guide session.Story
+	var updates []replyUpdate
 	if mode == "export" || mode == "apply" {
 		revision := guideRevision(card, scope, previous)
 		if mode == "export" {
@@ -480,6 +486,7 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		guide = *submitted.Story
+		updates = submitted.ReplyUpdates
 	} else if cfg.Story == "" {
 		if !cfg.Enabled("guided-review") && !cfg.Enabled("ai-review") && !cfg.AutoReviewFor(meta, request) && !cfg.Enabled("visual-diff") &&
 			(meta.Previous == "" || (!cfg.Enabled("incremental-review") && !cfg.Enabled("review-history"))) {
@@ -545,9 +552,31 @@ func (s *Server) handleTeamGuide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
 	}
-	sess.SetStory(&guide)
-	if err := sess.SyncWriteFiles(); err != nil {
-		sess.SetStory(previous)
+	if len(updates) > 0 {
+		_, snapshot := sess.TeamFinishSnapshot()
+		before, answers, valid := verifiedReplies(meta.Previous, live, prior, snapshot.ReviewComments, updates)
+		if !cfg.Enabled("review-history") || !valid || meta.Head != live.HeadSHA ||
+			current.Base != live.BaseSHA || !adapter.MatchesSnapshotRange(s.homeDir, s.projectDir, current) {
+			http.Error(w, "Reply update needs an accepted answer and evidence from this delta", http.StatusUnprocessableEntity)
+			return
+		}
+		var saved bool
+		saved, err = sess.SaveTeamAnswers("", card.Round, before, answers, &guide)
+		if !saved {
+			http.Error(w, "Discussion changed. Check the current answer", http.StatusConflict)
+			return
+		}
+		if err == nil {
+			sess.Notify(SSEEvent{Type: "comments-changed"})
+		}
+	} else {
+		sess.SetStory(&guide)
+		err = sess.SyncWriteFiles()
+		if err != nil {
+			sess.SetStory(previous)
+		}
+	}
+	if err != nil {
 		http.Error(w, "Could not save the guide", http.StatusInternalServerError)
 		return
 	}

@@ -8,6 +8,7 @@ window.crit.team = (() => {
   const bySourcePath = new Map();
 
   const ui = window.crit.teamUI;
+  const uiText = window.crit.i18n?.t || (en => en);
   const {element} = ui;
 
   let api, plugin;
@@ -33,14 +34,14 @@ window.crit.team = (() => {
     document.getElementById('teamRecovery')?.remove();
     const recovery = element('section', null, 'comment-form crit-team-recovery');
     recovery.id = 'teamRecovery';
-    recovery.setAttribute('aria-label', 'Unsent comment');
+    recovery.setAttribute('aria-label', uiText('Unsent comment', 'Неотправленный комментарий'));
     const text = element('textarea');
     text.value = body;
     text.readOnly = true;
     const actions = element('div', null, 'comment-form-actions');
-    const keep = ui.button('Keep draft');
+    const keep = ui.button(uiText('Keep draft', 'Оставить черновик'));
     keep.onclick = () => recovery.remove();
-    const discard = ui.button('Discard draft', 'btn btn-sm btn-danger');
+    const discard = ui.button(uiText('Discard draft', 'Удалить черновик'), 'btn btn-sm btn-danger');
     discard.onclick = () => { remove(); recovery.remove(); };
     actions.append(keep, discard);
     recovery.append(element('div', 'Original context changed. Copy your text before discarding it.', 'comment-form-header'), text, actions);
@@ -52,7 +53,7 @@ window.crit.team = (() => {
   function focusDraft(field) {
     field.closest('.comment-card.collapsed')?.querySelector('.comment-collapse-btn')?.click();
     field.focus();
-    window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or discard your draft first.'}));
+    window.dispatchEvent(new CustomEvent('crit-team-error', {detail:uiText('Save or discard your draft first.', 'Сначала сохрани или отмени черновик.')}));
   }
 
   async function drain(publishing = false) {
@@ -70,7 +71,7 @@ window.crit.team = (() => {
     for (const edit of api?.replyEdits?.values() || []) {
       if (edit.page && !edit.field.getClientRects().length) await api.show(edit.page);
       if (edit.field.readOnly) {
-        window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Wait for the current save to finish.'}));
+        window.dispatchEvent(new CustomEvent('crit-team-error', {detail:uiText('Wait for the current save to finish.', 'Дождись сохранения.')}));
       } else if (edit.field.isConnected) focusDraft(edit.field);
       else recoverDraft(edit.field.value, edit.discard);
       return false;
@@ -85,7 +86,7 @@ window.crit.team = (() => {
       return false;
     }
     if (publishing && !window.CritReviewEditor && api?.editing?.()) {
-      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:'Save or close the open comment first.'}));
+      window.dispatchEvent(new CustomEvent('crit-team-error', {detail:uiText('Save or close the open comment first.', 'Сначала сохрани или закрой комментарий.')}));
       return false;
     }
     return api?.editorReady?.(focusDraft, recoverDraft) ?? true;
@@ -175,12 +176,12 @@ window.crit.team = (() => {
     primary.before(actions);
     const more = ui.button('⋯', 'theme-toggle');
     more.id = 'teamMore';
-    more.title = 'More actions';
+    more.title = uiText('More actions', 'Другие действия');
     more.setAttribute('aria-label', more.title);
     const list = element('div', null, 'stack-popover');
     list.id = 'teamActionsMenu';
     list.setAttribute('role', 'group');
-    list.setAttribute('aria-label', 'Local actions');
+    list.setAttribute('aria-label', uiText('Local actions', 'Локальные действия'));
     more.setAttribute('aria-controls', list.id);
     actions.append(primary, more, list);
     for (const control of extra) {
@@ -291,7 +292,7 @@ window.crit.team = (() => {
         try {
           if (!await drain()) return;
           const resp = await fetch('/api/team/guide', {method: 'POST'});
-          if (resp.status === 204) throw new Error('No changed hunks to guide.');
+          if (resp.status === 204) throw new Error(uiText('No changed hunks to guide.', 'Нет изменений для разбора.'));
           if (!resp.ok) throw new Error((await resp.text()).trim());
           if (!await drain()) return;
           if (location.hash === '#story') location.reload();
@@ -354,8 +355,8 @@ window.crit.team = (() => {
     wrapper.dataset.proposal = id;
     actions.className = 'crit-team-draft-actions';
     card.querySelector('.comment-header-left').append(element('strong', 'Agent draft'));
-    const skip = ui.button('Skip');
-    const accept = ui.button('Add to review', 'btn btn-sm btn-primary');
+    const skip = ui.button(uiText('Skip', 'Пропустить'));
+    const accept = ui.button(uiText('Add to review', 'Добавить в ревью'), 'btn btn-sm btn-primary');
     const hash = d.file_hash || api.hash(path);
     skip.onclick = () => {
       if (!api.canAct() || pending.has(d.key)) return;
@@ -394,7 +395,7 @@ window.crit.team = (() => {
       area.append(link);
     }
     if (hidden.length) {
-      const restore = ui.button('Restore skipped · ' + hidden.length);
+      const restore = ui.button(uiText('Restore skipped · ', 'Вернуть пропущенные · ') + hidden.length);
       restore.onclick = () => {
         hidden.forEach(d => skipped.delete(d.key));
         area.remove();
@@ -426,18 +427,18 @@ window.crit.team = (() => {
         }
         const side = element('div', null, 'crit-visual__side');
         const label = i ? 'After' : 'Before';
-        if (compares) side.appendChild(element('strong', label, 'crit-visual__label'));
+        if (compares) side.appendChild(element('strong', uiText(label, i ? 'Стало' : 'Было'), 'crit-visual__label'));
         side.appendChild(element('span', value, 'crit-visual__text'));
         if (pair) {
           const frame = ui.button('', 'crit-visual__frame');
-          frame.setAttribute('aria-label', 'Enlarge ' + label.toLowerCase() + ' screenshot');
+          frame.setAttribute('aria-label', uiText('Enlarge ' + label.toLowerCase() + ' screenshot', 'Увеличить скриншот ' + (i ? '«Стало»' : '«Было»')));
           frame.setAttribute('aria-expanded', 'false');
           frame.addEventListener('click', () => {
             const expanded = frame.getAttribute('aria-expanded') === 'true';
             row.parentElement.querySelector('.crit-visual__zoom button')?.click();
             if (expanded) return;
             const zoom = element('div', null, 'crit-visual__zoom');
-            const close = ui.button('Close image');
+            const close = ui.button(uiText('Close image', 'Закрыть изображение'));
             close.onclick = () => {
               zoom.remove();
               frame.setAttribute('aria-expanded', 'false');
@@ -467,7 +468,7 @@ window.crit.team = (() => {
           }
           side.appendChild(frame);
           if (onComment) {
-            const comment = ui.button('Comment on ' + label.toLowerCase() + ' screenshot', 'btn btn-sm crit-visual__comment');
+            const comment = ui.button(uiText('Comment on ' + label.toLowerCase() + ' screenshot', 'Обсудить скриншот ' + (i ? '«Стало»' : '«Было»')), 'btn btn-sm crit-visual__comment');
             side.appendChild(comment);
             onComment(label, side, comment);
           }
@@ -518,7 +519,7 @@ window.crit.team = (() => {
       trigger.hidden = true;
       return;
     }
-    bindEditor(pid, JSON.stringify([pid, label]), 'Screenshot comment',
+    bindEditor(pid, JSON.stringify([pid, label]), uiText('Screenshot comment', 'Комментарий к скриншоту'),
       label + ' screenshot · ' + title, side, trigger, reference);
   }
 
@@ -529,11 +530,77 @@ window.crit.team = (() => {
     area.dataset.storyRef = pid;
     area.dataset.screenshotRef = screenshotRef(pid);
     area.dataset.original = thread || '';
-    const button = ui.button(overview ? 'Comment on overview' : 'Comment on chapter');
+    const button = ui.button(overview ? uiText('Comment on overview', 'Обсудить обзор') : uiText('Comment on chapter', 'Обсудить главу'));
     area.append(button, element('div', null, 'crit-team-notes'));
     parent.append(area);
-    bindEditor(pid, JSON.stringify([pid]), overview ? 'Overview comment' : 'Chapter comment',
+    bindEditor(pid, JSON.stringify([pid]), overview ? uiText('Overview comment', 'Комментарий к обзору') : uiText('Chapter comment', 'Комментарий к главе'),
       (overview ? 'Overview' : 'Chapter') + ' · ' + title, area, button);
+  }
+
+  function questionSent() {
+    if (source.simulated) {
+      window.dispatchEvent(new Event('crit-team-asked'));
+      return;
+    }
+    if (viewer) {
+      viewer.postMessage({type:'asked'});
+      return;
+    }
+    if (inboxReturn) {
+      location.replace(inboxReturn);
+      return;
+    }
+    // A standalone review has no Inbox frame. Reuse the native Finish receipt.
+    const receipt = element('dialog', null, 'waiting-dialog approved crit-team-receipt');
+    const header = element('div', null, 'waiting-header');
+    const title = uiText('Question sent to the agent', 'Вопрос отправлен агенту');
+    const message = element('p');
+    receipt.setAttribute('aria-label', title);
+    header.append(document.querySelector('#waitingOverlay .success-mark').cloneNode(true),
+      element('h3', title), message);
+    receipt.append(header);
+    document.body.append(receipt);
+    receipt.onclose = () => {
+      window.crit.shared.clearAutoCloseTimers();
+      receipt.remove();
+    };
+    receipt.showModal();
+    window.crit.shared.scheduleAutoClose(3000, message, {title, dismiss:() => receipt.close()});
+  }
+
+  function question(actions, comment, path) {
+    const last = comment.replies?.at(-1);
+    if (!source?.ask_agent || (!comment.agent_only && (path || !comment.story_ref)) || comment.resolved || comment.carried_forward ||
+        comment.drifted || comment.live || comment.github_id || comment.gitlab_note_id || last?.agent_answer) return;
+    const label = uiText('Ask agent', 'Спросить агента');
+    const ask = ui.button(label);
+    ask.title = uiText('Send this thread to your agent. Keep it out of the published review.',
+      'Передать эту ветку агенту и исключить её из публикации.');
+    ask.onclick = async event => {
+      event.stopPropagation();
+      if (pending.has('ask') || !api.canAct() || !await drain() || !api.canAct() || !ask.isConnected) return;
+      const round = api.round();
+      const turns = api.agentTurns();
+      ask.disabled = true;
+      ask.textContent = uiText('Asking…', 'Жду ответ…');
+      try {
+        await save('ask', async () => {
+          const response = await fetch('/api/team/ask', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({path, id:comment.id, body:comment.body, last:last?.id || '', round, agent_turns:turns}),
+          });
+          if (!response.ok) throw Error(response.status === 409
+            ? uiText('The thread changed or a question is pending.', 'Ветка изменилась или агент уже отвечает.')
+            : uiText('No answer saved. Check agent access and retry.', 'Ответ не сохранён. Проверь доступ агента и повтори.'));
+          questionSent();
+          return true;
+        });
+      } finally {
+        ask.disabled = false;
+        ask.textContent = label;
+      }
+    };
+    actions.before(ask);
   }
 
   function refreshThreads() {
@@ -576,19 +643,19 @@ window.crit.team = (() => {
       trigger.focus();
     }
     const form = window.crit.commentForm.createForm({
-      submitLabel: 'Add comment',
+      submitLabel: uiText('Add comment', 'Добавить комментарий'),
       onInput(body) {
         const pending = window.crit.shared.hasPendingImage(body);
         const submit = form.el.querySelector('.comment-form-actions .btn-primary');
         submit.disabled = pending;
-        submit.textContent = pending ? 'Uploading image…' : 'Add comment';
+        submit.textContent = pending ? uiText('Uploading image…', 'Загружаю изображение…') : uiText('Add comment', 'Добавить комментарий');
       },
       // Route the cancel button and Escape through the same themed prompt.
       confirmDiscard: () => true,
       async onCancel() {
         if (saving) return;
-        if (form.getBody().trim() && !await ui.confirmAction('Discard comment?',
-          'Your comment has not been saved.', 'Discard', true)) return;
+        if (form.getBody().trim() && !await ui.confirmAction(uiText('Discard comment?', 'Удалить комментарий?'),
+          uiText('Your comment has not been saved.', 'Комментарий ещё не сохранён.'), uiText('Discard', 'Удалить'), true)) return;
         close();
       },
       async onSubmit(body) {
@@ -629,7 +696,7 @@ window.crit.team = (() => {
     const thread = discussions[index];
     if (!thread || thread.id !== id) return null;
     const first = thread.messages[0];
-    const location = thread.path ? thread.path + (thread.line ? ':' + thread.line : '') : 'General';
+    const location = thread.path ? thread.path + (thread.line ? ':' + thread.line : '') : uiText('General', 'Общее');
     const comment = {id, author:first.author, body:first.body, resolved:thread.resolved,
       start_line:thread.line, end_line:thread.line};
     const {wrapper, card, actions} = api.sourceCard(comment, {
@@ -641,7 +708,7 @@ window.crit.team = (() => {
     const meta = card.querySelector('.comment-header-left');
     const provider = {gitlab:'GitLab', github:'GitHub', forgejo:'Forgejo'}[source.provider];
     if (!inline) meta.append(element('span', location, 'comment-line-ref'));
-    const badge = element('a', provider || 'Source', 'forge-badge ' + (provider ? source.provider + '-badge' : ''));
+    const badge = element('a', provider || uiText('Source', 'Источник'), 'forge-badge ' + (provider ? source.provider + '-badge' : ''));
     try {
       const url = new URL(thread.url);
       const loopback = source.provider === 'forgejo' && url.protocol === 'http:' &&
@@ -650,13 +717,13 @@ window.crit.team = (() => {
         badge.href = url.href;
         badge.target = '_blank';
         badge.rel = 'noopener noreferrer';
-        badge.title = 'Open original discussion';
+        badge.title = uiText('Open original discussion', 'Открыть исходное обсуждение');
       }
     } catch { /* A provider can omit the link. */ }
     meta.append(badge);
-    if (thread.resolved) meta.append(element('span', 'Resolved', 'comment-line-ref'));
+    if (thread.resolved) meta.append(element('span', uiText('Resolved', 'Решено'), 'comment-line-ref'));
     function ask(target, n) {
-      const address = 'Discussion ' + (index + 1) + ' · ' + location + ' · message ' + (n + 1);
+      const address = uiText('Discussion ', 'Обсуждение ') + (index + 1) + ' · ' + location + uiText(' · message ', ' · сообщение ') + (n + 1);
       plugin?.discussion?.(target, body => save('source:' + address, () =>
         api.review(address + '\n\n' + body, pid, true)));
     }
@@ -689,7 +756,7 @@ window.crit.team = (() => {
     });
     if (!threads.length) return;
     const container = element('section', null, 'crit-team-discussions');
-    container.appendChild(ui.divider('Source discussions', threads.length));
+    container.appendChild(ui.divider(uiText('Source discussions', 'Обсуждения в репозитории'), threads.length));
     for (const thread of threads) container.append(sourceThread(thread.id, pid, false));
     parent.append(container);
   }
@@ -712,20 +779,20 @@ window.crit.team = (() => {
     const done = markable.length - remaining.length;
     const bar = element('div', null, 'crit-guide-progress');
     const meter = element('progress');
-    meter.setAttribute('aria-label', 'Review progress');
+    meter.setAttribute('aria-label', uiText('Review progress', 'Ход ревью'));
     meter.max = markable.length;
     meter.value = done;
     if (remaining.length) {
-      const start = ui.button(done || remaining[0].done ? 'Continue review' : 'Start review', 'btn btn-primary');
+      const start = ui.button(done || remaining[0].done ? uiText('Continue review', 'Продолжить ревью') : uiText('Start review', 'Начать ревью'), 'btn btn-primary');
       start.addEventListener('click', () => show(remaining[0].page));
       bar.appendChild(start);
     }
-    bar.append(meter, element('span', done + ' of ' + markable.length + ' sections reviewed'));
+    bar.append(meter, element('span', done + uiText(' of ', ' из ') + markable.length + uiText(' sections reviewed', ' разделов просмотрено')));
     parent.appendChild(bar);
   }
 
   return {init, drain, finished, ready:() => delivery?.ready(), hasDelivery:() => Boolean(delivery),
     panelClosed:() => delivery?.panelClosed(), showComments:() => delivery?.showComments(),
-    sourceThread, sourceAnnotations, workflow:() => workflow, feedback, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
+    sourceThread, sourceAnnotations, workflow:() => workflow, feedback, question, refreshThreads, draftCard, proposals, draftIndex, request:(...args) => plugin?.request?.(...args),
     hover:(...args) => plugin?.hover?.(...args), reaction: (...args) => reaction(...args), renderVisuals, screenshotComment, renderDiscussions, refreshSourceDiscussions, guideProgress};
 })();

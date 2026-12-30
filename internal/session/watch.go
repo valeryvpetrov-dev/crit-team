@@ -609,6 +609,7 @@ func carryForwardComment(old Comment, now string) Comment {
 		CarriedForward:     true,
 		Live:               old.Live,
 		ReviewRound:        old.ReviewRound,
+		AgentTurns:         old.AgentTurns,
 		Replies:            old.Replies,
 		GitHubID:           old.GitHubID,
 		GitLabNoteID:       old.GitLabNoteID,

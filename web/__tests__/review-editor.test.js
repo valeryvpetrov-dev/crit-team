@@ -31,6 +31,7 @@ function setup() {
   }
   const noop = () => {};
   const ctx = vm.createContext({
+    uiText: en => en,
     window:{crit:{}}, document:{createElement:() => new Element(), querySelector:() => null},
     localStorage:{
       setItem:(k,v) => storage.set(k,v), getItem:k => storage.get(k), removeItem:k => storage.delete(k),

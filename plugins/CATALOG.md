@@ -33,7 +33,28 @@ crit-team plugins enable guided-review
 crit-team plugins enable incremental-review
 ```
 
+### Accepted answers
+
 **review-history** carries threads and replies across rounds. If a line disappears, its discussion stays in history. Disable this plugin to start fresh.
+
+After **Resolve**, the UI and CLI protect accepted answers. In a committed follow-up opened with `--since PREVIOUS_HEAD`, the agent can propose a correction via `crit-team team guide --session ID --apply FILE`. Keep the exported `revision` and `story`. Add an optional top-level field like this one, using the prior Finish receipt and current diff.
+
+```json
+{
+  "reply_updates": [{
+    "thread_id": "r_example",
+    "reply_id": "rp_example",
+    "from_head": "<full previous head>",
+    "claim": "16:00 is included",
+    "path": "booking/hours.py",
+    "diff_line": "+    return 10 <= hour < 16",
+    "reason": "The closing boundary is now exclusive.",
+    "body": "The last bookable whole hour is 15:00."
+  }]
+}
+```
+
+Crit checks the previous commit, thread, last accepted reply, exact quote and signed line against the live delta. An invalid entry rejects the batch. The agent judges whether the change actually invalidates the claim. Crit appends a private correction and reopens only that thread. It preserves the original answer. A new round or a changed commit alone leaves the discussion closed.
 
 ```sh
 crit-team plugins enable review-history
@@ -79,7 +100,9 @@ crit-team plugins enable review-preloader
 
 ## Agents, screenshots, and delivery
 
-**agent-workflow** lets an agent resume a specific round. Use the ID from `crit-team team list` with `crit-team workflow start --session ID`. Save the returned key. Run `crit-team workflow pause KEY` and `crit-team workflow resume KEY` to pause and resume waiting. The review stays open. After an agent restart, use `crit-team workflow wait KEY --wait 45s`. Continue only when the status is `finished` and the result matches the expected revision.
+**agent-workflow** enables [Ask agent](../README.md#ask-a-question-during-review) with a configured command and a repository grant. After submitting a question, you can close the tab or move to the next review. The local service runs the command in the background. When a reply is saved, the card returns to Inbox with the new round number. Reopen it to read the reply. **Resolve** keeps accepted answers closed.
+
+The same plugin lets an agent resume a specific code review. Keep the original workflow key across questions. Use the ID from `crit-team team list` with `crit-team workflow start --session ID`. Save the returned key. Run `crit-team workflow pause KEY` and `crit-team workflow resume KEY` to pause and resume waiting. The review stays open. After an agent restart, use `crit-team workflow wait KEY --wait 45s`. Continue only when the status is `finished` and the result matches the expected revision.
 
 ```sh
 crit-team plugins enable agent-workflow

@@ -60,6 +60,8 @@ type Plugin interface {
 }
 
 type Card struct {
+	AgentJob        string    `json:"agent_job,omitempty"`
+	AgentTurns      int       `json:"agent_turns,omitempty"`
 	Scope           string    `json:"scope,omitempty"`
 	ParentID        string    `json:"parent_id,omitempty"`
 	ParentHead      string    `json:"parent_head,omitempty"`
@@ -137,6 +139,7 @@ type Message struct {
 }
 
 type Completion struct {
+	AgentTurns  int             `json:"agent_turns,omitempty"`
 	Plugin      string          `json:"plugin,omitempty"`
 	SourceID    string          `json:"source_id,omitempty"`
 	Project     string          `json:"project,omitempty"`

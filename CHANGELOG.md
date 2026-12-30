@@ -1,5 +1,11 @@
 # Crit Team changes
 
+## 0.25.1-team.24
+
+- Ask a configured agent about one saved Story comment or private code request. The review can close immediately. The local service returns the next round to Inbox when the reply is ready. The original workflow key remains valid until Finish. Try two questions in the [browser demo](https://valeryvpetrov-dev.github.io/crit-team/).
+- Preserve accepted answers across rounds. Review a proposed correction next to the original when a change invalidates a claim.
+- Switch between English and Russian in Inbox and review settings.
+
 ## 0.25.1-team.23
 
 Try four fictional reviews in your browser without installing Crit Team. The demo includes Inbox, guided chapters, inline comments, reactions, plugin controls and simulated review delivery. Installed reviews and plugin settings keep working as before.

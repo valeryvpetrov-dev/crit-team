@@ -249,7 +249,7 @@ func (s LocalStore) Recent(limit int) ([]team.Card, error) {
 			continue
 		}
 		cards = append(cards, team.Card{
-			ID: receipt.Session, Round: receipt.Round, Generation: receipt.Generation, Base: receipt.Base, Head: receipt.Head,
+			ID: receipt.Session, Round: receipt.Round, AgentTurns: receipt.AgentTurns, Generation: receipt.Generation, Base: receipt.Base, Head: receipt.Head,
 			Verdict: verdict(receipt), Track: receipt.Track, SourceBase: receipt.SourceBase, Stack: receipt.Stack,
 			Project: receipt.Project, Plugin: receipt.Plugin, SourceID: receipt.SourceID,
 			Title: receipt.Title, Kind: receipt.Kind, Started: receipt.CompletedAt, State: "finished",

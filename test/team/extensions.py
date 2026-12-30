@@ -44,11 +44,11 @@ class ProfileFixture(unittest.TestCase):
         self.assertEqual(result.returncode == 0, not fail, result.stderr)
         return result.stdout.strip()
 
-    def call(self, url, route, data=None):
+    def call(self, url, route, data=None, method=None):
         address = urlparse(url)
         token = (parse_qs(address.query).get("key") or parse_qs(address.fragment)["key"])[0]
         request = Request(f"http://127.0.0.1:{address.port}" + route,
-                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                          headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"}, method=method,
                           data=json.dumps(data).encode() if data is not None else None)
         with build_opener(ProxyHandler({})).open(request, timeout=20) as res:
             return res.read()
@@ -281,6 +281,112 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
             self.assertEqual(json.loads(self.cli("workflow", "status", key))["receipt"], receipt)
         finally:
             stop(inbox)
+
+    def test_story_question_and_accepted_answer(self):
+        agent = self.home / "answer"
+        agent.write_text("#!/bin/sh\ngrep -q 'Why this value?' || exit 1\necho 'The value is Second.'\n")
+        agent.chmod(0o700)
+        config = self.home / ".config/crit-team/config.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"agent_cmd": str(agent)}))
+        link = self.cli("open", "main", "HEAD")
+        first = json.loads(self.call(link, "/api/team/card"))
+        note = json.loads(self.call(link, "/api/comments", dict(body="Why this value?", story_ref="overview")))
+        question = dict(id=note["id"], body=note["body"], round=first["round"], last="")
+        def rejected(route, data, status):
+            with self.assertRaises(HTTPError) as error:
+                self.call(link, route, data)
+            with error.exception as response:
+                self.assertEqual(response.code, status)
+        rejected("/api/team/ask", question, 403)
+        self.cli("privacy", "allow", ".")
+        self.cli("stop", "--all")
+        link = self.cli("open", "main", "HEAD")
+        self.assertTrue(json.loads(self.call(link, "/api/team/config"))["ask_agent"])
+        key = json.loads(self.cli("workflow", "start", "--session", first["id"]))["key"]
+        command = agent.read_text()
+        agent.write_text("#!/bin/sh\nexit 1\n")
+        def wait_question(expected):
+            for _ in range(250):
+                card = json.loads(self.call(link, "/api/team/card"))
+                if card.get("agent_job") == expected:
+                    return card
+                time.sleep(.02)
+            self.fail(f"Question status did not reach {expected}")
+        self.call(link, "/api/team/ask", question)
+        wait_question("retry")
+        self.assertEqual(json.loads(self.call(link, "/api/team/card")).get("agent_turns", 0), 0)
+        # No client is connected while the command waits on this file.
+        agent.write_text(command.replace("grep -q", 'while [ ! -e "$HOME/release" ]; do sleep .02; done\ngrep -q'))
+        self.call(link, "/api/team/ask", question)
+        wait_question("pending")
+        rejected("/api/team/ask", question, 409)
+        rejected("/api/finish", {}, 409)
+        (self.home / "release").touch()
+        self.assertEqual(wait_question(None)["agent_turns"], 1)
+        self.cli("stop", "--all")
+        link = self.cli("open", "main", "HEAD")
+        self.assertEqual(json.loads(self.call(link, "/api/session"))["agent_turns"], 1)
+        self.assertEqual(json.loads(self.cli("workflow", "wait", key, "--wait", "20ms"))["status"], "waiting")
+        rejected("/api/team/ask", question, 409)
+        route = "/api/review-comment/" + note["id"]
+        self.call(link, route + "/resolve", dict(resolved=True), method="PUT")
+        rejected(route + "/replies", dict(body="Reworded"), 404)
+        saved, = json.loads(self.call(link, "/api/comments"))
+        answer, = saved["replies"]
+        self.assertTrue(answer["agent_answer"] and saved["agent_only"] and saved["resolved"])
+        self.assertEqual(answer["agent_turns"], 1)
+        self.assertEqual(answer["body"], "The value is Second.")
+        file_route = "/api/file/comments?path=demo.py"
+        for private in (False, True):
+            line = json.loads(self.call(link, file_route, dict(body=note["body"], start_line=1, end_line=1,
+                                                              agent_only=private)))
+            payload = dict(question, path="demo.py", id=line["id"], agent_turns=1)
+            if not private:
+                rejected("/api/team/ask", payload, 409)
+                continue
+            rejected("/api/team/ask", dict(payload, agent_turns=0), 409)
+            self.call(link, "/api/team/ask", payload)
+            self.assertEqual(wait_question(None)["agent_turns"], 2)
+            entry = next(t for t in json.loads(self.call(link, file_route)) if t["id"] == line["id"])
+            self.assertTrue(entry["replies"][0]["agent_answer"])
+        self.call(link, "/api/comments", dict(body="A separate outstanding question"))
+        self.call(link, "/api/finish", {})
+        receipt = json.loads(self.cli("workflow", "wait", key, "--wait", "1s"))["receipt"]
+        self.assertEqual(receipt["round"], first["round"])
+        self.assertEqual(receipt["agent_turns"], 2)
+        self.cli("stop", "--all")
+        self.commit("Third")
+        link = self.cli("open", "--since", first["head"], "main", "HEAD")
+        def thread():
+            return next(t for t in json.loads(self.call(link, "/api/comments")) if t["id"] == saved["id"])
+        self.assertTrue(thread()["resolved"])
+        self.assertEqual(thread()["replies"][0]["body"], answer["body"])
+        card = json.loads(self.call(link, "/api/team/card"))
+        guide = ["team", "guide", "--session", card["id"]]
+        draft = json.loads(self.cli(*guide, "--export"))
+        update = dict(thread_id=saved["id"], reply_id=answer["id"], from_head=first["head"],
+                      path="demo.py", diff_line="+value = 'Third'", claim="value is Second",
+                      reason="The assignment now uses Third.", body="The value is Third.")
+        path = self.home / "draft.json"
+        for change in (dict(from_head="stale"), dict(path="other.py"), dict(diff_line="+unrelated"),
+                       dict(claim="never said"), dict(body=answer["body"]), dict(reason=""), dict(reply_id="wrong")):
+            path.write_text(json.dumps(dict(draft, reply_updates=[dict(update, **change)])))
+            self.cli(*guide, "--apply", str(path), fail=True)
+            self.assertTrue(thread()["resolved"])
+        path.write_text(json.dumps(dict(draft, reply_updates=[update, update])))
+        self.cli(*guide, "--apply", str(path), fail=True)
+        self.assertTrue(thread()["resolved"])
+        path.write_text(json.dumps(dict(draft, reply_updates=[update])))
+        self.cli(*guide, "--apply", str(path))
+        self.assertFalse(thread().get("resolved", False))
+        self.assertEqual(json.loads(self.call(link, "/api/team/card")).get("agent_turns", 0), 0)
+        self.assertEqual([r["body"] for r in thread()["replies"]], [answer["body"], update["body"]])
+        self.call(link, route + "/resolve", dict(resolved=True), method="PUT")
+        self.cli("stop", "--all")
+        link = self.cli("open", "--since", first["head"], "main", "HEAD")
+        self.assertTrue(thread()["resolved"])
+        self.assertEqual(len(thread()["replies"]), 2)
 
     def test_agent_restart_keeps_open_discussion_and_separates_finished_round(self):
         def card(url):

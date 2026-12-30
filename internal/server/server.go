@@ -67,6 +67,7 @@ type Server struct {
 	teamCheckpoint      *session.CritJSON
 	teamResumedOpen     *team.Card       // immutable snapshot identity, set before readiness
 	teamResumedFinish   *team.Completion // assigned before readiness
+	teamAsk             atomic.Pointer[teamQuestion]
 	teamGuideMu         sync.Mutex
 	teamAccess          teamaccess.Key
 	mux                 *http.ServeMux
@@ -202,9 +203,17 @@ func NewServer(session *Session, frontendFS embed.FS, shareURL string, proxyAuth
 		mux.HandleFunc("/api/team/card", s.withReady(s.handleTeamCard))
 		mux.HandleFunc("/api/team/discussions", s.withReady(s.handleTeamDiscussions))
 		mux.HandleFunc("/api/team/config", s.withReady(s.handleTeamConfig))
+		mux.HandleFunc("POST /api/team/language", s.withReady(func(w http.ResponseWriter, r *http.Request) {
+			if s.publicURLHost != "" || s.listenHost != "127.0.0.1" || s.agentClient {
+				http.NotFound(w, r)
+				return
+			}
+			adapter.SaveLanguage(w, r)
+		}))
 		mux.HandleFunc("GET /api/team/extensions/{package}", s.withReady(s.handleExtensionScript))
 		mux.HandleFunc("POST /api/team/activity", s.withReady(s.handleActivity))
 		mux.HandleFunc("POST /api/team/delivery/{action}", s.withReady(s.handleDelivery))
+		mux.HandleFunc("POST /api/team/ask", s.withReady(s.handleTeamAsk))
 		mux.HandleFunc("/api/team/guide", s.withReady(s.handleTeamGuide))
 		mux.HandleFunc("GET /api/team/reactions.js", s.withReady(s.handleTeamReactionScript))
 		mux.HandleFunc("/api/team/reaction", s.withReady(s.handleTeamReaction))
@@ -2677,6 +2686,10 @@ func (s *Server) handleFinish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Review is shutting down", http.StatusServiceUnavailable)
 		return
 	}
+	if job := s.teamAsk.Load(); job != nil && job.status == "pending" && job.session == s.session.Load() {
+		http.Error(w, "A question is still open", http.StatusConflict)
+		return
+	}
 	feedbackInChat := userdirs.IsTeam() && r.URL.Query().Get("feedback") == "chat"
 
 	sess := s.session.Load()
@@ -3499,7 +3512,10 @@ func (s *Server) handleAgentRequest(w http.ResponseWriter, r *http.Request) {
 	sess := s.session.Load()
 	comment, filePath, found := sess.FindCommentByID(body.CommentID, body.FilePath)
 	if found {
-		sess.SetCommentLive(filePath, comment.ID)
+		if !sess.SetCommentLive(filePath, comment.ID) {
+			http.Error(w, "Reopen the discussion before asking again", http.StatusConflict)
+			return
+		}
 	} else {
 		comment, found = sess.FindReviewCommentByID(body.CommentID)
 		if !found {
@@ -3507,7 +3523,10 @@ func (s *Server) handleAgentRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		filePath = ""
-		sess.SetReviewCommentLive(comment.ID)
+		if !sess.SetReviewCommentLive(comment.ID) {
+			http.Error(w, "Reopen the discussion before asking again", http.StatusConflict)
+			return
+		}
 	}
 
 	prompt := buildAgentPrompt(comment, filePath)

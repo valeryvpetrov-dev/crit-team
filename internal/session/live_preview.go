@@ -38,6 +38,7 @@ func NewLiveSession(liveOrigin, reviewPath string) (*Session, error) {
 			}
 			if (hasComments || cj.TeamFinishGeneration != "") && cj.ReviewRound > 0 {
 				s.ReviewRound = cj.ReviewRound
+				s.AgentTurns = cj.AgentTurns
 			}
 			for path, fe := range cj.Files {
 				s.Files = append(s.Files, &FileEntry{

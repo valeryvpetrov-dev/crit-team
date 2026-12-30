@@ -7,9 +7,13 @@
 | Web | Compare the illustrated states, add an inline comment and preview a GitHub review. |
 | Android | Review your own change, check the threshold and finish locally. |
 | iOS | Reply to the GitLab discussion, resolve it and preview a request for changes. |
-| Backend | Read the previous discussion and review the correction in round two. |
+| Backend | Open **Comments → All**. The opening time stays resolved. Only the closing time has a correction and a new review request. |
 
-Use **Plugins** and **Apply** to switch features. Save any open editor first. The review delivery controls appear on incoming requests. Sending a review simulates a provider decision. Finish the local round separately under **More actions** to see it in Inbox history.
+For a private conversation, save an overview or chapter comment and choose **Ask agent**. In the Web example, choose **Next review** or let the viewer return to Inbox after three seconds. Reopen **Field Notes** to see **Round #2** and the scripted answer in **Comments → Open**. Save another reply and ask again to try **Round #3**. The demo saves its simulated reply in this tab. The installed app runs the command in the background even if you close the tab. Each example keeps its own count. **Reset** clears all four. **Resolve** locks the conversation until you choose **Unresolve**. Check the delivery preview to see which comments would be published. Toggle **Ask agent (simulated)** in the plugin menu to hide the action.
+
+Use **Plugins** and **Apply** to switch features. Save any open editor first. On incoming requests, choose **Approve**, **Comment**, or **Request Changes** in the toolbar. Check the preview and choose **Send review**. This saves the simulated decision in Inbox history. No message leaves the tab.
+
+After a simulated send or a local finish, choose **Next review** or press **Enter** to open the next item in your current project filter. **Keep open** stops the three-second countdown. Otherwise the review closes and you return to Inbox in the same tab. The installed app uses a compact **Review** menu and keeps actual publication separate from local completion.
 
 ## What runs
 

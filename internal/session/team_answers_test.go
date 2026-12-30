@@ -1,0 +1,103 @@
+package session
+
+import (
+	"path/filepath"
+	"testing"
+)
+
+func TestTeamQuestionRejectsLateOrDuplicateAnswers(t *testing.T) {
+	s := newTestSession(t)
+	s.OutputDir = s.RepoRoot
+	c := s.AddReviewCommentForAudience("Why this change?", "Reviewer", "", "overview", false)
+	ask := func() Comment {
+		t.Helper()
+		before, ok := s.TeamQuestion("", c.ID)
+		if !ok {
+			t.Fatal("missing saved question")
+		}
+		return before
+	}
+	save := func(before Comment, round int) bool {
+		t.Helper()
+		ok, err := s.SaveTeamAnswers("", round, []Comment{before}, []Reply{{Body: "Original answer."}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	initial := ask()
+	s.UpdateReviewComment(c.ID, "Clarify this change.")
+	if save(initial, 1) {
+		t.Fatal("accepted answer to an edited question")
+	}
+	updated := ask()
+	s.ResolveReviewComment(c.ID, true)
+	if save(updated, 1) {
+		t.Fatal("late answer reopened discussion")
+	}
+	s.ResolveReviewComment(c.ID, false)
+	reopened := ask()
+	if save(reopened, 2) || !save(reopened, 1) || save(reopened, 1) {
+		t.Fatal("answer was not bound to one question in one round")
+	}
+	if _, ok := s.TeamQuestion("", c.ID); ok {
+		t.Fatal("already answered")
+	}
+	locked, _ := s.ResolveReviewComment(c.ID, true)
+	r := locked.Replies[0]
+	if _, ok := s.UpdateReviewCommentReply(c.ID, r.ID, "Reworded"); ok {
+		t.Fatal("accepted answer edited")
+	}
+	if _, ok := s.AddReviewCommentReply(c.ID, "Late", "Agent", ""); ok {
+		t.Fatal("accepted answer reopened")
+	}
+	if s.DeleteReviewCommentReply(c.ID, r.ID) || s.DeleteReviewComment(c.ID) {
+		t.Fatal("accepted answer deleted")
+	}
+	s.ResolveReviewComment(c.ID, false)
+	s.AddReviewCommentReply(c.ID, "One more question", "Reviewer", "")
+	if len(ask().Replies) != 2 || s.AgentTurns != 1 || r.AgentTurns != 1 {
+		t.Fatal("follow-up lost the original answer")
+	}
+}
+
+func TestTeamFailedQuestionDoesNotAdvanceRound(t *testing.T) {
+	s := newTestSession(t)
+	s.OutputDir = filepath.Join(s.RepoRoot, "main.go")
+	c := s.AddReviewCommentForAudience("Why?", "Reviewer", "", "overview", false)
+	matched, err := s.SaveTeamAnswers("", 1, []Comment{c}, []Reply{{Body: "Answer"}}, nil)
+	saved, pending := s.TeamQuestion("", c.ID)
+	if !matched || err == nil || !pending || len(saved.Replies) != 0 || s.AgentTurns != 0 {
+		t.Fatalf("unexpected rollback: matched=%v, err=%v, saved=%+v", matched, err, saved)
+	}
+}
+
+func TestTeamFailedWriteRestoresAcceptedAnswerAndGuide(t *testing.T) {
+	s := newTestSession(t)
+	s.OutputDir = filepath.Join(s.RepoRoot, "main.go") // a regular file cannot hold the review
+	original := &Story{HeadSHA: "before"}
+	s.SetStory(original)
+	s.CarryTeamThreads([]Comment{{ID: "old", Resolved: true, Replies: []Reply{{ID: "accepted", Body: "Original", AgentAnswer: true}}}})
+	_, snapshot := s.TeamFinishSnapshot()
+	_, err := s.SaveTeamAnswers("", 1, snapshot.ReviewComments, []Reply{{Body: "Correction"}}, &Story{HeadSHA: "after"})
+	if err == nil {
+		t.Fatal("expected write error")
+	}
+	c, _ := s.FindReviewCommentByID("old")
+	if !c.Resolved || len(c.Replies) != 1 || c.Replies[0].Body != "Original" || s.GetStory().HeadSHA != "before" {
+		t.Fatal("failed write changed the answer or guide")
+	}
+}
+
+func TestTeamQuestionFilters(t *testing.T) {
+	for name, c := range map[string]Comment{
+		"remote": {GitLabNoteID: 2}, "published": {GitHubID: 2}, "live": {Live: true}, "drifted": {Drifted: true},
+		"resolved": {Resolved: true}, "carried": {CarriedForward: true}, "answered": {Replies: []Reply{{AgentAnswer: true}}},
+	} {
+		c.ID, c.StoryRef = "note", "chapter"
+		s := &Session{reviewComments: []Comment{c}}
+		if _, ok := s.TeamQuestion("", c.ID); ok {
+			t.Errorf("%s unexpectedly eligible", name)
+		}
+	}
+}

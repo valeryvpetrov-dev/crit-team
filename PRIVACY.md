@@ -24,6 +24,7 @@ The report shows the effective grant, active handlers, declared access and any r
 | Connect an Inbox source | The source queries its configured host for assignments, revisions and discussions, including during refresh. GitHub and GitLab use their CLIs. Forgejo uses the configured instance and environment token. |
 | Enable the preloader | Inbox may open snapshots, fetch discussions and prepare local chapters before you open a card. It needs a separate background grant to run AI. |
 | Run AI analysis | The selected program receives the visible diff, review title, revisions and commit context. It may send them to a remote model. A guide export can also trigger analysis. |
+| Click **Ask agent** | The global `agent_cmd` receives the selected thread, revision IDs and any file and line references. It runs in the local repository with your permissions and can contact a provider. The request starts on your click and can finish after you close the tab. A saved answer makes the thread private to review delivery. Local review files and Finish receipts still include it. |
 | Use an in-app agent or custom generator | The configured command may receive code, a prompt and comments, or a guide request with the visible diff. The program and its credentials determine where that goes. |
 | Enable visual comparisons | The screenshot provider receives revision and location information. It can read additional data with its process permissions. Use a trusted program. |
 | Send a review | The delivery plugin reads remote state during preview and sends selected feedback to the host after confirmation. Finish saves a local decision. Configured hooks or agents can act on it. |
@@ -44,7 +45,7 @@ crit-team privacy allow .
 crit-team privacy --repo .
 ```
 
-- **Foreground** includes building a guide on open, rebuilding it and exporting a fresh guide. An agent can request these actions too.
+- **Foreground** includes questions you send with **Ask agent**, building a guide on open, rebuilding it and exporting a fresh guide. An agent can request these actions too.
 - **Background** requires `crit-team privacy allow . --background` plus an enabled preloader and provider. Assigned or watched changes can then reach the provider before you open them. Run `crit-team privacy allow .` again to return to foreground only.
 - **Revoke** with `crit-team privacy deny .`. To restore saved grants after a global stop, run `crit-team privacy ai on`. Check the report before restarting work. Setting `CRIT_TEAM_AI=off` when starting a process also blocks access. Any nonempty value blocks it.
 - **Scope** covers all current and future AI providers for this clone. Worktrees sharing the same Git object directory share a grant. A replacement clone needs a new grant. Reopen the review if you move or replace a clone. An open session cannot inherit permission from its replacement. On Linux the filesystem must expose the directory birth time. Unidentified repositories and invalid policies cannot use these providers.

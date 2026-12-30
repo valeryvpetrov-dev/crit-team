@@ -57,6 +57,7 @@ func (s *Session) TeamFinishSnapshot() (SessionInfo, CritJSON) {
 	info := s.sessionInfoLocked()
 	review := CritJSON{
 		ReviewRound:    s.ReviewRound,
+		AgentTurns:     s.AgentTurns,
 		ReviewComments: copyTeamComments(s.reviewComments),
 		Files:          make(map[string]CritJSONFile),
 	}

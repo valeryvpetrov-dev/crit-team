@@ -75,3 +75,14 @@ Add a success case and an error case with fictional data in `test/team/catalog.p
 After merge, others can install from an updated checkout with `--local`. The plugin becomes available in the bundled catalog when they rebuild Crit Team.
 
 [Back to the catalog](CATALOG.md)
+
+## Interface language
+
+For a browser plugin, use the host's language setting. Avoid checking the browser locale or translating rendered content. Translate labels where you create the controls. Keep action IDs, stored data, user text and provider payloads independent of the UI language.
+
+```js
+const t = window.crit.i18n?.t || (english => english);
+const save = window.crit.teamUI.button(t('Save draft', 'Сохранить черновик'));
+```
+
+The first argument is the English fallback. The second is the Russian label. Use `window.crit.i18n?.language || 'en'` for date and number formatting. For plugin settings, give translated labels the same underlying values. Test both languages with a draft open and after a reload.

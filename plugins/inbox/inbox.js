@@ -20,11 +20,14 @@ const rejectedStacks = new Set();
 let reviews = [];
 let filter = 'all';
 const search = $('search');
-const russian = navigator.language.split('-')[0] === 'ru';
-const t = (en, ru) => russian ? ru : en;
+const russian = uiLanguage() === 'ru';
+function uiLanguage() { return window.crit.i18n?.language || 'en'; }
+const t = window.crit.i18n?.t || (en => en);
+if (window.crit.i18n) notifications.before(window.crit.i18n.picker(true, () => authorization()));
 if (russian) {
   document.documentElement.lang = 'ru';
   for (const node of document.querySelectorAll('[data-ru]')) node.textContent = node.dataset.ru;
+  $('projectScope').setAttribute('aria-label', 'Проект');
   search.placeholder = 'Поиск по названию, проекту или SHA';
   search.setAttribute('aria-label', 'Поиск ревью');
   $('filters').setAttribute('aria-label', 'Статус ревью');
@@ -145,9 +148,9 @@ function projectPicker(select, mark) {
     else if (key === 'Home') highlight(list.firstElementChild);
     else if (key === 'End') highlight(list.lastElementChild);
     else {
-      prefix = (typing ? prefix : '') + key.toLocaleLowerCase();
+      prefix = (typing ? prefix : '') + key.toLocaleLowerCase(uiLanguage());
       lastKey = event.timeStamp;
-      highlight([...list.children].find(row => row.title.toLocaleLowerCase().startsWith(prefix)));
+      highlight([...list.children].find(row => row.title.toLocaleLowerCase(uiLanguage()).startsWith(prefix)));
     }
   });
 
@@ -224,7 +227,7 @@ function syncProjects() {
     counts.set(name, (counts.get(name) || 0) + active);
     total += active;
   }
-  const projects = [...counts].sort(([a], [b]) => a.localeCompare(b));
+  const projects = [...counts].sort(([a], [b]) => a.localeCompare(b, uiLanguage()));
   const options = [['', t('All projects', 'Все проекты') + ' · ' + total],
     ...projects.map(([name, count]) => [name, name + ' · ' + count])];
   // Replacing identical options interrupts native keyboard navigation on refresh.
@@ -349,7 +352,7 @@ function timing(card) {
   const start = Date.parse(card.started_at);
   if (!Number.isFinite(start) || card.started_at.startsWith('0001-')) return time;
   time.dateTime = card.started_at;
-  time.title = new Date(start).toLocaleString();
+  time.title = new Date(start).toLocaleString(uiLanguage());
   const minutes = Math.max(0, Math.floor((Date.now() - start) / 60000));
   if (minutes === 0) {
     time.textContent = card.state === 'open' ? t('Just opened', 'Только что открыто') : t('Just updated', 'Только что изменено');
@@ -436,7 +439,7 @@ function renderCard(card) {
   if (finished) {
     info.append(tag);
     if (Object.hasOwn(verdicts, card.verdict)) info.append(element('span', verdicts[card.verdict], card.verdict));
-    if (card.started_at && !card.started_at.startsWith('0001-')) info.append(element('span', new Date(card.started_at).toLocaleString()));
+    if (card.started_at && !card.started_at.startsWith('0001-')) info.append(element('span', new Date(card.started_at).toLocaleString(uiLanguage())));
   } else {
     row.append(tag, timing(card), pinButton(card));
   }
@@ -464,9 +467,10 @@ function renderCard(card) {
   if (!finished && card.agent_guide === 'preparing') {
     info.append(element('span', t('Preparing guide', 'Подготовка глав')));
   }
+  if (card.agent_job === 'retry') info.append(element('span', t('No answer saved. Ask again.', 'Ответ не сохранён. Повтори вопрос.')));
   extensionInfo(info, card);
   const kind = cardKind(card);
-  for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + card.round : '']) {
+  for (const label of [kind, card.priority === 1 && t('Low priority', 'Низкий приоритет'), card.head?.slice(0, 8), card.round ? t('Round ', 'Раунд ') + (card.round + (card.agent_turns || 0)) : '']) {
     if (label) info.append(element('span', label));
   }
   if (card.state === 'assigned' && card.plugin) {
@@ -649,7 +653,7 @@ async function reload(manual = false) {
     status.textContent = explain(data.errors?.join(' ') || '');
     if (!seen && !data.reviews.length) $('start').open = true;
     frameKey = data.frame_key || '';
-    reviews = data.reviews;
+    reviews = data.reviews.filter(card => card.agent_job !== 'pending');
     syncProjects();
     renderAnalytics(data.analytics);
     if (retry) for (const key of retry) rejectedStacks.delete(key);
@@ -658,7 +662,7 @@ async function reload(manual = false) {
       for (const key of rejectedStacks) if (!current.has(key)) rejectedStacks.delete(key);
     }
     if (!opening) render();
-    signal(data.reviews, data.notifications);
+    signal(reviews, data.notifications);
     updateViewer(true, poll, !!data.errors?.length);
   } catch (error) {
     connection('off', t('Offline', 'Нет связи'));
@@ -773,7 +777,49 @@ function identity(card) {
     [card.plugin, card.source_id || card.id, card.head].join(':') : cardKey(card);
 }
 
+function setReceiptTitle(asked) {
+  $('continuation').querySelector('h2').textContent = asked ?
+    t('Question sent to the agent', 'Вопрос отправлен агенту') : t('Review saved', 'Результат сохранён');
+}
+
+function startReturnTimer() {
+  const close = element('div', null, 'review-close');
+  const countdown = element('span');
+  countdown.setAttribute('role', 'timer');
+  const keep = ui.button(t('Keep open', 'Оставить открытым'));
+  close.append(countdown, keep);
+  $('continuation').append(close);
+
+
+  const page = current;
+  const deadline = performance.now() + 3000;
+  let timeout;
+  function cancel() {
+    clearTimeout(timeout);
+    // Keep the next button under the pointer until the click lands.
+    close.style.visibility = 'hidden';
+    if (document.activeElement === keep) {
+      ($('nextReview').hidden ? $('leaveReview') : $('nextReview')).focus();
+    }
+  }
+  function tick() {
+    if (!viewer.open || current !== page) return;
+    const left = deadline - performance.now();
+    if (left <= 0) return leaveReview();
+    const seconds = Math.ceil(left / 1000);
+    countdown.textContent = t('Back to Inbox in ' + seconds + 's', 'Возврат в Inbox через ' + seconds + ' с');
+    timeout = setTimeout(tick, Math.min(1000, left));
+  }
+  keep.onclick = cancel;
+  const events = new AbortController();
+  page.clearCountdown = () => { events.abort(); clearTimeout(timeout); close.remove(); };
+  for (const event of ['pointerdown','keydown','close']) viewer.addEventListener(event, cancel, {once:true,signal:events.signal});
+  window.addEventListener('pagehide', cancel, {once:true,signal:events.signal});
+  tick();
+}
+
 function releaseFrame() {
+  current?.clearCountdown?.();
   clearTimeout(current?.timeout);
   current?.channel?.close();
   current?.frame?.remove();
@@ -885,13 +931,15 @@ window.addEventListener('message', event => {
   channel.onmessage = ({data}) => {
     if (current !== page || channel !== page.channel || page.done) return;
     if (data?.type === 'leave') page.reply?.(data.id, data.ok === true);
-    if (data?.type !== 'finished') return;
+    if (data?.type !== 'finished' && data?.type !== 'asked') return;
+    setReceiptTitle(data.type === 'asked');
     page.done = true;
     $('directReview').hidden = true;
     page.finishedAt = pollNumber;
     passed.add(identity(page.card));
     $('viewerBody').hidden = true;
     $('continuation').hidden = false;
+    if (data.type === 'asked') startReturnTimer();
     $('nextChoices').replaceChildren();
     $('nextReview').hidden = true;
     $('nextTitle').textContent = t('Checking the queue…', 'Проверяю очередь…');

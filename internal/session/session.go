@@ -80,6 +80,8 @@ func stampWithFocus(c Comment, f Focus) Comment { return StampWithFocus(c, f) }
 
 // Reply represents a single reply in a comment thread.
 type Reply struct {
+	ChangeReason  string `json:"change_reason,omitempty"`
+	AgentAnswer   bool   `json:"agent_answer,omitempty"`
 	ReactionLabel string `json:"reaction_label,omitempty"`
 	Reaction      string `json:"reaction,omitempty"`
 	ID            string `json:"id"`
@@ -92,6 +94,7 @@ type Reply struct {
 	// of the parent comment. Legacy replies (no field set) are treated as
 	// belonging to the parent's ReviewRound — see commentsAtOrBeforeRound.
 	ReviewRound int `json:"review_round,omitempty"`
+	AgentTurns  int `json:"agent_turns,omitempty"`
 	// ResolvedRound is the review round during which this reply was resolved
 	// (mirrors Comment.ResolvedRound). Currently set only via the parent
 	// comment's resolve transitions; reserved for future per-reply resolution.
@@ -172,6 +175,7 @@ type Comment struct {
 	Live               bool    `json:"live,omitempty"`
 	CarriedForward     bool    `json:"carried_forward,omitempty"`
 	ReviewRound        int     `json:"review_round,omitempty"`
+	AgentTurns         int     `json:"agent_turns,omitempty"`
 	Replies            []Reply `json:"replies,omitempty"`
 	GitHubID           int64   `json:"github_id,omitempty"`
 	GitLabNoteID       int64   `json:"gitlab_note_id,omitempty"`
@@ -217,8 +221,8 @@ type SSEEvent struct {
 	Type     string `json:"type"`
 	Filename string `json:"filename"`
 	Content  string `json:"content"`
-	// Round is non-zero for live-mode round-start events; carries the
-	// round number that just started.
+	// Round is the code round for round-start or the displayed discussion
+	// round for comments-changed after an explicit agent answer.
 	Round int `json:"round,omitempty"`
 }
 
@@ -489,6 +493,8 @@ type Session struct {
 	languages   config.LanguageRules
 	PlanDir     string // managed storage dir for plan mode (empty for git/files)
 	ReviewRound int
+	// AgentTurns increments the displayed discussion round without rotating the Finish key.
+	AgentTurns int
 
 	teamProcessGeneration string // identity for subsequent rounds of a pinned Team snapshot
 
@@ -636,6 +642,7 @@ type CritJSON struct {
 	BaseRef         string                  `json:"base_ref"`
 	UpdatedAt       string                  `json:"updated_at"`
 	ReviewRound     int                     `json:"review_round"`
+	AgentTurns      int                     `json:"agent_turns,omitempty"`
 	ShareURL        string                  `json:"share_url,omitempty"`
 	ShareBaseURL    string                  `json:"share_base_url,omitempty"`
 	DeleteToken     string                  `json:"delete_token,omitempty"`
@@ -1549,6 +1556,7 @@ func (s *Session) AddCommentWithFileHashForAudience(filePath string, startLine, 
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		ReviewRound: s.ReviewRound,
+		AgentTurns:  s.AgentTurns,
 	}, s.Focus)
 	f.Comments = append(f.Comments, c)
 	s.scheduleWrite()
@@ -1578,6 +1586,7 @@ func (s *Session) AddFileCommentForAudience(filePath, body, author, userID strin
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		ReviewRound: s.ReviewRound,
+		AgentTurns:  s.AgentTurns,
 	}, s.Focus)
 	f.Comments = append(f.Comments, c)
 	s.scheduleWrite()
@@ -1634,6 +1643,7 @@ func (s *Session) AddLivePin(filePath, body, author, userID string, anchor *DOMA
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		ReviewRound: s.ReviewRound,
+		AgentTurns:  s.AgentTurns,
 	}
 	fe.Comments = append(fe.Comments, c)
 	s.scheduleWrite()
@@ -1660,6 +1670,7 @@ func (s *Session) AddReviewCommentForAudience(body, author, userID, storyRef str
 		CreatedAt:   now,
 		UpdatedAt:   now,
 		ReviewRound: s.ReviewRound,
+		AgentTurns:  s.AgentTurns,
 	}, s.Focus)
 	s.reviewComments = append(s.reviewComments, c)
 	s.scheduleWrite()
@@ -1694,7 +1705,7 @@ func (s *Session) UpdateReviewComment(id, body string) (Comment, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == id {
+		if c.ID == id && !c.TeamAnswerLocked() {
 			s.reviewComments[i].Body = body
 			s.reviewComments[i].UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			s.scheduleWrite()
@@ -1712,7 +1723,7 @@ func (s *Session) DeleteReviewComment(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == id {
+		if c.ID == id && !c.TeamAnswerLocked() {
 			s.reviewComments = append(s.reviewComments[:i], s.reviewComments[i+1:]...)
 			s.trackDeletedComment(reviewCommentTombstones, id)
 			s.scheduleWrite()
@@ -1763,7 +1774,7 @@ func (s *Session) SetReviewCommentLive(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == id {
+		if c.ID == id && !c.TeamAnswerLocked() {
 			s.reviewComments[i].Live = true
 			s.scheduleWrite()
 			return true
@@ -1777,7 +1788,7 @@ func (s *Session) AddReviewCommentReply(commentID, body, author, userID string) 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == commentID {
+		if c.ID == commentID && !c.TeamAnswerLocked() {
 			now := time.Now().UTC().Format(time.RFC3339)
 			r := Reply{
 				ID:          RandomReplyID(),
@@ -1786,6 +1797,7 @@ func (s *Session) AddReviewCommentReply(commentID, body, author, userID string) 
 				UserID:      userID,
 				CreatedAt:   now,
 				ReviewRound: s.ReviewRound,
+				AgentTurns:  s.AgentTurns,
 			}
 			s.reviewComments[i].Replies = append(s.reviewComments[i].Replies, r)
 			s.reviewComments[i].Resolved = false
@@ -1804,7 +1816,7 @@ func (s *Session) UpdateReviewCommentReply(commentID, replyID, body string) (Rep
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == commentID {
+		if c.ID == commentID && !c.TeamAnswerLocked() {
 			for j, r := range c.Replies {
 				if r.ID == replyID {
 					s.reviewComments[i].Replies[j].Body = body
@@ -1825,7 +1837,7 @@ func (s *Session) DeleteReviewCommentReply(commentID, replyID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, c := range s.reviewComments {
-		if c.ID == commentID {
+		if c.ID == commentID && !c.TeamAnswerLocked() {
 			for j, r := range c.Replies {
 				if r.ID == replyID {
 					s.reviewComments[i].Replies = append(s.reviewComments[i].Replies[:j], s.reviewComments[i].Replies[j+1:]...)
@@ -1856,7 +1868,7 @@ func (s *Session) UpdateCommentWithAnchor(filePath, id, body string, newAnchor *
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fe, i := s.locateFileCommentLocked(filePath, id)
-	if fe == nil {
+	if fe == nil || fe.Comments[i].TeamAnswerLocked() {
 		return Comment{}, false, "not_found"
 	}
 	c := &fe.Comments[i]
@@ -1924,7 +1936,7 @@ func (s *Session) SetCommentLive(filePath, id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, i := s.locateFileCommentLocked(filePath, id)
-	if f == nil {
+	if f == nil || f.Comments[i].TeamAnswerLocked() {
 		return false
 	}
 	f.Comments[i].Live = true
@@ -1978,7 +1990,7 @@ func (s *Session) DeleteComment(filePath, id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, i := s.locateFileCommentLocked(filePath, id)
-	if f == nil {
+	if f == nil || f.Comments[i].TeamAnswerLocked() {
 		return false
 	}
 	c := f.Comments[i]
@@ -2054,7 +2066,7 @@ func (s *Session) AddReply(filePath, commentID, body, author, userID string) (Re
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, i := s.locateFileCommentLocked(filePath, commentID)
-	if f == nil {
+	if f == nil || f.Comments[i].TeamAnswerLocked() {
 		return Reply{}, false
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -2065,6 +2077,7 @@ func (s *Session) AddReply(filePath, commentID, body, author, userID string) (Re
 		UserID:      userID,
 		CreatedAt:   now,
 		ReviewRound: s.ReviewRound,
+		AgentTurns:  s.AgentTurns,
 	}
 	f.Comments[i].Replies = append(f.Comments[i].Replies, r)
 	f.Comments[i].Resolved = false
@@ -2080,7 +2093,7 @@ func (s *Session) UpdateReply(filePath, commentID, replyID, body string) (Reply,
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, i := s.locateFileCommentLocked(filePath, commentID)
-	if f == nil {
+	if f == nil || f.Comments[i].TeamAnswerLocked() {
 		return Reply{}, false
 	}
 	for j, r := range f.Comments[i].Replies {
@@ -2100,7 +2113,7 @@ func (s *Session) DeleteReply(filePath, commentID, replyID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, i := s.locateFileCommentLocked(filePath, commentID)
-	if f == nil {
+	if f == nil || f.Comments[i].TeamAnswerLocked() {
 		return false
 	}
 	for j, r := range f.Comments[i].Replies {
@@ -2655,6 +2668,7 @@ func (s *Session) ClearAllComments() {
 	s.Files = filtered
 	s.reviewComments = nil
 	s.ReviewRound = 1
+	s.AgentTurns = 0
 	s.RoundSnapshots = nil // v4 lock-discipline: reset in-lock alongside ReviewRound
 	s.lastCritJSONMtime = time.Time{}
 	s.pendingWrite = false
@@ -2963,6 +2977,7 @@ func (s *Session) loadCritJSONLocked() {
 		s.ReviewRound = cj.ReviewRound
 	}
 
+	s.AgentTurns = cj.AgentTurns
 	s.restoreFileCommentsLocked(&cj)
 
 	// Detect orphaned paths: files in the review file with comments but not in the session.
@@ -3408,6 +3423,7 @@ type SessionInfo struct {
 	BaseRef         string            `json:"base_ref"`
 	BaseBranchName  string            `json:"base_branch_name,omitempty"`
 	ReviewRound     int               `json:"review_round"`
+	AgentTurns      int               `json:"agent_turns,omitempty"`
 	AvailableScopes []string          `json:"available_scopes"`
 	Files           []SessionFileInfo `json:"files"`
 	ReviewComments  []Comment         `json:"review_comments"`
@@ -3476,6 +3492,7 @@ func (s *Session) sessionInfoLocked() SessionInfo {
 		BaseRef:        s.BaseRef,
 		BaseBranchName: s.BaseBranchName,
 		ReviewRound:    s.ReviewRound,
+		AgentTurns:     s.AgentTurns,
 		ReviewComments: reviewComments,
 		Cwd:            s.RepoRoot,
 		RepoName:       RepoNameFor(s.Mode, s.RepoRoot),

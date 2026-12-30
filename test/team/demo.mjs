@@ -15,7 +15,7 @@ try {
   const licenses = readFileSync(join(root,'THIRD-PARTY-NOTICES.txt'),'utf8');
   assert.ok(licenses.includes(readFileSync('node_modules/markdown-it/LICENSE','utf8')));
   browser = await chromium.launch({executablePath:process.env.CRIT_TEAM_BROWSER || undefined});
-  const page = await browser.newPage({locale:'en-US',viewport:{width:1380,height:840},colorScheme:'light'});
+  const page = await browser.newPage({locale:'ru-RU',viewport:{width:1380,height:840},colorScheme:'light'});
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -49,7 +49,8 @@ try {
     assert.equal(await scenario.inputValue(), id);
   };
   const publish = async decision => {
-    await button('Review').click();
+    const bar = page.locator('#teamPublish');
+    assert.deepEqual(await bar.locator('button:visible').allTextContents(),['Approve','Comment','Request Changes']);
     await button(decision).click();
     if (decision === 'Request Changes') {
       await button('Preview').click();
@@ -61,7 +62,7 @@ try {
     if (decision === 'Comment') {
       const preview = await page.locator('.delivery-preview').innerText();
       assert.match(preview,/notes\/save.ts:3/);
-      assert.match(preview,/Please cover a network failure/);
+      assert.doesNotMatch(preview,/Please cover a network failure|another retry|Demo agent/);
       await capture('preview');
     }
     if (decision === 'Request Changes') {
@@ -70,13 +71,36 @@ try {
       assert.match(preview,/Resolve this discussion/);
     }
     await button('Send review').click();
-    await page.getByText(/Review sent. Finish the local round/).waitFor();
+    await page.locator('#continuation:visible').waitFor();
     await page.getByText('Simulated · ' + decision + ' · Nothing sent',{exact:true}).waitFor();
+    await page.getByRole('timer').waitFor();
   };
   await page.goto(base);
   await page.locator('#rows .primary').first().waitFor();
   assert.equal(await page.locator('#rows .primary').count(),4);
   await capture('inbox');
+  // Browser locale must not opt the user into a translation. The choice
+  // follows the tab to another page and never appears in a request.
+  const language = page.locator('.crit-language');
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await language.inputValue(), 'en');
+  await language.selectOption('ru');
+  await page.locator('html[lang=ru] #rows .primary').first().waitFor();
+  await page.getByRole('heading', {name:'На ревью'}).waitFor();
+  assert.equal(await language.inputValue(), 'ru');
+  await page.goto(base + 'review.html?case=api#story');
+  await button('Начать ревью').waitFor();
+  await button('Одобрить').waitFor();
+  await button('Начать ревью').click();
+  await button('Обсудить главу').waitFor();
+  await page.locator('#settingsToggle').click();
+  assert.equal(await language.inputValue(), 'ru');
+  await language.selectOption('en');
+  await page.locator('html[lang=en] #teamPublish').waitFor();
+  await button('Approve').waitFor();
+  await page.goto(base);
+  await page.locator('#rows .primary').first().waitFor();
+  assert.equal(await language.inputValue(), 'en');
   const pin = page.getByRole('button',{name:/Pin to top.*last draft/});
   const pinned = page.getByRole('button',{name:/Unpin/});
   await pin.click();
@@ -104,6 +128,12 @@ try {
   await button('Comment on chapter').click();
   const field = page.getByRole('textbox',{name:'Chapter comment'});
   await field.fill('Please cover a network failure.');
+  await page.locator('#settingsToggle').click();
+  await language.selectOption('ru');
+  await page.locator('#settingsLanguage [role=alert]').waitFor();
+  assert.equal(await language.inputValue(), 'en');
+  await page.locator('#settingsClose').click();
+  assert.equal(await field.inputValue(), 'Please cover a network failure.');
   await field.press('Control+Enter');
   const thread = page.locator('.crit-team-notes [data-team-thread]').first();
   await thread.locator('.crit-team-reaction').first().click();
@@ -113,8 +143,57 @@ try {
   await thread.locator('.reply-textarea').fill('Retry without losing text.');
   await thread.locator('.reply-textarea').press('Control+Enter');
   await thread.getByText('Retry without losing text.').waitFor();
+  const ask = thread.getByRole('button',{name:'Ask agent'});
+  // A failed request must release the waiting dialog and allow a retry in place.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      if (input !== '/api/team/ask') return original(input, init);
+      window.fetch = original;
+      return Promise.resolve(new Response(null, {status:502}));
+    };
+  });
+  await ask.click();
+  await page.getByText('No answer saved. Check agent access and retry.').first().waitFor();
+  assert.equal(await page.locator('.crit-team-receipt').count(),0);
+  assert.equal(await page.locator('#headerNotify').textContent(),'');
+  assert.ok(await ask.isEnabled());
+  const checkAnswer = async number => {
+    await ask.click();
+    await page.getByRole('heading',{name:'Question saved'}).waitFor();
+    await page.getByRole('timer').waitFor();
+    await page.locator('#nextReview:visible').waitFor();
+    if (number === 2) {
+      await capture('asked');
+      await page.locator('#viewer').waitFor({state:'hidden'});
+    } else {
+      await button('Keep open').click();
+      await page.locator('#leaveReview').click();
+    }
+    await page.locator('#rows').getByText('Round ' + number,{exact:true}).first().waitFor();
+    await loadCase('web');
+    await button('Start review').click();
+    await page.locator('#commentsPanelBody .comment-reply').filter({hasText:'@Demo agent'}).getByText('R' + number).waitFor();
+    assert.equal(await page.locator('#headerNotify').textContent(),'Round #' + number);
+    assert.equal(await page.locator('[data-filter="open"]').getAttribute('aria-checked'),'true');
+    await page.locator('#commentCount').click();
+  };
+  await checkAnswer(2);
+  await thread.getByText('@Demo agent').waitFor();
+  assert.equal(await ask.count(),0);
+  await thread.locator('.reply-input').click();
+  await thread.locator('.reply-textarea').fill('What about another retry?');
+  await thread.locator('.reply-textarea').press('Control+Enter');
+  await checkAnswer(3);
+  await thread.getByText('@Demo agent').nth(1).waitFor();
+  await thread.locator('.resolve-btn').first().click();
+  await thread.locator('.resolve-btn--active').waitFor();
+  assert.equal(await thread.locator('.reply-input,.delete-btn').count(),0);
+  await thread.locator('.resolve-btn--active').click();
+  await thread.getByText('Agent only').waitFor();
   await capture('discussion');
   await page.reload();
+  await page.locator('#headerNotify').getByText('Round #3').waitFor();
   await thread.getByText('Retry without losing text.').waitFor();
   await thread.locator('[data-selected="🧪"]').waitFor();
   await page.locator('[data-story-view="diff"]').click();
@@ -127,26 +206,55 @@ try {
   await page.getByText('Keep the retry action accessible.', {exact:true}).first().waitFor();
   await capture('inline');
   await publish('Comment');
+  await capture('saved');
+  await button('Keep open').click();
+  await page.waitForTimeout(3200);
+  assert.equal(await page.locator('#viewer').isVisible(),true);
+  assert.match(await page.locator('#nextTitle').innerText(),/Sunday/);
+  await page.locator('#leaveReview').click();
+  await page.locator('#history summary').click();
+  await page.locator('#history .commented').waitFor();
+  await page.locator('#history').getByText('Round 3',{exact:true}).waitFor();
   await loadCase('ios');
   await button('Start review').click();
   await page.locator('.delivery-reply textarea:visible').first().fill('Good catch.');
   await button('Resolve').click();
   await publish('Request Changes');
-  await loadCase('api');
+  await page.keyboard.press('Enter');
+  await button('Start review').waitFor();
+  assert.equal(await scenario.inputValue(),'api');
   await button('Start review').click();
   await page.getByText('Fixed the boundary and added a test.').first().waitFor();
+  const history = await page.evaluate(async () => (await fetch('/api/comments')).json());
+  assert.deepEqual(history.map(note => [note.resolved, note.replies.length]),[[true,1],[false,2]]);
+  await page.locator('#commentCount').click();
+  const panel = page.locator('#commentsPanel');
+  await panel.getByText('No. The last whole hour is 15:00.').waitFor();
+  await panel.getByText(/Code change · booking/).waitFor();
+  assert.deepEqual(await panel.locator('.filter-count').allTextContents(),['2','1','1']);
+  await panel.locator('[data-filter=resolved]').click();
+  assert.equal(await panel.locator('.reply-input,.delete-btn').count(),0);
+  await panel.locator('[data-filter=open]').click();
+  assert.equal(await panel.locator('.reply-body').count(),2);
+  await capture('reopened');
+  await page.locator('#commentCount').click();
   await capture('delta');
   await publish('Approve');
-  await loadCase('android');
+  await page.locator('#nextReview').click();
+  await button('Start review').waitFor();
+  assert.equal(await scenario.inputValue(),'android');
   await button('Start review').click();
   await page.locator('[data-story-view="diff"]').click();
   await page.locator('#filesContainer [data-line="2"]').first().waitFor();
   await capture('diff');
   await button('Approve').click();
-  await page.locator('#history').waitFor();
-  await page.locator('#history summary').click();
-  assert.equal(await page.locator('#history .card').count(),1);
-  await page.locator('#history .approved').waitFor();
+  await page.getByText('Queue complete.').waitFor();
+  await capture('complete');
+  assert.equal(await page.locator('#nextReview').isVisible(),false);
+  await page.locator('#viewer').waitFor({state:'hidden',timeout:6500});
+  assert.equal(await page.locator('#history .card').count(),4);
+  await page.locator('#history .changes_requested').waitFor();
+  assert.equal(await page.locator('#history .approved').count(),2);
   assert.match(await page.locator('#history').innerText(),/long walks/);
   await page.locator('.demo-bar summary').click();
   for (const name of ['Guided Review','Reactions','Review delivery']) await page.getByLabel(name,{exact:true}).uncheck();
@@ -178,9 +286,18 @@ try {
   await field.fill('One local note');
   await field.press('Control+Enter');
   await thread.waitFor();
-  await button('Review').click();
-  await page.getByRole('textbox',{name:'Overall message'}).fill('Unsaved delivery draft');
+  await button('Comment').click();
+  const draft = page.getByRole('textbox',{name:'Overall message'});
+  await draft.fill('Unsaved delivery draft');
+  await button('Request Changes').click();
+  assert.equal(await draft.inputValue(),'Unsaved delivery draft');
+  await button('Preview').click();
+  await page.getByText(/Simulation only/).waitFor();
+  await button('Approve').click();
+  assert.equal(await draft.inputValue(),'Unsaved delivery draft');
+  assert.equal(await button('Send review').count(),0);
   await page.keyboard.press('Escape');
+  assert.equal(await button('Approve').evaluate(node => document.activeElement === node),true);
   await scenario.selectOption('android');
   assert.equal(await scenario.inputValue(),'web');
   await page.getByText(/Preview and send or discard/).waitFor();
@@ -207,6 +324,10 @@ try {
   await Promise.all([page.waitForNavigation(),button('Apply').click()]);
   await page.setViewportSize({width:390,height:844});
   await capture('mobile');
+  await button('Comment').click();
+  await draft.waitFor();
+  await capture('mobile-editor');
+  await button('Close review editor').click();
   await page.locator('.demo-bar summary').click();
   await capture('mobile-plugins');
   await page.emulateMedia({colorScheme:'dark'});
@@ -223,10 +344,26 @@ try {
   await field.press('Control+Enter');
   await thread.waitFor();
   await page.locator('#finishBtn').click();
-  await page.getByText('Saved in this tab. No agent was contacted.').waitFor();
+  await page.locator('#continuation:visible').waitFor();
+  await page.locator('#leaveReview').click();
   await page.locator('#history').waitFor();
   await page.locator('#history summary').click();
   await page.locator('#history .changes_requested').waitFor();
+  // A selected project must not leak into a different project's queue.
+  await page.locator('.project-trigger').click();
+  await page.getByRole('option',{name:/Reading Room/}).click();
+  await page.locator('#rows .primary').click();
+  await page.locator('#teamPublish').getByRole('button',{name:'Approve'}).click();
+  await button('Preview').click();
+  await button('Send review').click();
+  await page.getByText('No more reviews for this project.').waitFor();
+  await capture('scoped');
+  assert.equal(await page.locator('#nextReview').isVisible(),false);
+  await page.keyboard.press('Escape');
+  await page.locator('#viewer').waitFor({state:'hidden'});
+  await page.reload();
+  await page.locator('#history').waitFor();
+  assert.equal(await page.locator('#viewer').isVisible(),false);
   await page.addInitScript(() => Object.defineProperty(window,'sessionStorage',{
     get() { throw new DOMException('Storage blocked','SecurityError'); },
   }));

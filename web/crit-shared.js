@@ -442,7 +442,7 @@
   // Starts (or no-ops) the auto-close countdown for this approval. `ms` is
   // the resolved `close_on_approve_after_ms` value — undefined/negative
   // means disabled (matches CloseOnApproveAfterMsEnabled on the Go side).
-  function scheduleAutoClose(ms, messageEl) {
+  function scheduleAutoClose(ms, messageEl, receipt) {
     clearAutoCloseTimers();
     if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return;
 
@@ -461,6 +461,7 @@
       if (run.cancelled) return;
       clearAutoCloseTimers();
       if (messageEl) { messageEl.style.display = 'none'; messageEl.textContent = ''; }
+      if (receipt) return receipt.dismiss();
       // The Cancel button was focused and is now hidden — hand focus to the
       // Copy-prompt button so keyboard/AT users don't get dropped on <body>.
       var clip = document.getElementById('waitingClipboard');
@@ -482,7 +483,7 @@
     if (cancelBtn && typeof cancelBtn.focus === 'function') cancelBtn.focus();
     var totalSecs = Math.ceil(ms / 1000);
     announceStatus(
-      'Approved. This tab closes in ' + totalSecs +
+      (receipt ? receipt.title : 'Approved') + '. This tab closes in ' + totalSecs +
       (totalSecs === 1 ? ' second' : ' seconds') + '. Press Cancel to stay.',
     );
 
@@ -494,6 +495,7 @@
         // browser didn't open via script), tell the user how to proceed.
         var closedCheckId = setTimeout(function () {
           if (run.cancelled || window.closed) return;
+          if (receipt) { clearAutoCloseTimers(); receipt.dismiss(); return; }
           // The countdown is spent, so tear it down: drop role="timer" (an
           // idle timer AT can still read) and hide Cancel, which no longer
           // cancels anything.

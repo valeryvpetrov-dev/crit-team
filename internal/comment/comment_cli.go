@@ -150,6 +150,9 @@ func appendReply(cj *session.CritJSON, commentID, body, author, userID string, r
 	// Check all review comments (not just those starting with "r" — web-fetched ones use "web-N").
 	for i, c := range cj.ReviewComments {
 		if c.ID == commentID {
+			if c.TeamAnswerLocked() {
+				return errors.New("answer already accepted. Reopen the discussion before replying")
+			}
 			reply := session.Reply{
 				ID:          session.RandomReplyID(),
 				Body:        body,
@@ -157,6 +160,7 @@ func appendReply(cj *session.CritJSON, commentID, body, author, userID string, r
 				UserID:      userID,
 				CreatedAt:   now,
 				ReviewRound: cj.ReviewRound,
+				AgentTurns:  cj.AgentTurns,
 			}
 			cj.ReviewComments[i].Replies = append(cj.ReviewComments[i].Replies, reply)
 			cj.ReviewComments[i].UpdatedAt = now
@@ -183,6 +187,9 @@ func appendReply(cj *session.CritJSON, commentID, body, author, userID string, r
 		}
 		for i, c := range cf.Comments {
 			if c.ID == commentID {
+				if c.TeamAnswerLocked() {
+					return errors.New("answer already accepted. Reopen the discussion before replying")
+				}
 				foundPaths = append(foundPaths, filePath)
 				if !found {
 					found = true
@@ -193,6 +200,7 @@ func appendReply(cj *session.CritJSON, commentID, body, author, userID string, r
 						UserID:      userID,
 						CreatedAt:   now,
 						ReviewRound: cj.ReviewRound,
+						AgentTurns:  cj.AgentTurns,
 					}
 					cf.Comments[i].Replies = append(cf.Comments[i].Replies, reply)
 					cf.Comments[i].UpdatedAt = now

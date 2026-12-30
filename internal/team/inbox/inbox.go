@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/tomasz-tomczyk/crit/internal/team"
+	"github.com/tomasz-tomczyk/crit/internal/team/adapter"
 	"github.com/tomasz-tomczyk/crit/plugins"
 	webassets "github.com/tomasz-tomczyk/crit/web"
 )
@@ -30,7 +31,11 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 			path = "/{$}"
 		}
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+			body := data
+			if name == "index.html" {
+				body = adapter.LanguagePage(body)
+			}
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
 		})
 	}
 	// Expose only Crit's shared design assets, not the review application.
@@ -51,6 +56,7 @@ func Handler(queue team.Queue, port, refresh int, notifications bool, accessToke
 			fmt.Fprintf(w, pluginPage, html.EscapeString(string(data)))
 		})
 	}
+	mux.HandleFunc("POST /api/team/language", adapter.SaveLanguage)
 	var sequence atomic.Uint64
 	mux.HandleFunc("GET /api/reviews", func(w http.ResponseWriter, r *http.Request) {
 		poll := sequence.Add(1)

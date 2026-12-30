@@ -1,5 +1,5 @@
 const {element, button} = window.crit.teamUI;
-const local = (en, ru) => navigator.language.startsWith('ru') ? ru : en;
+const local = window.crit.i18n?.t || (en => en);
 const requests = [
   ['❓', local('Explain why this code is needed', 'Объясни, зачем нужен этот код')],
   ['👎', local('Reconsider this solution and suggest a fix', 'Пересмотри решение и предложи исправление')],

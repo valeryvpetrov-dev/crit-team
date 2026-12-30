@@ -69,6 +69,7 @@ type writeFilesSnapshot struct {
 	branch      string
 	baseRef     string
 	reviewRound int
+	agentTurns  int
 
 	teamProcessGeneration string
 
@@ -148,6 +149,7 @@ func (s *Session) clearAllCommentData() {
 	s.deletedCommentIDs = nil
 	s.resolvedDirtyIDs = nil
 	s.ReviewRound = 1
+	s.AgentTurns = 0
 	s.RoundSnapshots = nil
 	s.mu.Unlock()
 	if anyComments {
@@ -184,6 +186,7 @@ func buildCritJSON(snap writeFilesSnapshot) (cj CritJSON, unloaded bool) {
 		cj.TeamManifest = true
 	}
 	cj.ReviewRound = snap.reviewRound
+	cj.AgentTurns = snap.agentTurns
 	cj.ShareURL = snap.sharedURL
 	cj.ShareBaseURL = snap.shareBaseURL
 	cj.DeleteToken = snap.deleteToken
@@ -534,6 +537,7 @@ func (s *Session) snapshotForWrite(critPath string) writeFilesSnapshot {
 		branch:                  s.Branch,
 		baseRef:                 s.BaseRef,
 		reviewRound:             s.ReviewRound,
+		agentTurns:              s.AgentTurns,
 		teamProcessGeneration:   s.teamProcessGeneration,
 		sharedURL:               s.sharedURL,
 		shareBaseURL:            s.shareBaseURL,

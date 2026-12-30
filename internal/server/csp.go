@@ -158,6 +158,9 @@ func (s *Server) serveShell(w http.ResponseWriter, name string, port int) {
 	}
 	remoteImages := s.cfg.RemoteImages
 	if name == "index.html" {
+		if userdirs.IsTeam() && !s.agentClient && s.publicURLHost == "" && s.listenHost == "127.0.0.1" {
+			page = adapter.LanguagePage(page)
+		}
 		page = injectRemoteImagesMeta(page, remoteImages, config.GlobalConfigDisplayPath())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

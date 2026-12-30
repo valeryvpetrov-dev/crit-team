@@ -2,13 +2,25 @@
 
 Review a branch, a pull request, or a merge request in your browser. **Guided Review** groups the diff into chapters so you can follow one change across code, tests, and docs. **Inbox** keeps your work, incoming reviews, and past decisions in one place.
 
-Crit Team extends [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1) with a plugin catalog, Inbox and agent workflows. Local reviews work without an AI service. From .22, providers need permission for each clone and a separate grant for background work.
+Crit Team extends [Crit v0.25.1](https://github.com/tomasz-tomczyk/crit/tree/v0.25.1) with a plugin catalog, Inbox and agent workflows. Local reviews work without an AI service. AI providers need your permission for each clone. Automatic preparation before you open a review requires a separate grant.
 
 [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [First review](#first-review) · [Codex and Claude Code](#agents) · [GitHub, GitLab and Forgejo](plugins/README.md#sources) · [Plugin catalog](plugins/CATALOG.md) · [Build a plugin](plugins/AUTHORING.md) · [Update](#update) · [Rollback](#undo-an-update) · [Changelog](CHANGELOG.md)
 
+## What’s new in 0.25.1-team.24
+
+- **Ask agent and move on.** Ask about a saved comment, then close the tab or choose the next review. The card returns to Inbox with the answer in a new round. Only Finish completes the local review. [Set up a command](#ask-a-question-during-review)
+- **Keep accepted answers.** Resolve a thread once. If a later code change invalidates the answer, review the proposed correction alongside the original. [How corrections work](plugins/CATALOG.md#accepted-answers)
+- **Choose a language.** English is the default. Switch with **EN / RU** in Inbox or **Settings → Language** in a review. Save drafts before switching. Reload other open tabs to apply the choice. Code, comments and guide content keep their original language. Some advanced settings and provider errors remain in English.
+
 ## [Try Crit Team in your browser](https://valeryvpetrov-dev.github.io/crit-team/)
 
-Open **Field Notes** in Inbox, choose **Start review**, and comment on a line. Try a reaction or preview a decision with **Review**. Switch examples in the demo bar, change **Plugins**, or use **Reset** to start over. No install or account is required.
+No installation or account required. Try a private question in the Web example.
+
+1. Open **Field Notes**, choose **Start review** and save a chapter comment.
+2. Click **Ask agent**. Choose **Next review** or wait three seconds to return to Inbox.
+3. Reopen **Field Notes** in **Round #2** to read the scripted reply. Try a follow-up or preview a review decision.
+
+Use **Plugins** to change the experience or **Reset** to start over. The demo keeps your language and comments in the current tab.
 
 [![Open the interactive demo. Inbox, Guided Review, inline feedback and a simulated review preview.](docs/images/team-demo.gif)](https://valeryvpetrov-dev.github.io/crit-team/)
 
@@ -107,6 +119,28 @@ Fetch remote branches first. You can also ask for a review of a document, uncomm
 The [agent skill](cmd/crit/team_agent.md) needs an installed, signed-in agent with access to the project and terminal. Your agent’s permissions and data policies apply. The skill grants no extra access and starts no background AI service.
 
 Setup writes one `SKILL.md` under `~/.agents/skills/crit-team` for Codex or `~/.claude/skills/crit-team` for Claude Code. Claude Code also supports an absolute `CLAUDE_CONFIG_DIR`. Setup leaves `/crit` and project files alone. If a custom or edited skill occupies the path, save your version separately before updating. Check with `crit-team setup codex --check` or remove with `crit-team setup codex --remove`. Substitute `claude` for Claude Code.
+
+### Ask a question during review
+
+Save a comment on the overview, a chapter or a screenshot. Click **Ask agent** on that comment. You can also ask from a private file or line request. Ordinary inline comments and imported discussions stay out of this interaction.
+
+Once Crit Team accepts the question, you can close the tab. In the Inbox viewer, press **Enter** for the next review or let the viewer return to Inbox after three seconds. The local review service runs the agent in the background. Keep that service running.
+
+The card returns to Inbox when the answer is ready. Open it to see the new discussion round at the reply in **Comments → Open**. The thread becomes **Agent only** and stays out of review delivery. To ask again, save a follow-up reply and click **Ask agent**. If the command fails, reopen the same round and retry.
+
+**Ask agent** leaves the review undecided. It sends no verdict to the code host. Your agent can keep waiting on the original workflow key until you choose **Finish Review**. When resuming from the command line, use **Copy result command** in Inbox. Its round identifies the code revision and stays fixed while you ask questions.
+
+To enable this in the installed app, add an `agent_cmd` field to your user config at `~/.config/crit-team/config.json` (or under `$XDG_CONFIG_HOME`). Keep existing fields. Use a trusted command that accepts a prompt on standard input and prints only its answer, such as a local wrapper configured for read-only access. The Codex and Claude Code skills do not set this command.
+
+```sh
+# Run in a clone the agent may read
+crit-team plugins enable agent-workflow
+crit-team privacy allow .
+```
+
+Open a new local review after changing the command. This grants [foreground access](PRIVACY.md) for this clone. The command can read your code or send it to a provider. The prompt requests read-only behavior. Configure restrictions in the agent itself.
+
+**Resolve** accepts the current answer. With [review-history](plugins/CATALOG.md#accepted-answers), a follow-up review keeps the wording and status. An agent can flag a claim made obsolete by a code change. You see the original, the cited change and a proposed correction together. Choose **Unresolve** to revisit an answer yourself. Resolve never sends a message to the code host.
 
 ### Resume a round
 

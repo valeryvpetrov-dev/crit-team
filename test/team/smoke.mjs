@@ -373,7 +373,8 @@ try {
   await run(['stop', '--all']);
   await processes.find(({proc}) => proc === afterApproval).result;
 
-  await writeFile(join(config, 'crit-team', 'config.json'), JSON.stringify({ignore_patterns:['ignored.log']}));
+  await writeFile(join(bin, 'answer-review'), '#!/bin/sh\ncat >/dev/null\necho "Example private answer."\n', {mode:0o700});
+  await writeFile(join(config, 'crit-team', 'config.json'), JSON.stringify({ignore_patterns:['ignored.log'],agent_cmd:'answer-review'}));
   await git('init', '-q', '--initial-branch=main');
   await git('config', 'user.name', 'Example Author');
   await git('config', 'user.email', 'author@example.invalid');
@@ -384,6 +385,7 @@ try {
   await writeFile(join(project,'ignored.log'), 'Local log');
   await git('add', 'ignored.log');
   await git('commit', '-qam', 'Move opening to Sunday');
+  await run(['privacy','allow','.']);
   const head = await git('rev-parse', 'HEAD');
   const url = await run(['team', 'open', '--repo', project, '--base', base, '--head', head]);
   const first = await waitCard(card => card.head === head);
@@ -517,6 +519,14 @@ try {
   const savedComment = () => page.waitForResponse(r => r.url().includes('/api/file/comments?') && r.request().method() === 'POST');
   const narrow = await browser.newPage({locale:'ru-RU', viewport:{width:375, height:680}});
   await narrow.goto(page.url());
+  await narrow.getByRole('button', {name:'Request on file'}).first().waitFor({timeout:6000});
+  assert.equal(await narrow.locator('html').getAttribute('lang'), 'en');
+  await narrow.locator('#settingsToggle').click();
+  await narrow.locator('#settingsLanguage select').selectOption('ru');
+  await narrow.locator('html[lang=ru]').waitFor();
+  await narrow.evaluate(() => document.fonts.ready);
+  await narrow.getByRole('button', {name:'Просьба по файлу'}).first().scrollIntoViewIfNeeded();
+  await narrow.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await narrow.getByRole('button', {name:'Просьба по файлу'}).first().click({timeout:6000});
   const localized = narrow.locator('.crit-team-menu');
   await localized.getByText('Покрой этот сценарий тестами').waitFor();
@@ -526,6 +536,11 @@ try {
   }));
   await narrow.keyboard.press('Escape');
   await narrow.close();
+  const translated = await context.newPage();
+  await translated.goto(inboxURL);
+  await translated.locator('html[lang=ru] .crit-language').selectOption('en');
+  await translated.locator('html[lang=en] .crit-language').waitFor();
+  await translated.close();
   const accepted = savedComment();
   await suggestion.getByRole('button', {name:'Add to review'}).click();
   const acceptedComment = await (await accepted).json();
@@ -555,6 +570,28 @@ try {
   const fileRequest = await (await requested).json();
   assert.equal(fileRequest.scope, 'file');
   assert.equal(fileRequest.agent_only, true);
+  const question = group.locator('.file-comments').getByRole('button',{name:'Ask agent',exact:true});
+  // The actual command cannot reply until the tab which asked has closed.
+  await writeFile(join(bin, 'answer-review'), '#!/bin/sh\ncat >/dev/null\nwhile [ ! -f "$HOME/release-answer" ]; do sleep .05; done\necho "Example private answer."\n', {mode:0o700});
+  const sender = await context.newPage();
+  await sender.goto(url);
+  await sender.locator('#commentCount').click();
+  const answering = sender.waitForResponse(r => r.url().endsWith('/api/team/ask'));
+  await sender.locator('#commentsPanelBody').getByRole('button',{name:'Ask agent',exact:true}).click();
+  assert.equal((await answering).status(),202);
+  const askReceipt = sender.getByRole('dialog',{name:'Question sent to the agent'});
+  await askReceipt.getByRole('timer').waitFor({timeout:2000});
+  assert.equal(await sender.locator('#headerNotify').textContent(),'');
+  await sender.close();
+  await writeFile(join(home, 'release-answer'), '1');
+  await page.bringToFront();
+  await group.locator('.file-comments').getByText('Example private answer.').first().waitFor();
+  assert.equal(await question.count(),0);
+  assert.equal(await page.locator('#headerNotify').textContent(),'Round #2');
+  const mirror = await context.newPage();
+  await mirror.goto(url);
+  await mirror.locator('#commentsPanelBody .comment-reply').filter({hasText:'Example private answer.'}).getByText('R2').waitFor({timeout:5000});
+  await mirror.close();
   const fileReaction = group.locator('.file-comments .crit-team-reaction').first();
   const savedReaction = () => page.waitForResponse(r => r.url().endsWith('/api/team/reaction'));
   await page.route('**/api/team/reaction', route => route.fulfill({status:503}), {times:1});

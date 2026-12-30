@@ -56,8 +56,10 @@ func (s *Session) CarryTeamThreads(threads []Comment) {
 		thread.StartLine, thread.EndLine = 0, 0
 		thread = StampWithFocus(thread, s.Focus)
 		thread.ReviewRound = s.ReviewRound
+		thread.AgentTurns = s.AgentTurns
 		for i := range thread.Replies {
 			thread.Replies[i].ReviewRound = s.ReviewRound
+			thread.Replies[i].AgentTurns = s.AgentTurns
 		}
 		s.reviewComments = append(s.reviewComments, thread)
 		s.scheduleWrite()

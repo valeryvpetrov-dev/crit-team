@@ -224,7 +224,7 @@
     if (session.upstream_url) {
       html += '<span class="about-session-label">Upstream</span><span class="about-session-value"><code>' + escapeHTML(session.upstream_url) + '</code></span>';
     }
-    html += '<span class="about-session-label">Round</span><span class="about-session-value">' + (session.review_round || 1) + '</span>';
+    html += '<span class="about-session-label">Round</span><span class="about-session-value">' + ((session.review_round || 1) + (session.agent_turns || 0)) + '</span>';
     if (session.files !== undefined) {
       html += '<span class="about-session-label">Files</span><span class="about-session-value">' + (session.files ? session.files.length : 0) + ' changed</span>';
     }
@@ -632,6 +632,10 @@
     html += '<div class="settings-section-label">Display</div>';
     html += '<div class="settings-display-group">';
 
+    if (window.crit && window.crit.i18n) {
+      html += '<label class="settings-display-row" id="settingsLanguage"><span class="settings-display-label">' +
+        window.crit.i18n.t('Language', 'Язык') + '</span></label>';
+    }
     // Theme row (always shown)
     html += '<div class="settings-display-row">';
     html += '<span class="settings-display-label">Theme</span>';
@@ -917,6 +921,12 @@
     }
 
     pane.innerHTML = html;
+    var languageRow = pane.querySelector('#settingsLanguage');
+    if (languageRow) {
+      window.crit.i18n.chrome(pane);
+      languageRow.appendChild(window.crit.i18n.picker());
+    }
+
 
     // ---------- Wire-up ----------
     pane.querySelectorAll('[data-settings-theme]').forEach(function (btn) {

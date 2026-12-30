@@ -25,6 +25,7 @@
    */
   function createForm(opts) {
     opts = opts || {};
+    const uiText = window.crit?.i18n?.t || (en => en);
 
     var wrapper = document.createElement('div');
     wrapper.className = 'comment-form-wrapper' + (opts.compact ? ' comment-form-wrapper--compact' : '');
@@ -42,7 +43,7 @@
 
     var textarea = document.createElement('textarea');
     textarea.dir = 'auto';
-    textarea.placeholder = opts.placeholder || 'Leave a comment... (Ctrl+Enter to submit, Escape to cancel)';
+    textarea.placeholder = opts.placeholder || uiText('Leave a comment... (Ctrl+Enter to submit, Escape to cancel)', 'Комментарий… Ctrl+Enter — отправить, Esc — отменить');
     if (opts.formKey) textarea.dataset.formKey = opts.formKey;
     if (opts.initialBody) textarea.value = opts.initialBody;
 
@@ -81,13 +82,13 @@
     var cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
     cancelBtn.className = 'btn btn-sm';
-    cancelBtn.textContent = 'Cancel';
+    cancelBtn.textContent = uiText('Cancel', 'Отмена');
     cancelBtn.addEventListener('click', doCancel);
 
     var submitBtn = document.createElement('button');
     submitBtn.type = 'button';
     submitBtn.className = 'btn btn-sm btn-primary';
-    submitBtn.textContent = opts.submitLabel || 'Comment';
+    submitBtn.textContent = opts.submitLabel || uiText('Comment', 'Комментировать');
     submitBtn.addEventListener('click', doSubmit);
 
     actions.appendChild(cancelBtn);
@@ -147,7 +148,7 @@
         if (!opts.confirmDiscard()) return;
       } else {
         var dirty = textarea.value.trim().length > 0 && textarea.value !== (opts.initialBody || '');
-        if (dirty && !window.confirm('Discard comment?')) return;
+        if (dirty && !window.confirm(uiText('Discard comment?', 'Удалить комментарий?'))) return;
       }
       doCancel();
     }
