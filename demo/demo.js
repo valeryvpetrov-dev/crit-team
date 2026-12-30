@@ -54,8 +54,14 @@
   const inbox = new URL('./', location.href).href;
   const link = c => new URL('review.html?case=' + c.id + (options.guide === false ? '' : '#story'), inbox).href;
   window.demoReviewLink = value => cases.some(c => link(c) === value) ? value : '';
-  const pluginNames = {guide:'Guided Review', visuals:'Visual comparisons', reactions:'Reactions',
-    questions:'Ask agent (simulated)', delivery:'Review delivery', shortcuts:'Review shortcuts'};
+  const pluginNames = {
+    guide:['Guided Review', 'Обзор по главам'],
+    visuals:['Visual comparisons', 'Сравнение изображений'],
+    reactions:['Reactions', 'Реакции'],
+    questions:['Ask agent (simulated)', 'Спросить агента (демо)'],
+    delivery:['Review delivery', 'Отправка ревью'],
+    shortcuts:['Review shortcuts', 'Горячие клавиши'],
+  };
   const state = read(current.id);
   const fresh = !state.comments;
   const comments = state.comments ??= [];
@@ -143,15 +149,13 @@
     };
     const menu = bar.querySelector('details');
     const form = document.createElement('form');
-    const localized = {guide:'Обзор по главам', visuals:'Сравнение изображений', reactions:'Реакции',
-      delivery:'Отправка ревью', shortcuts:'Горячие клавиши'};
     for (const [key,label] of Object.entries(pluginNames)) {
       const item = document.createElement('label');
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = options[key] !== false;
       box.name = key;
-      item.append(box, text(label, localized[key]));
+      item.append(box, text(...label));
       form.append(item);
     }
     const apply = document.createElement('button');

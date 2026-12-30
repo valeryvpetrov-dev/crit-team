@@ -352,15 +352,18 @@ func (s *Session) SyncWriteFiles() error {
 // writeMu.
 func (s *Session) syncWriteFilesLocked() error {
 	s.mu.Lock()
+	s.cancelPendingWriteLocked()
+	s.mu.Unlock()
+	return s.writeFilesErr()
+}
+
+func (s *Session) cancelPendingWriteLocked() {
 	if s.writeTimer != nil {
 		s.writeTimer.Stop()
 	}
 	// Bump writeGen so any timer callback that already passed Stop() but
 	// has not yet acquired writeMu observes the gen change and bails.
 	s.writeGen++
-	s.mu.Unlock()
-
-	return s.writeFilesErr()
 }
 
 // writeFilesErr is the actual write implementation. Returns an error so
@@ -396,7 +399,7 @@ func (s *Session) writeReviewFile(critPath string, mutate func(*CritJSON)) error
 	if s.handleExternalDeletion(critPath) {
 		return nil
 	}
-	s.mergeRepliesWrittenSinceLastWrite(critPath)
+	s.mergeRepliesWrittenSinceLastWrite(critPath, false)
 
 	snap := s.snapshotForWrite(critPath)
 	cj, unloaded := buildCritJSON(snap)
@@ -756,7 +759,7 @@ func (s *Session) ApplyReviewFileUpdate(update func() error) (changed bool, err 
 // write. Every write calls it first: the watcher skips its merge while a write
 // is pending, and the write would otherwise overwrite those replies. Replies
 // the reviewer deleted stay out, and it adds or removes no comments.
-func (s *Session) mergeRepliesWrittenSinceLastWrite(critPath string) {
+func (s *Session) mergeRepliesWrittenSinceLastWrite(critPath string, force bool) {
 	path := ReviewPathsFor(critPath).Review
 	info, err := os.Stat(path)
 	if err != nil {
@@ -765,7 +768,7 @@ func (s *Session) mergeRepliesWrittenSinceLastWrite(critPath string) {
 	s.mu.RLock()
 	lastWrite := s.lastCritJSONMtime
 	s.mu.RUnlock()
-	if info.ModTime().Equal(lastWrite) {
+	if !force && info.ModTime().Equal(lastWrite) {
 		return
 	}
 	data, err := ReadFileShared(path)

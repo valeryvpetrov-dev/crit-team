@@ -207,6 +207,34 @@ try {
   assert.equal(await picker.getAttribute('value'), '');
   assert.equal(await history.getByText('Archived annex').count(), 1);
   await page.getByText(other.title, {exact:true}).first().waitFor();
+  // Hold the answer indefinitely. Only the acknowledgement crosses the
+  // wire in this viewer test. The daemon test covers the actual command.
+  await page.route('**/api/team/config*', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json:{...await response.json(), ask_agent:true}});
+  });
+  await page.route('**/api/team/ask', route => route.fulfill({status:202}));
+  await page.getByText(other.title, {exact:true}).first().click();
+  await ready(base);
+  const review = await frame.locator('body').evaluate(async body => {
+    const card = await (await fetch('/api/team/card')).json();
+    const question = await (await fetch('/api/comments', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({body:'Why these hours?',story_ref:'overview'})})).json();
+    const actions = document.createElement('span');
+    body.prepend(actions);
+    window.crit.team.question(actions,question,'');
+    return card.id;
+  });
+  const key = JSON.parse(await team('workflow','start','--session',review)).key;
+  await frame.getByRole('button',{name:'Ask agent',exact:true}).first().click();
+  await page.locator('#continuation').getByText('Question sent to the agent').waitFor();
+  await page.locator('#continuation [role=timer]').waitFor();
+  await page.locator('#nextReview:focus').waitFor({timeout:3000});
+  await page.keyboard.press('Enter');
+  await page.locator('#viewerTitle').getByText(second.title, {exact:true}).waitFor();
+  await ready(parent);
+  assert.equal(JSON.parse(await team('workflow','wait',key,'--wait','20ms')).status,'waiting');
   assert.deepEqual(errors, []);
   console.log('Embedded Finish, preparation, Enter and three scopes passed.');
 } finally {

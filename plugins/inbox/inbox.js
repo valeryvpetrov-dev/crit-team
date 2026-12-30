@@ -596,8 +596,10 @@ function render() {
 
 function signal(cards, enabled) {
   const open = cards.filter(card => card.state !== 'finished' && card.agent_guide !== 'preparing');
-  const newCards = seen ? open.filter(card => !seen.has(cardKey(card))) : [];
-  seen = new Set(open.map(cardKey));
+  // A fast answer can arrive between polls without a visible pending state.
+  const notificationKey = card => cardKey(card) + ':' + (card.agent_turns || 0);
+  const newCards = seen ? open.filter(card => !seen.has(notificationKey(card))) : [];
+  seen = new Set(open.map(notificationKey));
   notifications.hidden = !enabled || !('Notification' in window);
   if (newCards.length && enabled) {
     window.dispatchEvent(new Event('crit-inbox-update'));

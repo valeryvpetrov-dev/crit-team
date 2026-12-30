@@ -11,7 +11,7 @@ window.crit.team = (() => {
   const uiText = window.crit.i18n?.t || (en => en);
   const {element} = ui;
 
-  let api, plugin;
+  let api, plugin, draftHost;
   const pending = new Map();
 
   function save(key, write) {
@@ -68,28 +68,32 @@ window.crit.team = (() => {
       else recoverDraft(editor.form.getBody(), editor.discard);
       return false;
     }
-    for (const edit of api?.replyEdits?.values() || []) {
-      if (edit.page && !edit.field.getClientRects().length) await api.show(edit.page);
+    for (const edit of draftHost?.replyEdits?.values() || []) {
+      if (edit.page && !edit.field.getClientRects().length) await draftHost.show(edit.page);
       if (edit.field.readOnly) {
         window.dispatchEvent(new CustomEvent('crit-team-error', {detail:uiText('Wait for the current save to finish.', 'Дождись сохранения.')}));
       } else if (edit.field.isConnected) focusDraft(edit.field);
       else recoverDraft(edit.field.value, edit.discard);
       return false;
     }
-    for (const [id, draft] of api?.replies || []) {
-      if (!draft.page || !draft.text.trim()) continue;
-      const selector = '.crit-team-notes [data-team-thread="' + CSS.escape(id) + '"] .reply-textarea';
-      if (!document.querySelector(selector)?.getClientRects().length) await api.show(draft.page);
+    for (const [id, draft] of draftHost?.replies || []) {
+      if (!draft.text.trim() || (!draft.page && window.CritReviewEditor)) continue;
+      const target = draft.page ? '.crit-team-notes [data-team-thread' : '.comment-card[data-comment-id';
+      const selector = target + '="' + CSS.escape(id) + '"] .reply-textarea';
+      if (draft.page && !document.querySelector(selector)?.getClientRects().length) await draftHost.show(draft.page);
       const field = document.querySelector(selector);
-      if (field) focusDraft(field);
-      else recoverDraft(draft.text, () => api.replies.delete(id));
+      if (field?.getClientRects().length || field?.closest('.comment-card.collapsed')) focusDraft(field);
+      else recoverDraft(draft.text, () => {
+        if (field) field.value = '';
+        draftHost.replies.delete(id);
+      });
       return false;
     }
     if (publishing && !window.CritReviewEditor && api?.editing?.()) {
       window.dispatchEvent(new CustomEvent('crit-team-error', {detail:uiText('Save or close the open comment first.', 'Сначала сохрани или закрой комментарий.')}));
       return false;
     }
-    return api?.editorReady?.(focusDraft, recoverDraft) ?? true;
+    return draftHost?.editorReady?.(focusDraft, recoverDraft) ?? true;
   }
 
   function submit(body, target, textarea) {
@@ -232,7 +236,7 @@ window.crit.team = (() => {
   }
 
   async function init(callbacks) {
-    api = callbacks;
+    draftHost = api = callbacks;
     try {
       const ticket = window.parent !== window && new URLSearchParams(location.search).get('frame');
       const response = await fetch('/api/team/config' + (ticket ? '?frame=' + encodeURIComponent(ticket) : ''));

@@ -298,7 +298,11 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
                 self.call(link, route, data)
             with error.exception as response:
                 self.assertEqual(response.code, status)
+        def private():
+            entry, = json.loads(self.call(link, "/api/comments"))
+            return entry.get("agent_only", False)
         rejected("/api/team/ask", question, 403)
+        self.assertFalse(private())
         self.cli("privacy", "allow", ".")
         self.cli("stop", "--all")
         link = self.cli("open", "main", "HEAD")
@@ -315,11 +319,16 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
             self.fail(f"Question status did not reach {expected}")
         self.call(link, "/api/team/ask", question)
         wait_question("retry")
+        self.assertTrue(private())
+        self.cli("stop", "--all")
+        link = self.cli("open", "main", "HEAD")
+        self.assertTrue(private())
         self.assertEqual(json.loads(self.call(link, "/api/team/card")).get("agent_turns", 0), 0)
         # No client is connected while the command waits on this file.
         agent.write_text(command.replace("grep -q", 'while [ ! -e "$HOME/release" ]; do sleep .02; done\ngrep -q'))
         self.call(link, "/api/team/ask", question)
         wait_question("pending")
+        self.assertTrue(private())
         rejected("/api/team/ask", question, 409)
         rejected("/api/finish", {}, 409)
         (self.home / "release").touch()
@@ -370,6 +379,7 @@ print(json.dumps(json.loads((home / 'responses.json').read_text())[sys.argv[4]])
                       reason="The assignment now uses Third.", body="The value is Third.")
         path = self.home / "draft.json"
         for change in (dict(from_head="stale"), dict(path="other.py"), dict(diff_line="+unrelated"),
+                       dict(diff_line="-value = 'Third'"), dict(diff_line="+value = 'Second'"),
                        dict(claim="never said"), dict(body=answer["body"]), dict(reason=""), dict(reply_id="wrong")):
             path.write_text(json.dumps(dict(draft, reply_updates=[dict(update, **change)])))
             self.cli(*guide, "--apply", str(path), fail=True)

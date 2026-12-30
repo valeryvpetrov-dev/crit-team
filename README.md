@@ -124,9 +124,9 @@ Setup writes one `SKILL.md` under `~/.agents/skills/crit-team` for Codex or `~/.
 
 Save a comment on the overview, a chapter or a screenshot. Click **Ask agent** on that comment. You can also ask from a private file or line request. Ordinary inline comments and imported discussions stay out of this interaction.
 
-Once Crit Team accepts the question, you can close the tab. In the Inbox viewer, press **Enter** for the next review or let the viewer return to Inbox after three seconds. The local review service runs the agent in the background. Keep that service running.
+Crit Team marks the thread **Agent only** before accepting the question. It stays out of review delivery even if the command fails. You can close the tab as soon as the question is accepted. In the Inbox viewer, press **Enter** for the next review or let the viewer return to Inbox after three seconds. The local review service runs the agent in the background. Keep that service running.
 
-The card returns to Inbox when the answer is ready. Open it to see the new discussion round at the reply in **Comments → Open**. The thread becomes **Agent only** and stays out of review delivery. To ask again, save a follow-up reply and click **Ask agent**. If the command fails, reopen the same round and retry.
+The card returns to Inbox when the answer is ready. Open it to see the new discussion round at the reply in **Comments → Open**. To ask again, save a follow-up reply and click **Ask agent**. If the command fails, reopen the same round and retry.
 
 **Ask agent** leaves the review undecided. It sends no verdict to the code host. Your agent can keep waiting on the original workflow key until you choose **Finish Review**. When resuming from the command line, use **Copy result command** in Inbox. Its round identifies the code revision and stays fixed while you ask questions.
 

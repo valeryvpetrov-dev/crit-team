@@ -101,3 +101,39 @@ func TestTeamQuestionFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestTeamCLIResolutionWinsBeforeWatcherRuns(t *testing.T) {
+	s := newTestSession(t)
+	s.OutputDir = s.RepoRoot
+	c := s.AddReviewCommentForAudience("Why?", "Reviewer", "", "overview", false)
+	before, ok, err := s.ReserveTeamQuestion("", c)
+	if err != nil || !ok || !before.AgentOnly {
+		t.Fatalf("reserve: %v %v", ok, err)
+	}
+	path := s.critJSONPath()
+	disk, err := readCritJSONFromDisk(path)
+	if err != nil || !disk.ReviewComments[0].AgentOnly {
+		t.Fatal("private flag not persisted", err)
+	}
+	thread := &disk.ReviewComments[0]
+	thread.Replies = []Reply{{ID: "cli", Body: "Understood."}}
+	thread.Resolved = true
+	thread.ResolvedRound = 1
+	if err := SaveCritJSON(path, disk); err != nil {
+		t.Fatal(err)
+	}
+	matched, err := s.SaveTeamAnswers("", 1, []Comment{before}, []Reply{{Body: "Late answer."}}, nil)
+	if err != nil || matched || s.AgentTurns != 0 {
+		t.Fatalf("stale answer: %v %v", matched, err)
+	}
+	current, _ := s.FindReviewCommentByID(c.ID)
+	disk, err = readCritJSONFromDisk(path)
+	if err != nil || disk.AgentTurns != 0 {
+		t.Fatal("unexpected saved round", err)
+	}
+	for _, note := range []Comment{current, disk.ReviewComments[0]} {
+		if !note.Resolved || len(note.Replies) != 1 || note.Replies[0].ID != "cli" {
+			t.Fatalf("lost CLI resolution: %+v", note)
+		}
+	}
+}

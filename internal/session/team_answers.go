@@ -43,12 +43,53 @@ func (s *Session) TeamQuestion(path, id string) (Comment, bool) {
 	return Comment{}, false
 }
 
+// ReserveTeamQuestion makes the whole thread private before the command can
+// run. A failed or interrupted command must never make the question public.
+func (s *Session) ReserveTeamQuestion(path string, question Comment) (Comment, bool, error) {
+	s.mu.Lock()
+	threads := s.teamThreadsLocked(path)
+	index := slices.IndexFunc(threads, func(c Comment) bool { return c.ID == question.ID })
+	if index < 0 || !reflect.DeepEqual(threads[index], question) {
+		s.mu.Unlock()
+		return Comment{}, false, nil
+	}
+	threads[index].AgentOnly = true
+	question.AgentOnly = true
+	s.mu.Unlock()
+	if err := s.SyncWriteFiles(); err != nil {
+		return Comment{}, false, err
+	}
+	current, ok := s.TeamQuestion(path, question.ID)
+	return current, ok && reflect.DeepEqual(current, question), nil
+}
+
 // Only verified corrections to prior replies may reopen a resolved discussion.
 // Validate the whole group under one lock before appending anything.
-// The bool reports whether the snapshot matched. A write error rolls back a match.
+// A false result without an error means the snapshot changed.
 func (s *Session) SaveTeamAnswers(path string, round int, before []Comment, answers []Reply, guide *Story) (bool, error) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
+	critPath := s.critJSONPath()
+	if critPath == "" {
+		return s.saveTeamAnswersLocked(critPath, path, round, before, answers, guide)
+	}
+	// A CLI reply can resolve a question before the watcher sees the edit.
+	// Import it before comparing snapshots, under the same lock as the write.
+	matched := true
+	err := WithReviewWriteLock(critPath, func() error {
+		if s.handleExternalDeletion(critPath) {
+			matched = false
+			return nil
+		}
+		s.mergeRepliesWrittenSinceLastWrite(critPath, true)
+		var writeErr error
+		matched, writeErr = s.saveTeamAnswersLocked(critPath, path, round, before, answers, guide)
+		return writeErr
+	})
+	return matched, err
+}
+
+func (s *Session) saveTeamAnswersLocked(critPath, path string, round int, before []Comment, answers []Reply, guide *Story) (bool, error) {
 	s.mu.Lock()
 	previous := s.story
 	previousTurns := s.AgentTurns
@@ -59,8 +100,12 @@ func (s *Session) SaveTeamAnswers(path string, round int, before []Comment, answ
 	if guide != nil {
 		s.story = guide
 	}
+	s.cancelPendingWriteLocked()
 	s.mu.Unlock()
-	err := s.syncWriteFilesLocked()
+	if critPath == "" {
+		return true, nil
+	}
+	err := s.writeReviewFile(critPath, nil)
 	if err != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -115,6 +160,5 @@ func (s *Session) applyTeamAnswersLocked(threads []Comment, round int, before []
 		c.Resolved, c.ResolvedRound = false, 0
 		s.markResolvedDirtyLocked(c.ID)
 	}
-	s.scheduleWrite()
 	return true
 }

@@ -372,3 +372,27 @@ test('Inline source threads require both revisions and follow the current render
   assert.equal(api.sourceKeys('readme.md', false).size, 0);
   assert.ok(api.sourceKeys('readme.md', true).has('4:'));
 });
+test('a regular reply blocks navigation without the editor plugin, even in minimal mode', async () => {
+  for (const minimal of [false,true]) {
+    const {ctx,Element} = setup();
+    delete ctx.window.CritReviewEditor;
+    const replies = new Map([['note',{text:'Unsaved reply'}]]);
+    const area = new Element();
+    let focused = false;
+    area.focus = () => { focused = true; };
+    area.closest = () => null;
+    ctx.document.querySelector = selector => selector.includes('data-comment-id') ? area : null;
+    ctx.window.parent = ctx.window;
+    ctx.window.dispatchEvent = () => {};
+    ctx.CustomEvent = class {};
+    ctx.CSS = {escape:id=>id};
+    ctx.fetch = async () => ({ok:true,json:async()=>({minimal})});
+    ctx.window.crit.teamUI = {element:()=>new Element()};
+    vm.runInContext(source('crit-team.js'),ctx);
+    await ctx.window.crit.team.init({replies});
+    assert.equal(await ctx.window.crit.team.drain(),false);
+    assert.ok(focused);
+    replies.clear();
+    assert.equal(await ctx.window.crit.team.drain(),true);
+  }
+});

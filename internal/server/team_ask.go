@@ -120,9 +120,19 @@ func (s *Server) handleTeamAsk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Question changed", 409)
 		return
 	}
+	c, ok, err := sess.ReserveTeamQuestion(req.Path, c)
+	if err != nil {
+		http.Error(w, "Could not save the private question", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "Question changed", http.StatusConflict)
+		return
+	}
 	// Own the request in the review daemon. A tab may disappear as soon as
 	// it receives 202. Only a saved answer advances the discussion round.
 	s.teamAsk.Store(&teamQuestion{sess, card.Round, "pending"})
+	sess.Notify(SSEEvent{Type: "comments-changed"})
 	s.bgWG.Go(func() {
 		ctx, cancel := context.WithTimeout(s.effectiveCtx(), 2*time.Minute)
 		defer cancel()

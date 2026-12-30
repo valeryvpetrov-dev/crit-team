@@ -88,6 +88,7 @@ try {
   await page.locator('html[lang=ru] #rows .primary').first().waitFor();
   await page.getByRole('heading', {name:'На ревью'}).waitFor();
   assert.equal(await language.inputValue(), 'ru');
+  assert.equal(await page.getByLabel('Спросить агента (демо)', {exact:true}).count(), 1);
   await page.goto(base + 'review.html?case=api#story');
   await button('Начать ревью').waitFor();
   await button('Одобрить').waitFor();
